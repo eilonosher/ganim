@@ -109,6 +109,8 @@ function watch() {
   watch.off = fb.watchOrg(oid, o => {
     if (oid !== mine || !o) return;
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
+    // the security officer's number reaches the manager's settings by itself
+    if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
     // a manager's change shows on the teachers' phones by itself; never while someone is typing
     if (document.activeElement?.matches?.('input, textarea')) return;
     if (screen === 'dash') dashScreen.draw?.();
@@ -551,7 +553,7 @@ function setupScreen() {
       <section class="card">
         ${head(I.wa, 'לאן נשלחות ההודעות', locked ? 'הקב"ט קובע את המספר. כשהוא משנה אותו, השינוי מגיע לכולם לבד' : 'מספר הקב"ט או המנהלת. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
         <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch=""${locked ? ' disabled' : ''}>וואטסאפ</button><button type="button" data-ch="sms"${locked ? ' disabled' : ''}>הודעה רגילה (SMS)</button></div>
-        ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="${locked ? 'עוד אין מספר' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
+        ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(telShow(c.phone || ''))}" placeholder="${locked ? 'עוד אין מספר' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
       </section>
       <section class="card">
         ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"', 'o')}

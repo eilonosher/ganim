@@ -280,7 +280,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await P.waitForSelector('#waT');
   assert.equal(await P.locator('#waV, #waM').count(), 0);
   // the officer sets the number: the manager sees it, cannot change it, and his change reaches her by itself
-  assert.equal(await P.inputValue('#phone'), '972501112233');
+  assert.equal(await P.inputValue('#phone'), '0501112233');
   assert.ok(await P.locator('#phone').isDisabled());
   assert.equal(await P.evaluate(o => fb.saveOrg(o, { phone: '972500000000' }).then(() => 'wrote', e => e.code), await P.evaluate(() => oid)), 'permission-denied');
   K.removeAllListeners('dialog'); K.once('dialog', d => d.accept('052-9998877'));
@@ -288,6 +288,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await toastIs(K, 'המספר עודכן');
   K.on('dialog', d => d.accept());
   await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
+  await until(async () => await P.inputValue('#phone') === '0529998877', 'new number in her settings');
   await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');
   await P.locator('#phone').scrollIntoViewIfNeeded(); await sleep(600); await shot(P, 'manager-number-locked');
   await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');
