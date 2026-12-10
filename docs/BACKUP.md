@@ -37,3 +37,5 @@ Delete finished trips older than N days (keeps open trips; dry-run by default):
 GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/prune.js --days=365 [--org=<daycare-id>]
 GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/prune.js --days=365 [--org=<daycare-id>] --confirm
 ```
+
+Automatic: `.github/workflows/prune.yml` runs this every night with `--days` from the repository variable `RETENTION_DAYS` (default 365). Encrypted backups are kept 90 days more, so a deleted trip is fully gone after RETENTION_DAYS + 90 days.
