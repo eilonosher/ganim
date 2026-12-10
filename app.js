@@ -1059,6 +1059,7 @@ const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places'
 function kabatScreen() {
   let places = null, err = false;
   const trips = {}, offs = [], codes = {}, uid = fb.user().uid;
+  if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
   const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
   const tab = () => ['dash', 'places', 'rep'].includes(store.get('ktab')) ? store.get('ktab') : 'dash';
