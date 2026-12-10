@@ -112,10 +112,11 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   const msg = plain(T.net.sent[0]);
   for (const s of ['מעון: מעון השקד', 'גן: חצב (2–3)', 'גננת: רינה', 'יעד: הספרייה', 'ילדים: 12']) assert.ok(msg.includes(s), s + ' in ' + msg);
   assert.ok(msg.startsWith('https://wa.me/972501234567'));
-  await T.goBack(); await screenIs(T, 'trip');
-  await shot(T, 'teacher-trip');
+  // the board has the trip while she is still in WhatsApp, not only once she comes back to the app
   await M.tap('[data-tab="dash"]');
   await until(async () => plain(await M.textContent('#grpBoard')).includes('בטיול, 12 ילדים · הספרייה'), 'board shows חצב out');
+  await T.goBack(); await screenIs(T, 'trip');
+  await shot(T, 'teacher-trip');
   assert.ok(plain(await M.textContent('#grpBoard')).includes('רימון (4–5)במעון'));
   await shot(M, 'board-out');
   // the late alert to the manager is scheduled on ntfy for after the return time
