@@ -20,6 +20,7 @@ GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/restore.js backup.jso
 Export one daycare on request:
 
 ```bash
+umask 077
 GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/export.js <daycare-id> > daycare.json
 ```
 
