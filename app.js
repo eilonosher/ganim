@@ -171,6 +171,8 @@ function takeLink(h = location.hash) {
 let joinErr = '';
 async function finishJoin() {
   const f = await fbReady;
+  // a link of another place opened during a trip waits until that trip is closed, so the return reaches the place it left from
+  if (store.get('nextJ') && !getTrip()) { store.set('pendingJ', store.get('nextJ')); store.del('nextJ'); }
   const pm = store.get('pendingM'), pj = store.get('pendingJ'), pv = store.get('pendingV');
   if (pv && f.isManager()) {
     const [o, key] = pv.split('.');
@@ -185,7 +187,8 @@ async function finishJoin() {
   if (pj) {
     const [o, key] = pj.split('.');
     joinErr = '';
-    try {
+    if (oid && o !== oid && getTrip()) { store.set('nextJ', pj); store.del('pendingJ'); toast('יש טיול פתוח. קודם מסמנים שחזרתם, ואז הקישור החדש ייפתח'); }
+    else try {
       await f.anon();
       await f.join(o, key, 'teacher');
       store.del('pendingJ');
@@ -865,9 +868,10 @@ function tripScreen() {
     render();
     await settle(saved);
     sendWhatsApp(msg);
+    if (store.get('nextJ')) finishJoin().then(() => render());
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
-  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); } };
+  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); if (store.get('nextJ')) finishJoin().then(() => render()); } };
 }
 
 function doneScreen() {

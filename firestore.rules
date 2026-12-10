@@ -60,7 +60,10 @@ service cloud.firestore {
         // in a place the security officer opened, only he sets where the reports go
         && (!('owner' in resource.data) || resource.data.owner == request.auth.uid
           || (request.resource.data.phone == resource.data.phone && request.resource.data.ch == resource.data.ch))
-        && ((account() && request.auth.uid in resource.data.admins && request.auth.uid in request.resource.data.admins)
+        && ((account() && request.auth.uid in resource.data.admins && request.auth.uid in request.resource.data.admins
+            // and only he lets managers and viewers in or out
+            && (!('owner' in resource.data) || resource.data.owner == request.auth.uid
+              || (request.resource.data.admins == resource.data.admins && request.resource.data.get('viewers', []) == resource.data.get('viewers', []))))
           || (account() && !(request.auth.uid in resource.data.admins)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins'])
             && request.resource.data.admins == resource.data.admins.concat([request.auth.uid])
@@ -95,7 +98,8 @@ service cloud.firestore {
           && request.resource.data.uid == resource.data.uid && request.resource.data.start == resource.data.start
           && request.resource.data.month == resource.data.month && request.resource.data.by == resource.data.by
           && okMove(resource.data, request.resource.data);
-        allow delete: if admin(oid);
+        // the history stays whole: old trips are deleted only by the nightly clean-up, which runs outside these rules
+        allow delete: if false;
       }
     }
     match /codes/{c} {
