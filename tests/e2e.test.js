@@ -312,6 +312,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await P.fill('#gName', 'שקד'); await P.tap('#gAdd');
   await P.fill('#teachers', 'מיכל'); await P.tap('#tAdd'); await P.fill('#teachers', 'נועה'); await P.tap('#tAdd');
   await P.selectOption('[data-tg="0"]', 'ניצן'); await P.selectOption('[data-tg="1"]', 'שקד');
+  await P.fill('#mph', '054-3332211');
   await P.tap('#save'); await toastIs(P, 'נשמר');
   // the teacher's gan is already chosen, and her report goes straight to the officer's number
   const R = await phone(await link(P));
@@ -325,6 +326,12 @@ test('the security officer opens a place and gives its manager a code; a new cod
   assert.ok(m.startsWith('https://wa.me/972529998877') && m.includes('גן: ניצן (3–4)'), m);
   await K.tap('[data-ktab="dash"]');
   await until(async () => plain(await K.textContent('.db')).includes('ניצן (3–4)בטיול, 15 ילדים · הגן הבוטני'), 'the officer sees which gan is out');
+  // the class is late: one tap opens the officer's WhatsApp to the manager's own number, with what happened
+  await P.evaluate(async o => { const [t] = (await fb.monthTrips(o, monthOf(Date.now()))).filter(t => t.status === 'out'); await fb.patchTrip(o, t.id, { r: Date.now() - 30 * 60000, at: Date.now() }); }, pid);
+  await (await K.waitForSelector(`[data-mwa="${pid}"]`)).tap();
+  await until(() => K.net.sent.some(u => u.startsWith('https://wa.me/972543332211')), 'WhatsApp to the manager');
+  assert.ok(plain(K.net.sent.at(-1)).includes('ניצן (3–4) (מיכל): היו אמורים לחזור'), K.net.sent.at(-1));
+  await K.goto(BASE); await screenIs(K, 'kabat');
   await R.ctx.close();
   await K.tap('[data-ktab="places"]');
   await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');

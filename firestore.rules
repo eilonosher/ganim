@@ -21,9 +21,9 @@ service cloud.firestore {
     function num(v, a, b) { return v is int && v >= a && v <= b; }
     function ms(v) { return v is int && v > 1577836800000 && v < 4102444800000; }
     function okOrg(d) {
-      return d.keys().hasOnly(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'viewers', 'owner', 'nt', 'createdAt', 'u'])
+      return d.keys().hasOnly(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'viewers', 'owner', 'nt', 'createdAt', 'u', 'mph'])
         && d.keys().hasAll(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'nt', 'createdAt', 'u'])
-        && str(d.name, 1, 60) && str(d.phone, 0, 20) && d.ch in ['', 'sms'] && num(d.remind, 5, 1440)
+        && str(d.name, 1, 60) && str(d.phone, 0, 20) && str(d.get('mph', ''), 0, 20) && d.ch in ['', 'sms'] && num(d.remind, 5, 1440)
         && d.groups is list && d.groups.size() <= 100 && d.teachers is list && d.teachers.size() <= 100
         && d.admins is list && d.admins.size() >= 1 && d.admins.size() <= 10
         && d.get('viewers', []) is list && d.get('viewers', []).size() <= 30

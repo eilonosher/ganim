@@ -23,7 +23,7 @@ Nothing else changes.
 
 ## The data
 
-- `orgs/{id}`: `name`, `phone`, `ch` (`''` WhatsApp, `'sms'`), `remind` (minutes), `groups` (`[{n, a}]`: garden, age),
+- `orgs/{id}`: `name`, `phone`, `mph` (the manager's WhatsApp, for the officer), `ch` (`''` WhatsApp, `'sms'`), `remind` (minutes), `groups` (`[{n, a}]`: garden, age),
   `teachers` (names), `admins` (manager user ids), `nt` (ntfy alert channel), `createdAt`, `u` (ms).
 - `orgs/{id}/keys/k`: `tk`, `mk`.
 - `orgs/{id}/members/{uid}`: `role`, `key`, `at`.

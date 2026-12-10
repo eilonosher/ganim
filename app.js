@@ -560,6 +560,10 @@ function setupScreen() {
         ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(telShow(c.phone || ''))}" placeholder="${locked ? 'עוד אין מספר' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
       </section>
       <section class="card">
+        ${head(I.wa, 'הוואטסאפ שלך', 'לא חובה. כך הקב"ט יוכל לשלוח לך הודעה כשקבוצה מאחרת. כשמשנים, המספר מתעדכן אצלו לבד', 'p')}
+        ${inp(I.wa, `<input id="mph" inputmode="tel" dir="ltr" value="${esc(telShow((!isNew && org?.mph) || ''))}" placeholder="050-1234567">`)}
+      </section>
+      <section class="card">
         ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"', 'o')}
         <div class="seg" id="seg">${REMIND.map(([m, t]) => `<button type="button" data-r="${m}">${t}</button>`).join('')}</div>
         <div class="hint">אם הגננת רושמת שעת חזרה משוערת, התזכורת תגיע בשעה הזו.</div>
@@ -614,9 +618,11 @@ function setupScreen() {
     const name = $('#gan').value.replace(/\s+/g, ' ').trim().slice(0, 60), ph = normPhone($('#phone').value);
     if (!name) return toast('מה שם המעון?');
     if (!locked && $('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+    const mp = normPhone($('#mph').value);
+    if ($('#mph').value.trim() && !phoneOk(mp)) return toast('מספר הוואטסאפ שלך לא תקין');
     if (!list.length) return toast('מוסיפים לפחות גננת אחת');
     // a locked number is left out, so a later change by the officer never rejects this save
-    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', ch }), remind, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
+    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', ch }), mph: $('#mph').value.trim() ? mp : '', remind, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
     $('#save').disabled = true;
     try {
       if (isNew) {
@@ -1058,7 +1064,7 @@ function placeSheet() {
 const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 function kabatScreen() {
   let places = null, err = false;
-  const trips = {}, offs = [], codes = {}, uid = fb.user().uid;
+  const trips = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
   if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
   const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
@@ -1099,8 +1105,18 @@ function kabatScreen() {
       ${filterHtml(us, f, places)}
       ${!shown.length ? '<p class="hint">אין כיתות שמתאימות לסינון</p>' : `<div class="cols">${list.map(p => { const mine = shown.filter(([u]) => u.pid === p.oid && (!compact || u.st !== 'in')), x = all.find(y => y.p === p);
         return `<div class="pl"><h2 class="dh2">${esc(p.name)}${p.phone && p.owner !== uid ? ` <small>טלפון: <span dir="ltr">${esc(telShow(p.phone))}</span></small>` : ''}</h2>
-          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}${mine.some(([u]) => u.miss.length) ? `<section class="rl">${mine.flatMap(([u]) => u.miss).map(backRow).join('')}</section>` : ''}`}</div>`; }).join('')}</div>
+          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}${mine.some(([u]) => u.miss.length) ? `<section class="rl">${mine.flatMap(([u]) => u.miss).map(backRow).join('')}</section>` : ''}${mgrWa(p, mine.map(([u]) => u), now)}`}</div>`; }).join('')}</div>
       ${calm ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>${calm === 1 ? 'עוד גן אחד: כולם בגן' : `עוד ${calm} גנים ומעונות: כולם בגן`}</b><span>לוחצים על ריבוע ירוק, או על "במעון", כדי לראות אותם</span></div></div></section>` : ''}`}`}`;
+  };
+  // a class is late or came back short: one tap opens WhatsApp to the place's manager, with what happened
+  const mgrWa = (p, us, now) => {
+    const nm = t => (t.grp ? grpLabel(t.grp, t.age) : t.by) + (t.grp ? ` (${t.by})` : '');
+    const lines = us.flatMap(u => [...u.out.filter(t => isLate(t, now)).map(t => `• ${nm(t)}: היו אמורים לחזור ב-${hhmm(t.r)}, מאחרים ${dur(now - t.r)}. יעד: ${t.dest}`),
+      ...u.miss.map(t => `• ${nm(t)}: חזרו ${t.back} מתוך ${t.kids} ילדים`)]);
+    if (!lines.length) return '';
+    mmsg[p.oid] = `שלום, כאן הקב"ט. ב${p.name}:\n${lines.join('\n')}\nאפשר לעדכן מה קורה?`;
+    return p.mph ? `<button type="button" class="btn soft" data-mwa="${p.oid}">${I.wa}וואטסאפ למנהלת</button>`
+      : '<p class="hint">כדי לשלוח וואטסאפ למנהלת, היא צריכה להוסיף את המספר שלה בהגדרות</p>';
   };
   const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
         <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
@@ -1143,6 +1159,7 @@ function kabatScreen() {
       if ($('#more')) $('#more').onclick = () => { rep.all = true; draw(); };
       if ($('#csv')) $('#csv').onclick = () => csvDownload((rep.rows || []).filter(x => x.status !== 'cancel' && (!rep.p || x.pid === rep.p)).sort((a, b) => a.start - b.start), rep.m, true);
     }
+    app.querySelectorAll('[data-mwa]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.mwa); if (p?.mph && mmsg[p.oid]) location.href = 'https://wa.me/' + p.mph + '?text=' + encodeURIComponent(mmsg[p.oid]); });
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
     app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.tel), v = prompt(`לאיזה מספר יישלחו הדיווחים של ${p.name}?`, p.phone ? telShow(p.phone) : '');
