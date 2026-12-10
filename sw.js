@@ -1,4 +1,4 @@
-const C = 'ganim-v6';
+const C = 'ganim-v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'fb.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const WAIT = 3000;
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });

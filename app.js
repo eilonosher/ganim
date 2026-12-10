@@ -370,9 +370,9 @@ function route() {
   }
   if (role() === 'teacher' && cfg) {
     if (getTrip()) return 'trip';
-    if (!me() || !teachers().includes(me())) return 'pick';
     const d = LS.get('lastDone');
-    return LS.get('showDone') && d && sameDay(d.at) ? 'done' : 'home';
+    if (me() && LS.get('showDone') && d && sameDay(d.at)) return 'done';
+    return !me() || !teachers().includes(me()) ? 'pick' : 'home';
   }
   if (role() === 'teacher' && oid) return 'loading';
   return 'welcome';
@@ -733,7 +733,7 @@ function homeScreen() {
     <div class="body">
       <section class="card">
         ${gs.length ? `<div class="field"><span class="lbl" id="grpL">איזה גן יוצא?</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
-        <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
+        <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" maxlength="80" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
           ${dests().length ? `<div class="seg quick" id="dests">${dests().map(d => `<button type="button" data-dest="${esc(d)}"${d === last.dest ? ' class="on"' : ''}>${esc(d)}</button>`).join('')}</div>` : ''}</div>
         <div class="grid2">
           ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
@@ -765,7 +765,7 @@ function homeScreen() {
   };
   $('#go').onclick = async () => {
     if (getTrip()) return render();
-    const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim(), etaV = $('#eta').value;
+    const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim().slice(0, 80), etaV = $('#eta').value;
     if (gs.length && !grp) return toast('איזה גן יוצא?');
     if (!dest) return toast('לאן יוצאים?');
     if (!(kids > 0)) return toast(kids === 0 ? 'כמה ילדים יוצאים?' : 'מספר הילדים צריך להיות מספר שלם');

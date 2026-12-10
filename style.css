@@ -6,6 +6,7 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Rubik,Heebo,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:17px;-webkit-font-smoothing:antialiased}
+body{overflow-wrap:anywhere}
 main{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
 body[data-screen=home] main,body[data-screen=trip] main,body[data-screen=done] main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 svg{width:1em;height:1em;flex:none}
