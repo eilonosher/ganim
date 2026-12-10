@@ -30,28 +30,39 @@ async function listDocs(path) {
   if (orgRes.status === 404) throw new Error(`daycare not found: ${oid}`);
   if (!orgRes.ok) throw new Error(`orgs/${oid}: ${orgRes.status} ${await orgRes.text()}`);
 
-  const [keys, members, trips] = await Promise.all([
-    listDocs(`orgs/${oid}/keys`),
-    listDocs(`orgs/${oid}/members`),
-    listDocs(`orgs/${oid}/trips`),
-  ]);
-
-  const names = [...trips, ...members, ...keys].map(d => d.name);
+  const keys = await listDocs(`orgs/${oid}/keys`);
+  const lockNames = keys.map(d => d.name);
   for (const k of keys) {
     const mk = k.fields?.mk ? val(k.fields.mk) : null;
-    if (mk) names.push(`${DB}/documents/codes/${mk}`);
+    if (mk) lockNames.push(`${DB}/documents/codes/${mk}`);
   }
-  names.push(`${DB}/documents/orgs/${oid}`);
+  lockNames.push(`${DB}/documents/orgs/${oid}`);
 
   if (!confirm) {
-    console.error(`[dry-run] would delete ${names.length} documents for ${oid} (${trips.length} trips, ${members.length} members, ${keys.length} keys). Pass --confirm to delete.`);
+    const [members, trips] = await Promise.all([
+      listDocs(`orgs/${oid}/members`),
+      listDocs(`orgs/${oid}/trips`),
+    ]);
+    const total = lockNames.length + members.length + trips.length;
+    console.error(`[dry-run] would delete ${total} documents for ${oid} (${trips.length} trips, ${members.length} members, ${keys.length} keys). Pass --confirm to delete.`);
     return;
   }
 
-  for (let i = 0; i < names.length; i += 400) {
-    const writes = names.slice(i, i + 400).map(name => ({ delete: name }));
-    const r = await fetch(`${BASE}/documents:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes }) });
-    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-  }
-  console.error(`deleted ${names.length} documents for ${oid}`);
+  const commitDeletes = async names => {
+    for (let i = 0; i < names.length; i += 400) {
+      const writes = names.slice(i, i + 400).map(name => ({ delete: name }));
+      const r = await fetch(`${BASE}/documents:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes }) });
+      if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    }
+  };
+
+  // Delete keys, manager code lookup, and org doc first so no new member can join while subcollections are scanned
+  await commitDeletes(lockNames);
+  const [members, trips] = await Promise.all([
+    listDocs(`orgs/${oid}/members`),
+    listDocs(`orgs/${oid}/trips`),
+  ]);
+  const childNames = [...trips, ...members].map(d => d.name);
+  await commitDeletes(childNames);
+  console.error(`deleted ${lockNames.length + childNames.length} documents for ${oid}`);
 })().catch(e => { console.error(e.message); process.exit(1); });
