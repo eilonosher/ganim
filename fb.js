@@ -33,7 +33,7 @@ const d = (...p) => F.doc(db, 'orgs', ...p);
 export async function createOrg(o) {
   const oid = rid(16), now = Date.now();
   await F.setDoc(d(oid), { ...o, admins: [user().uid], nt: 'gan' + rid(24), createdAt: now, u: now });
-  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk: rid(24) });
+  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk: rid(24), vk: rid(24) });
   return oid;
 }
 export const saveOrg = (oid, o) => F.updateDoc(d(oid), { ...o, u: Date.now() });
@@ -45,6 +45,11 @@ export async function myOrgs() {
   const q = await F.getDocs(F.query(F.collection(db, 'orgs'), F.where('admins', 'array-contains', user().uid)));
   return q.docs.map(x => ({ oid: x.id, ...x.data() }));
 }
+// the daycares a security officer (קב"ט) joined with their viewer links
+export async function viewOrgs() {
+  const q = await F.getDocs(F.query(F.collection(db, 'orgs'), F.where('viewers', 'array-contains', user().uid)));
+  return q.docs.map(x => ({ oid: x.id, ...x.data() }));
+}
 export async function join(oid, key, role) {
   const ref = d(oid, 'members', user().uid);
   const s = await F.getDoc(ref).catch(() => null);
@@ -52,9 +57,10 @@ export async function join(oid, key, role) {
     if (s?.exists()) await F.deleteDoc(ref);
     await F.setDoc(ref, { role, key, at: Date.now() });
   }
-  if (role === 'manager') {
-    const o = await F.getDoc(d(oid));
-    if (!o.data().admins.includes(user().uid)) await F.updateDoc(d(oid), { admins: [...o.data().admins, user().uid] });
+  const list = { manager: 'admins', viewer: 'viewers' }[role];
+  if (list) {
+    const o = (await F.getDoc(d(oid))).data(), had = o[list] || [];
+    if (!had.includes(user().uid)) await F.updateDoc(d(oid), { [list]: [...had, user().uid] });
   }
 }
 export const putTrip = (oid, tid, t) => F.setDoc(d(oid, 'trips', tid), t);

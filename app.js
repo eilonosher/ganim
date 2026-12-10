@@ -93,7 +93,7 @@ const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.group
 let org = oid ? LS.get('org:' + oid) : null;
 let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
-const inviteLink = (key, who) => appLink() + '#' + (who === 'm' ? 'm' : 'j') + '=' + oid + '.' + key;
+const inviteLink = (key, who) => appLink() + '#' + ({ m: 'm', v: 'v' }[who] || 'j') + '=' + oid + '.' + key;
 const monthOf = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 const newTripId = () => Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 function setOrg(o, r) {
@@ -147,20 +147,26 @@ async function fbFlush() {
 // invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
 function takeLink(h = location.hash) {
-  const j = hashArg('j', h), m = hashArg('m', h), [o, key] = (j || m).split('.');
+  const j = hashArg('j', h), m = hashArg('m', h), v = hashArg('v', h), [o, key] = (j || m || v).split('.');
   if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{20,64}$/.test(key)) {
-    if ((j || m) && h === location.hash) { try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
+    if ((j || m || v) && h === location.hash) { try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
     return false;
   }
   try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ }
   if (j) { store.set('pendingJ', o + '.' + key); store.set('joinLink', appLink() + '#j=' + o + '.' + key); }
+  else if (v) { store.set('pendingV', o + '.' + key); setRole('viewer'); }
   else { store.set('pendingM', o + '.' + key); setRole('manager'); }
   return true;
 }
 let joinErr = '';
 async function finishJoin() {
   const f = await fbReady;
-  const pm = store.get('pendingM'), pj = store.get('pendingJ');
+  const pm = store.get('pendingM'), pj = store.get('pendingJ'), pv = store.get('pendingV');
+  if (pv && f.isManager()) {
+    const [o, key] = pv.split('.');
+    try { await f.join(o, key, 'viewer'); store.del('pendingV'); toast('המקום נוסף ללוח שלך'); }
+    catch (e) { if (e?.code !== 'unavailable') { store.del('pendingV'); toast('הקישור לא בתוקף. צריך לבקש מהמנהלת קישור חדש'); } }
+  }
   if (pm && f.isManager()) {
     const [o, key] = pm.split('.');
     try { await f.join(o, key, 'manager'); store.del('pendingM'); setOrg(o, 'manager'); mtab = 'dash'; toast('הצטרפת לניהול המעון'); }
@@ -181,7 +187,7 @@ async function finishJoin() {
     }
   }
 }
-window.addEventListener('online', () => { fbFlush(); if (store.get('pendingJ') || store.get('pendingM')) finishJoin().then(() => render()); });
+window.addEventListener('online', () => { fbFlush(); if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render()); });
 
 const remindAt = t => t.eta || t.start + (cfg?.remind || 120) * 60000;
 function icsFile(t) {
@@ -345,6 +351,10 @@ function route() {
     if (!oid || !org) return 'orgs';
     return mtab;
   }
+  if (role() === 'viewer') {
+    if (!fb) return 'loading';
+    return fb.isManager() ? 'kabat' : 'login';
+  }
   if (role() === 'teacher' && cfg) {
     if (getTrip()) return 'trip';
     if (!me() || !teachers().includes(me())) return 'pick';
@@ -374,7 +384,7 @@ function render(force) {
   iosManifest();
   document.body.dataset.screen = screen;
   ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
-    pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen })[screen]();
+    pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, kabat: kabatScreen })[screen]();
   quiet();
   window.scrollTo(0, 0);
 }
@@ -392,15 +402,17 @@ function joiningScreen() {
 }
 function welcomeScreen() {
   app.innerHTML = `
-    ${hero({ kind: 'setup', body: '<h1>ברוכים הבאים</h1><p>דיווח יציאה וחזרה מטיולים במעון</p>' })}
+    ${hero({ kind: 'setup', body: '<h1>ברוכים הבאים</h1><p>דיווח יציאה וחזרה מטיולים בגן ובמעון</p>' })}
     <div class="body">
       <button class="dashlink" id="asM"><span class="chi v">${I.home}</span><span><b>אני מנהלת</b><small>כניסה עם מייל וסיסמה, או הרשמה בפעם הראשונה</small></span><i>‹</i></button>
       <section class="card">
         ${head(I.link, 'אני גננת', 'לוחצים על הקישור שהמנהלת שלחה בוואטסאפ, או מדביקים אותו כאן', 'g')}
         <div class="addrow">${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}<button type="button" class="sq" id="pasteOk" aria-label="פתיחה">${I.check}</button></div>
       </section>
+      <button class="dashlink" id="asV"><span class="chi o">${I.radar}</span><span><b>אני קב"ט</b><small>לוח אחד לכל הגנים והמעונות ששלחו לי קישור</small></span><i>‹</i></button>
     </div>`;
   $('#asM').onclick = () => { setRole('manager'); render(); };
+  $('#asV').onclick = () => { setRole('viewer'); render(); };
   const go = () => {
     const v = $('#paste').value.trim(), h = v.includes('#') ? v.slice(v.indexOf('#')) : '';
     if (!takeLink(h)) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
@@ -418,9 +430,10 @@ function loginScreen() {
   let mode = 'in';
   const draw = () => {
     app.innerHTML = `
-      ${hero({ kind: 'setup', sub: 'כניסת מנהלת', body: `<h1>${mode === 'in' ? 'כניסה' : 'הרשמה'}</h1><p>${mode === 'in' ? 'אותו מייל וסיסמה בכל טלפון ומחשב' : 'פעם אחת. אחר כך נכנסים מכל טלפון ומחשב'}</p>` })}
+      ${hero({ kind: 'setup', sub: role() === 'viewer' ? 'כניסת קב"ט' : 'כניסת מנהלת', body: `<h1>${mode === 'in' ? 'כניסה' : 'הרשמה'}</h1><p>${mode === 'in' ? 'אותו מייל וסיסמה בכל טלפון ומחשב' : 'פעם אחת. אחר כך נכנסים מכל טלפון ומחשב'}</p>` })}
       <div class="body">
         ${store.get('pendingM') ? `<div class="warn soft">${I.users}<span>קיבלת הזמנה לנהל מעון. נכנסים או נרשמים, וההצטרפות תהיה לבד</span></div>` : ''}
+        ${store.get('pendingV') ? `<div class="warn soft">${I.radar}<span>קיבלת קישור ללוח הטיולים. נכנסים או נרשמים, והמקום יתווסף ללוח שלך לבד</span></div>` : ''}
         <section class="card">
           <div class="field"><label class="lbl" for="em">מייל</label>${inp(I.link, '<input id="em" type="email" dir="ltr" autocomplete="email" inputmode="email" placeholder="name@example.com">')}</div>
           <div class="field"><label class="lbl" for="pw">סיסמה</label>${inp(I.lock, `<input id="pw" type="password" dir="ltr" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" placeholder="${mode === 'in' ? '' : '6 תווים לפחות'}">`)}</div>
@@ -435,7 +448,7 @@ function loginScreen() {
     const em = $('#em'), pw = $('#pw');
     em.value = draw.em || '';
     $('#mode').onclick = () => { draw.em = em.value; mode = mode === 'in' ? 'up' : 'in'; draw(); };
-    $('#notM').onclick = () => { setRole(null); store.del('pendingM'); render(); };
+    $('#notM').onclick = () => { setRole(null); store.del('pendingM'); store.del('pendingV'); render(); };
     if ($('#forgot')) $('#forgot').onclick = async () => {
       if (!em.value.trim()) return toast('כותבים את המייל ולוחצים שוב');
       try { await fb.reset(em.value.trim()); toast('נשלח מייל לאיפוס הסיסמה'); } catch (e) { toast(authMsg(e)); }
@@ -455,6 +468,7 @@ function loginScreen() {
   draw();
 }
 async function afterSignIn() {
+  if (role() === 'viewer') { await finishJoin(); return render(); }
   setRole('manager');
   if (store.get('pendingM')) await finishJoin();
   if (!oid || !org) {
@@ -495,8 +509,8 @@ function setupScreen() {
     <div class="body">
       ${isNew ? '' : '<div id="invite"></div>'}
       <section class="card">
-        ${head(I.home, 'שם המעון', 'השם יופיע בכל הודעה')}
-        ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.name)}" placeholder="למשל: מעון החצב">`)}
+        ${head(I.home, 'שם הגן או המעון', 'השם יופיע בכל הודעה')}
+        ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.name)}" placeholder="למשל: גן החצב, או מעון השקד">`)}
       </section>
       <section class="card">
         ${head(I.home, 'הגנים במעון', 'לא חובה. מוסיפים כל גן והגיל שלו, והגננת בוחרת בכל יציאה איזה גן יצא', 'o')}
@@ -600,6 +614,10 @@ async function inviteCard() {
       <div class="foot"><button class="link" id="cpT">${I.copy}העתקת הקישור</button><button class="link" id="rotT">${I.refresh}קישור חדש (הקודם יפסיק לעבוד)</button></div>
     </section>
     <section class="card">
+      ${head(I.radar, 'קישור לקב"ט', 'הקב"ט פותח את הקישור, נרשם, ורואה את הטיולים שלכם בלוח שלו יחד עם שאר הגנים. הוא רק צופה, בלי לשנות', 'o')}
+      <div class="foot"><button class="link" id="waV">${I.wa}שליחה לקב"ט בוואטסאפ</button><button class="link" id="cpV">${I.copy}העתקה</button></div>
+    </section>
+    <section class="card">
       ${head(I.users, 'עוד מנהלת', 'מנהלת נוספת פותחת את הקישור, נרשמת, ורואה את אותו לוח והגדרות', 'v')}
       <div class="foot"><button class="link" id="waM">${I.wa}שליחת הזמנה בוואטסאפ</button><button class="link" id="cpM">${I.copy}העתקה</button></div>
     </section>`;
@@ -608,6 +626,10 @@ async function inviteCard() {
   $('#cpT').onclick = () => copyText(tl, 'הקישור הועתק');
   $('#waM').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`הזמנה לנהל את ${org.name} באפליקציית הטיולים:\n${ml}`); };
   $('#cpM').onclick = () => copyText(ml, 'ההזמנה הועתקה');
+  // places opened before the security officer's link have no viewer key yet: it is made on first use
+  const vl = async () => { if (!k.vk) { await fb.newKey(oid, 'vk'); k = await fb.getKeys(oid); } return inviteLink(k.vk, 'v'); };
+  $('#waV').onclick = async () => { try { const l = await vl(); location.href = 'https://wa.me/?text=' + encodeURIComponent(`קישור ללוח הטיולים של ${org.name}. פותחים, נרשמים פעם אחת, ורואים מי בטיול ומי מאחר:\n${l}`); } catch { toast('אין חיבור'); } };
+  $('#cpV').onclick = async () => { try { copyText(await vl(), 'הקישור הועתק'); } catch { toast('אין חיבור'); } };
   $('#rotT').onclick = async () => {
     if (!confirm('ליצור קישור חדש? גננות שכבר הצטרפו ממשיכות כרגיל. מי שעוד לא הצטרפה תצטרך את הקישור החדש')) return;
     try { await fb.newKey(oid, 'tk'); inviteCard(); toast('נוצר קישור חדש'); } catch { toast('אין חיבור'); }
@@ -831,6 +853,12 @@ function doneScreen() {
 
 const isLate = (t, now = Date.now()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + GRACE;
 const missing = t => t.status === 'back' && t.back != null && t.back < t.kids;
+const tripCard = (t, now = Date.now()) => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
+    <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
+    <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
+      : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
+  </article>`;
+const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
 function dashScreen() {
   let trips = null, err = false;
   const draw = () => {
@@ -843,12 +871,6 @@ function dashScreen() {
     const title = !trips ? 'טוען…' : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
     const sub = !trips ? '' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
-    const card = t => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
-        <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
-        <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
-          : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
-      </article>`;
-    const row = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
     app.innerHTML = `<div class="db">
       <header class="dbt"><div><small>לוח מנהלת</small><b>${esc(cfg?.gan || 'המעון')}</b></div>
         <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
@@ -857,8 +879,8 @@ function dashScreen() {
         const o = out.filter(t => t.grp === g.n), l = o.some(t => isLate(t, now)), k = o.reduce((a, t) => a + (t.kids || 0), 0);
         return `<div class="rr ${l ? 'bad' : ''}"><span class="rk ${o.length && !l ? 'away' : ''}">${l ? I.alert : o.length ? I.bus : I.check}</span><div><b>${esc(grpLabel(g.n, g.a))}</b><span>${l ? 'מאחרים לחזור' : o.length ? `בטיול, ${k} ילדים · ${esc(o.map(t => t.dest).join(', '))}` : 'במעון'}</span></div></div>`;
       }).join('')}</section>` : ''}
-      ${out.length ? `<h2 class="dh2">בטיול עכשיו</h2>${out.map(card).join('')}` : ''}
-      ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(row).join('')}</section>` : ''}
+      ${out.length ? `<h2 class="dh2">בטיול עכשיו</h2>${out.map(t => tripCard(t, now)).join('')}` : ''}
+      ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}
       ${cfg?.t ? `<button class="btn soft" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
     </div>${tabs('dash')}`;
     bindTabs();
@@ -869,6 +891,48 @@ function dashScreen() {
   render.off = fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); }, () => { err = true; draw(); });
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
   dashScreen.draw = draw;
+}
+
+// the security officer (קב"ט): every place that sent him its link, on one live board; he only reads
+function kabatScreen() {
+  let places = null, err = false;
+  const trips = {}, offs = [];
+  const draw = () => {
+    if (screen !== 'kabat') return;
+    const now = Date.now(), y = scrollY;
+    const all = (places || []).map(p => {
+      const ts = trips[p.oid] || [];
+      const out = ts.filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
+      return { p, out, late: out.filter(t => isLate(t, now)), miss: ts.filter(t => missing(t) && sameDay(t.at)), loaded: !!trips[p.oid] };
+    }).sort((a, b) => b.late.length - a.late.length || b.miss.length - a.miss.length || b.out.length - a.out.length || a.p.name.localeCompare(b.p.name, 'he'));
+    const late = all.reduce((a, x) => a + x.late.length, 0), out = all.reduce((a, x) => a + x.out.length, 0), miss = all.reduce((a, x) => a + x.miss.length, 0);
+    const kids = all.reduce((a, x) => a + x.out.reduce((b, t) => b + (t.kids || 0), 0), 0);
+    const theme = !places ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
+    const title = !places ? (err ? 'אין חיבור' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
+      : miss ? 'חזרו עם פחות ילדים' : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
+    const sub = !places ? '' : !places.length ? 'כל מנהלת שולחת לך קישור מההגדרות שלה, והגן שלה מופיע כאן' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
+      : miss ? 'קבוצה חזרה עם פחות ילדים משיצאו. כדאי לבדוק מיד' : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, אף קבוצה לא בחוץ`;
+    app.innerHTML = `<div class="db">
+      <header class="dbt"><div><small>לוח קב"ט</small><b>כל הגנים והמעונות</b></div>
+        <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
+      <section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
+      ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${!x.loaded ? '<p class="hint">טוען…</p>' : !x.out.length && !x.miss.length
+        ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>כולם בגן</b><span>${x.p.phone ? 'טלפון: <span dir="ltr">' + esc(x.p.phone) + '</span>' : 'אף קבוצה לא בחוץ'}</span></div></div></section>`
+        : `${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}`}`).join('')}
+      <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
+    </div>`;
+    $('#out').onclick = signOutAll;
+    scrollTo(0, y);
+  };
+  draw();
+  fb.viewOrgs().then(list => {
+    if (screen !== 'kabat') return;
+    places = list;
+    for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
+    draw();
+  }, () => { err = true; draw(); });
+  render.off = () => offs.forEach(f => f());
+  render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
 }
 
 const monthName = m => { const [y, mo] = m.split('-'); return new Date(+y, +mo - 1, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }); };
@@ -919,5 +983,7 @@ fbReady.then(async () => {
   watch(); fbFlush(); flushAlerts();
   if (!['home', 'trip'].includes(screen) || route() !== screen) render();
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
+// a link opened while the app is already open in this tab
+window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); } });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

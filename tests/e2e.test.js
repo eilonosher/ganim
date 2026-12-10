@@ -39,7 +39,7 @@ async function phone(url = BASE) {
   return Object.assign(p, { net, ctx });
 }
 let n = 0;
-const shot = (p, name) => SHOTS ? p.screenshot({ path: path.join(SHOTS, String(++n).padStart(2, '0') + '-' + name + '.png') }) : null;
+const shot = (p, name, fullPage = false) => SHOTS ? p.screenshot({ fullPage, path: path.join(SHOTS, String(++n).padStart(2, '0') + '-' + name + '.png') }) : null;
 const toastIs = (p, text) => p.waitForFunction(t => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes(t), text, { timeout: 15000 });
 const screenIs = (p, s) => p.waitForFunction(s => document.body.dataset.screen === s, s, { timeout: 20000 });
 async function until(fn, what, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(200); } assert.fail('timed out: ' + what); }
@@ -75,6 +75,7 @@ test('manager signs up, opens a daycare with gardens and ages, gets one link for
   await signUp(M, EMAIL);
   await openDaycare(M, { name: 'מעון השקד', groups: [['חצב', '2–3'], ['רימון', '4–5']], teachers: ['רינה', 'דנה'], phone: '050-1234567' });
   await shot(M, 'settings-invite');
+  await M.locator('#waV').scrollIntoViewIfNeeded(); await sleep(800); await shot(M, 'settings-kabat-link');
   inv = await link(M);
   oid1 = await M.evaluate(() => oid);
   assert.match(inv, /#j=[a-z0-9]+\.[a-z0-9]{24}$/);
@@ -218,6 +219,38 @@ test('rules: another daycare, a teacher and a bad link cannot read or change wha
   await until(async () => (await bad.textContent('body')).includes('הקישור לא בתוקף'), 'bad link refused');
   assert.equal(await T.evaluate(() => fb.putTrip(oid, newTripId(), { by: 'רינה', grp: '', age: '', dest: 'x', kids: 1, staff: 1, start: Date.now(), eta: null, r: Date.now(), status: 'out', back: null, at: Date.now(), month: monthOf(Date.now()), uid: fb.user().uid, names: ['יוסי'] }).then(() => 'wrote', e => e.code)), 'permission-denied');
   await bad.ctx.close();
+});
+
+test('the security officer (קב"ט) gets links from two places and sees both on one board, read-only', async () => {
+  const v1 = await M.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.vk, 'v')));
+  const v2 = await X.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.vk, 'v')));
+  assert.match(v1, /#v=[a-z0-9]+\.[a-z0-9]{24}$/);
+  const K = await phone(v1);
+  await screenIs(K, 'login');
+  assert.ok((await K.textContent('.body')).includes('קיבלת קישור ללוח הטיולים'));
+  await K.tap('#mode'); await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
+  await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.db')).includes('מעון השקד'), 'place 1 on the board');
+  await K.goto(v2); await screenIs(K, 'kabat');
+  await until(async () => { const b = plain(await K.textContent('.db')); return b.includes('מעון השקד') && b.includes('מעון אחר'); }, 'both places on one board');
+  // a trip reported now shows on his board by itself
+  await T.evaluate(() => { sendWhatsApp = () => {}; LS.set('showDone', null); render(); }); await screenIs(T, 'home');
+  await goOut(T, { grp: 'רימון', dest: 'הבריכה', kids: 9 });
+  await until(async () => plain(await K.textContent('.db')).includes('הבריכה'), 'live trip on the security officer board');
+  await K.waitForFunction(() => document.querySelector('#toast').hidden, null, { timeout: 15000 }).catch(() => {});
+  await shot(K, 'kabat-board', true);
+  // he reads, never writes: no settings, keys, trips or member lists
+  assert.equal(await K.evaluate(o => fb.saveOrg(o, { phone: '0500000000' }).then(() => 'wrote', e => e.code), oid1), 'permission-denied');
+  assert.equal(await K.evaluate(o => fb.getKeys(o).then(() => 'read', e => e.code), oid1), 'permission-denied');
+  assert.equal(await K.evaluate(o => fb.putTrip(o, newTripId(), { by: 'רינה', grp: '', age: '', dest: 'x', kids: 1, staff: 1, start: Date.now(), eta: null, r: Date.now(), status: 'out', back: null, at: Date.now(), month: monthOf(Date.now()), uid: fb.user().uid }).then(() => 'wrote', e => e.code), oid1), 'permission-denied');
+  const open = await M.evaluate(() => fb.monthTrips(oid, monthOf(Date.now())).then(l => l.find(t => t.status === 'out').id));
+  assert.equal(await K.evaluate(([o, id]) => fb.patchTrip(o, id, { status: 'cancel', at: Date.now() }).then(() => 'wrote', e => e.code), [oid1, open]), 'permission-denied');
+  // a teacher's or a made-up key does not make anyone a viewer
+  const keys = await M.evaluate(() => fb.getKeys(oid));
+  const Y = await phone();
+  await Y.evaluate(() => fbReady); await Y.evaluate(() => fb.signUp('y-' + Math.random().toString(36).slice(2) + '@example.com', 'secret000'));
+  for (const key of [keys.tk, 'z'.repeat(24)]) assert.equal(await Y.evaluate(([o, key]) => fb.join(o, key, 'viewer').then(() => 'joined', e => e.code), [oid1, key]), 'permission-denied');
+  await Y.ctx.close(); await K.ctx.close();
 });
 
 test('no page errors', () => { assert.deepEqual(errors, []); });

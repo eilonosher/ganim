@@ -2,6 +2,7 @@ rules_version = '2';
 // One daycare (מעון) per orgs/{oid}. Managers sign in with an account (email + password) and are listed in admins.
 // Teachers sign in anonymously and join with the teacher key of the invite link (orgs/{oid}/keys/k, readable by managers only).
 // A second manager signs in, joins with the manager key and adds herself to admins.
+// A security officer (קב"ט) signs in, joins with the viewer key and adds himself to viewers: he reads the board, never writes.
 // Every document holds exactly its listed fields, so nothing else (e.g. children's names) can be stored.
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -11,15 +12,17 @@ service cloud.firestore {
     function keys(oid) { return get(/databases/$(db)/documents/orgs/$(oid)/keys/k).data; }
     function admin(oid) { return account() && request.auth.uid in orgDoc(oid).admins; }
     function member(oid) { return signed() && exists(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)); }
+    function writer(oid) { return admin(oid) || (signed() && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role in ['teacher', 'manager']); }
     function str(v, a, b) { return v is string && v.size() >= a && v.size() <= b; }
     function num(v, a, b) { return v is int && v >= a && v <= b; }
     function ms(v) { return v is int && v > 1577836800000 && v < 4102444800000; }
     function okOrg(d) {
-      return d.keys().hasOnly(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'nt', 'createdAt', 'u'])
+      return d.keys().hasOnly(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'viewers', 'nt', 'createdAt', 'u'])
         && d.keys().hasAll(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'nt', 'createdAt', 'u'])
         && str(d.name, 1, 60) && str(d.phone, 0, 20) && d.ch in ['', 'sms'] && num(d.remind, 5, 1440)
         && d.groups is list && d.groups.size() <= 30 && d.teachers is list && d.teachers.size() <= 100
         && d.admins is list && d.admins.size() >= 1 && d.admins.size() <= 10
+        && d.get('viewers', []) is list && d.get('viewers', []).size() <= 30
         && str(d.nt, 20, 64) && ms(d.createdAt) && ms(d.u);
     }
     function okTrip(d) {
@@ -41,7 +44,7 @@ service cloud.firestore {
     }
     match /orgs/{oid} {
       allow get: if (account() && request.auth.uid in resource.data.admins) || member(oid);
-      allow list: if account() && request.auth.uid in resource.data.admins;
+      allow list: if account() && (request.auth.uid in resource.data.admins || request.auth.uid in resource.data.get('viewers', []));
       allow create: if account() && oid.matches('[a-z0-9]{8,40}') && okOrg(request.resource.data)
         && request.resource.data.admins == [request.auth.uid];
       allow update: if okOrg(request.resource.data)
@@ -50,12 +53,16 @@ service cloud.firestore {
           || (account() && !(request.auth.uid in resource.data.admins)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins'])
             && request.resource.data.admins == resource.data.admins.concat([request.auth.uid])
-            && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role == 'manager'));
+            && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role == 'manager')
+          || (account() && !(request.auth.uid in resource.data.get('viewers', []))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers'])
+            && request.resource.data.viewers == resource.data.get('viewers', []).concat([request.auth.uid])
+            && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role == 'viewer'));
       match /keys/{k} {
         allow get: if k == 'k' && admin(oid);
-        allow create, update: if k == 'k' && admin(oid) && request.resource.data.keys().hasOnly(['tk', 'mk'])
-          && str(request.resource.data.tk, 20, 64) && str(request.resource.data.mk, 20, 64)
-          && request.resource.data.tk != request.resource.data.mk;
+        allow create, update: if k == 'k' && admin(oid) && request.resource.data.keys().hasOnly(['tk', 'mk', 'vk'])
+          && str(request.resource.data.tk, 20, 64) && str(request.resource.data.mk, 20, 64) && str(request.resource.data.get('vk', 'novknovknovknovknovknovk'), 20, 64)
+          && request.resource.data.tk != request.resource.data.mk && !(request.resource.data.get('vk', '') in [request.resource.data.tk, request.resource.data.mk]);
       }
       match /members/{uid} {
         allow get: if signed() && (uid == request.auth.uid || admin(oid));
@@ -63,14 +70,15 @@ service cloud.firestore {
         allow create: if signed() && uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['role', 'key', 'at']) && ms(request.resource.data.at)
           && ((request.resource.data.role == 'teacher' && request.resource.data.key in [keys(oid).tk, keys(oid).mk])
-            || (request.resource.data.role == 'manager' && account() && request.resource.data.key == keys(oid).mk));
+            || (request.resource.data.role == 'manager' && account() && request.resource.data.key == keys(oid).mk)
+            || (request.resource.data.role == 'viewer' && account() && keys(oid).get('vk', '') != '' && request.resource.data.key == keys(oid).get('vk', '')));
         allow delete: if signed() && (uid == request.auth.uid || admin(oid));
       }
       match /trips/{tid} {
         allow read: if admin(oid) || member(oid);
-        allow create: if (admin(oid) || member(oid)) && tid.matches('[a-z0-9]{8,40}') && okTrip(request.resource.data)
+        allow create: if writer(oid) && tid.matches('[a-z0-9]{8,40}') && okTrip(request.resource.data)
           && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'out' && request.resource.data.back == null;
-        allow update: if (admin(oid) || member(oid)) && okTrip(request.resource.data)
+        allow update: if writer(oid) && okTrip(request.resource.data)
           && (resource.data.uid == request.auth.uid || admin(oid))
           && request.resource.data.uid == resource.data.uid && request.resource.data.start == resource.data.start
           && request.resource.data.month == resource.data.month && request.resource.data.by == resource.data.by
