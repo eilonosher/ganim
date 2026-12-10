@@ -144,7 +144,10 @@ async function fbFlush() {
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
 function takeLink(h = location.hash) {
   const j = hashArg('j', h), m = hashArg('m', h), [o, key] = (j || m).split('.');
-  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{20,64}$/.test(key)) return false;
+  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{20,64}$/.test(key)) {
+    if ((j || m) && h === location.hash) { try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
+    return false;
+  }
   try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ }
   if (j) { store.set('pendingJ', o + '.' + key); store.set('joinLink', appLink() + '#j=' + o + '.' + key); }
   else { store.set('pendingM', o + '.' + key); setRole('manager'); }
