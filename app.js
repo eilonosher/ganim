@@ -635,27 +635,29 @@ async function inviteCard() {
       <button class="btn ok" id="waT">${I.wa}שליחה לגננות בוואטסאפ</button>
       <div class="foot"><button class="link" id="cpT">${I.copy}העתקת הקישור</button><button class="link" id="rotT">${I.refresh}גננת עזבה? ניתוק כל הגננות וקישור חדש</button></div>
     </section>
-    <section class="card">
+    ${org.owner ? '' : `<section class="card">
       ${head(I.radar, 'קישור לקב"ט', 'הקב"ט פותח את הקישור, נרשם, ורואה את הטיולים שלכם בלוח שלו יחד עם שאר הגנים. הוא רק צופה, בלי לשנות', 'o')}
       <div class="foot"><button class="link" id="waV">${I.wa}שליחה לקב"ט בוואטסאפ</button><button class="link" id="cpV">${I.copy}העתקה</button></div>
     </section>
     <section class="card">
       ${head(I.users, 'עוד מנהלת', 'מנהלת נוספת פותחת את הקישור, נרשמת, ורואה את אותו לוח והגדרות', 'v')}
       <div class="foot"><button class="link" id="waM">${I.wa}שליחת הזמנה בוואטסאפ</button><button class="link" id="cpM">${I.copy}העתקה</button></div>
-    </section>`;
+    </section>`}`;
+  $('#rotT').onclick = async () => {
+    if (!confirm('לנתק את כל הטלפונים של הגננות? הקישור הישן יפסיק לעבוד, ושולחים לקבוצה את הקישור החדש. גננת שעזבה לא תקבל אותו')) return;
+    try { await fb.kickTeachers(oid); inviteCard(); toast('הגננות נותקו. עכשיו שולחים לקבוצה את הקישור החדש'); } catch { toast('אין חיבור'); }
+  };
   const msgT = `שלום! זה הקישור לדיווח על טיולים ב${org.name}. פותחים פעם אחת, בוחרים את השם, ומאז האפליקציה זוכרת:\n${tl}`;
   $('#waT').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(msgT); };
   $('#cpT').onclick = () => copyText(tl, 'הקישור הועתק');
+  // a place the security officer opened: he already sees it, and only he lets managers in
+  if (org.owner) return;
   $('#waM').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`הזמנה לנהל את ${org.name} באפליקציית הטיולים:\n${ml}`); };
   $('#cpM').onclick = () => copyText(ml, 'ההזמנה הועתקה');
   // places opened before the security officer's link have no viewer key yet: it is made on first use
   const vl = async () => { if (!k.vk) { await fb.newKey(oid, 'vk'); k = await fb.getKeys(oid); } return inviteLink(k.vk, 'v'); };
   $('#waV').onclick = async () => { try { const l = await vl(); location.href = 'https://wa.me/?text=' + encodeURIComponent(`קישור ללוח הטיולים של ${org.name}. פותחים, נרשמים פעם אחת, ורואים מי בטיול ומי מאחר:\n${l}`); } catch { toast('אין חיבור'); } };
   $('#cpV').onclick = async () => { try { copyText(await vl(), 'הקישור הועתק'); } catch { toast('אין חיבור'); } };
-  $('#rotT').onclick = async () => {
-    if (!confirm('לנתק את כל הטלפונים של הגננות? הקישור הישן יפסיק לעבוד, ושולחים לקבוצה את הקישור החדש. גננת שעזבה לא תקבל אותו')) return;
-    try { await fb.kickTeachers(oid); inviteCard(); toast('הגננות נותקו. עכשיו שולחים לקבוצה את הקישור החדש'); } catch { toast('אין חיבור'); }
-  };
 }
 
 function pickScreen() {
