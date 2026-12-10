@@ -1,0 +1,37 @@
+# Every night: a copy of all the data, encrypted with backup/backup-public.pem, kept 90 days as a run artifact.
+# Read-only access to the database through GitHub's sign-in to Google (no stored password). Restore: docs/BACKUP.md
+name: backup
+on:
+  schedule: [{ cron: '30 0 * * *' }]
+  workflow_dispatch:
+permissions: { contents: read, id-token: write }
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        id: auth
+        with:
+          workload_identity_provider: projects/587808049298/locations/global/workloadIdentityPools/github/providers/github
+          service_account: ganim-backup@gan-tiyulim-db.iam.gserviceaccount.com
+          token_format: access_token
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: export and encrypt
+        env: { GOOGLE_TOKEN: '${{ steps.auth.outputs.access_token }}' }
+        run: |
+          set -euo pipefail
+          umask 077
+          node backup/export.js > backup.json
+          openssl rand 32 > k.bin
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in backup.json -out backup.json.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey backup/backup-public.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out key.enc
+          rm backup.json k.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ github.run_id }}
+          path: |
+            backup.json.enc
+            key.enc
+          retention-days: 90
