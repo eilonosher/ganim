@@ -1,6 +1,6 @@
 // Daily backup: every daycare with its keys, members and trips, as one generic JSON file
 // (the same shape any database can import: see docs/DATA.md). Read-only access, through GitHub's sign-in to Google.
-// Usage: GOOGLE_TOKEN=<access token> node backup/export.js > backup.json
+// Usage: GOOGLE_TOKEN=<access token> node backup/export.js [daycare-id] > backup.json
 const PROJECT = process.env.PROJECT || 'gan-tiyulim-db';
 const ROOT = (process.env.FIRESTORE_URL || 'https://firestore.googleapis.com') + `/v1/projects/${PROJECT}/databases/(default)/documents`;
 const H = process.env.GOOGLE_TOKEN ? { authorization: 'Bearer ' + process.env.GOOGLE_TOKEN } : { authorization: 'Bearer owner' };
@@ -24,8 +24,16 @@ async function list(path) {
   return out;
 }
 
+async function getOne(path) {
+  const r = await fetch(`${ROOT}/${path}`, { headers: H });
+  if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+  const d = await r.json();
+  return { id: id(d), ...obj(d.fields || {}) };
+}
+
 (async () => {
-  const orgs = await list('orgs');
+  const only = process.argv[2];
+  const orgs = only ? [await getOne(`orgs/${only}`)] : await list('orgs');
   for (const o of orgs) {
     o.keys = (await list(`orgs/${o.id}/keys`))[0] || null;
     o.members = await list(`orgs/${o.id}/members`);

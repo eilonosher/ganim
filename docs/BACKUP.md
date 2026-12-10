@@ -14,3 +14,25 @@ openssl pkeyutl -decrypt -inkey private.pem -pkeyopt rsa_padding_mode:oaep -in k
 openssl enc -d -aes-256-cbc -pbkdf2 -in backup.json.enc -out backup.json -pass file:k.bin
 GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/restore.js backup.json [daycare id]
 ```
+
+## Export, delete, and retention pruning
+
+Export one daycare on request:
+
+```bash
+GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/export.js <daycare-id> > daycare.json
+```
+
+Delete a daycare and all of its keys, members, trips, and manager code (dry-run by default):
+
+```bash
+GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/delete-org.js <daycare-id>
+GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/delete-org.js <daycare-id> --confirm
+```
+
+Delete finished trips older than N days (keeps open trips; dry-run by default):
+
+```bash
+GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/prune.js --days=365 [--org=<daycare-id>]
+GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/prune.js --days=365 [--org=<daycare-id>] --confirm
+```
