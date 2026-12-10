@@ -610,7 +610,8 @@ function setupScreen() {
     if (!name) return toast('מה שם המעון?');
     if (!locked && $('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
     if (!list.length) return toast('מוסיפים לפחות גננת אחת');
-    const data = { name, phone: locked ? org.phone : $('#phone').value.trim() ? ph : '', ch: locked ? org.ch : ch, remind, groups, teachers: list };
+    // a locked number is left out, so a later change by the officer never rejects this save
+    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', ch }), remind, groups, teachers: list };
     $('#save').disabled = true;
     try {
       if (isNew) {
