@@ -276,7 +276,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await P.fill('#code', code.toUpperCase()); await P.tap('#codeOk');
   await screenIs(P, 'setup');
   assert.equal(await P.inputValue('#gan'), 'גן הרימון');
-  await shot(P, 'manager-joined-by-code');
+  await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');
   // he takes the managers out: she loses the place, and the old code no longer opens it
   await K.reload(); await screenIs(K, 'kabat');
   await until(async () => plain(await K.textContent('.db')).includes('1 מנהלות'), 'one manager on the board');
