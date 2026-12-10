@@ -25,15 +25,17 @@ async function listDocs(path) {
 (async () => {
   const args = process.argv.slice(2);
   let confirm = false;
-  let days = 365;
+  let days = null;
   let only = null;
   for (const a of args) {
     if (a === '--confirm') confirm = true;
     else if (a.startsWith('--days=')) {
+      if (days != null) throw new Error('duplicate --days');
       const raw = a.slice(7);
       if (!raw || !/^\d+$/.test(raw) || Number(raw) < 1) throw new Error('--days must be a positive integer');
       days = Number(raw);
     } else if (a.startsWith('--org=')) {
+      if (only != null) throw new Error('duplicate --org');
       const raw = a.slice(6);
       if (!/^[a-z0-9]{8,40}$/.test(raw)) throw new Error('invalid --org id');
       only = raw;
@@ -41,6 +43,7 @@ async function listDocs(path) {
       throw new Error(`unknown argument: ${a}. Usage: node backup/prune.js [--days=365] [--org=<daycare-id>] [--confirm]`);
     }
   }
+  days ??= 365;
 
   const cutoff = Date.now() - days * 86400000;
   const oids = only ? [only] : (await listDocs('orgs')).map(d => d.name.split('/').pop());

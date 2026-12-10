@@ -82,6 +82,8 @@ test('restore, single-org export, prune old finished trips, and delete one dayca
     assert.throws(() => run('backup/prune.js', ['--org', oidA, '--confirm']), /unknown argument/);
     assert.throws(() => run('backup/prune.js', ['--days', '30', '--confirm']), /unknown argument/);
     assert.throws(() => run('backup/prune.js', ['--days=', '--confirm']), /--days must be a positive integer/);
+    assert.throws(() => run('backup/prune.js', [`--org=${oidA}`, `--org=${oidB}`, '--confirm']), /duplicate --org/);
+    assert.throws(() => run('backup/prune.js', ['--days=365', '--days=30', '--confirm']), /duplicate --days/);
 
     // Prune dry-run does not delete anything
     run('backup/prune.js', ['--days=365', `--org=${oidA}`]);
