@@ -918,7 +918,7 @@ const unitText = u => u.st === 'late' ? 'מאחרים לחזור' : u.st === 'mi
   : u.st === 'out' ? `בטיול, ${u.kids} ילדים · ${esc(u.out.map(t => t.dest).join(', '))}` : 'במעון';
 const bad = u => u.st === 'late' || u.st === 'miss';
 const FS = [['all', 'הכל'], ['bad', 'דורש טיפול'], ['out', 'בטיול'], ['in', 'במעון']];
-const fsOk = (s, u) => s === 'all' || (s === 'bad' ? bad(u) : s === 'out' ? u.st === 'out' || u.st === 'late' : u.st === 'in');
+const fsOk = (s, u) => s === 'all' || (s === 'bad' ? bad(u) : s === 'out' ? u.out.length > 0 : u.st === 'in');
 const fits = (f, u) => fsOk(f.s, u) && (!f.p || u.pid === f.p) && (!f.a || u.a === f.a)
   && (!f.q || [u.n, u.a, u.place, ...u.out.flatMap(t => [t.by, t.dest])].join(' ').toLowerCase().includes(f.q.trim().toLowerCase()));
 const unitRow = (u, i) => `<div class="rr ${bad(u) ? 'bad' : ''}" id="u${i}"><span class="rk ${u.st === 'out' ? 'away' : ''}">${bad(u) ? I.alert : u.st === 'out' ? I.bus : I.check}</span><div><b>${esc(unitName(u))}</b><span>${unitText(u)}</span></div></div>`;
