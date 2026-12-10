@@ -982,7 +982,7 @@ function kabatScreen() {
       <section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
       ${places ? `<button class="btn soft" id="newPlace">${I.plus}פתיחת גן או מעון חדש</button>` : ''}
       ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${x.p.owner === uid ? ownerRow(x.p) : ''}${!x.loaded ? '<p class="hint">טוען…</p>' : !x.out.length && !x.miss.length
-        ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>כולם בגן</b><span>${x.p.phone ? 'טלפון: <span dir="ltr">' + esc(x.p.phone) + '</span>' : 'אף קבוצה לא בחוץ'}</span></div></div></section>`
+        ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>כולם בגן</b><span>${x.p.phone && x.p.owner !== uid ? 'טלפון: <span dir="ltr">' + esc(telShow(x.p.phone)) + '</span>' : 'אף קבוצה לא בחוץ'}</span></div></div></section>`
         : `${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}`}`).join('')}
       <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
     </div>`;
