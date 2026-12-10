@@ -73,7 +73,7 @@ export async function kickTeachers(oid) {
 export async function dropManagers(oid) {
   const old = (await getKeys(oid))?.mk, mk = code(), b = F.writeBatch(db);
   b.update(d(oid, 'keys', 'k'), { mk });
-  b.update(d(oid), { admins: [user().uid], u: Date.now() });
+  b.update(d(oid), { admins: [user().uid], mph: '', u: Date.now() });
   await b.commit();
   await F.setDoc(codeDoc(mk), { oid });
   if (old) await F.deleteDoc(codeDoc(old)).catch(() => {});
