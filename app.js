@@ -112,7 +112,14 @@ function watch() {
     if (document.activeElement?.matches?.('input, textarea')) return;
     if (screen === 'dash') dashScreen.draw?.();
     else if (['pick', 'home', 'orgs', 'loading'].includes(screen)) render();
-  }, () => {});
+  }, e => {
+    // the manager disconnected the teachers' phones, or the security officer took this manager out
+    if (e?.code !== 'permission-denied' || oid !== mine) return;
+    store.del('oid'); LS.set('org:' + mine, null); oid = ''; org = null; cfg = null; mtab = 'dash';
+    if (role() === 'teacher') { setRole(null); joinErr = 'הגישה לגן הוחלפה. צריך לפתוח את הקישור החדש שהמנהלת שלחה'; }
+    else toast('אין לך יותר גישה למקום הזה');
+    render();
+  });
 }
 const KEEP_H = 24;
 const NTFY = 'https://ntfy.sh/';
@@ -148,7 +155,7 @@ async function fbFlush() {
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
 function takeLink(h = location.hash) {
   const j = hashArg('j', h), m = hashArg('m', h), v = hashArg('v', h), [o, key] = (j || m || v).split('.');
-  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{20,64}$/.test(key)) {
+  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{10,64}$/.test(key)) {
     if ((j || m || v) && h === location.hash) { try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
     return false;
   }
@@ -235,8 +242,8 @@ function queueAlerts(items) {
 function scheduleAlerts(t) {
   const at = remindAt(t), id = tripId(t);
   queueAlerts([
-    { tp: alertTopic(t.by), sid: 't' + id, at, title: 'עבר זמן החזרה מהטיול', message: `חזרתם מ${t.dest}? לסמן "חזרנו לגן" באפליקציה`, click: appLink() },
-    { tp: alertTopic(), sid: 'm' + id, at: at + GRACE, title: `${t.grp ? t.grp + ': ' : ''}${t.by} עוד לא חזרה מהטיול`, message: `${t.dest}, ${t.kids} ילדים. הייתה אמורה לחזור ב-${hhmm(at)}`, click: appLink() },
+    { tp: alertTopic(t.by), sid: 't' + id, at, title: 'עבר זמן החזרה מהטיול', message: 'חזרתם? לסמן "חזרנו לגן" באפליקציה', click: appLink() },
+    { tp: alertTopic(), sid: 'm' + id, at: at + GRACE, title: `${t.grp ? t.grp + ': ' : ''}קבוצה עוד לא חזרה מהטיול`, message: `הייתה אמורה לחזור ב-${hhmm(at)}. הפרטים באפליקציה`, click: appLink() },
   ]);
 }
 const cancelAlerts = t => queueAlerts([{ tp: alertTopic(t.by), sid: 't' + tripId(t), del: 1 }, { tp: alertTopic(), sid: 'm' + tripId(t), del: 1 }]);
@@ -474,19 +481,32 @@ async function afterSignIn() {
   if (!oid || !org) {
     const list = await fb.myOrgs().catch(() => []);
     if (list.length === 1) { org = list[0]; LS.set('org:' + list[0].oid, list[0]); setOrg(list[0].oid, 'manager'); cfg = toCfg(org); }
-    else if (!list.length) fresh = true;
   }
   render();
 }
+const fmtCode = c => (c.match(/.{1,4}/g) || []).join('-');
 function orgsScreen() {
-  app.innerHTML = `${hero({ kind: 'setup', sub: fb.email(), body: '<h1>המעונות שלי</h1>' })}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
-    <button class="btn soft" id="new">${I.plus}פתיחת מעון חדש</button>
-    <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div></div>`;
+  app.innerHTML = `${hero({ kind: 'setup', sub: fb.email(), body: '<h1>הגנים שלי</h1>' })}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
+    <section class="card">${head(I.lock, 'יש לי קוד מהקב"ט', 'מקלידים את הקוד שהקב"ט שלח, והגן נפתח אצלך', 'v')}
+      <div class="addrow">${inp(I.lock, '<input id="code" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx">')}<button type="button" class="sq" id="codeOk" aria-label="כניסה">${I.check}</button></div>
+    </section>
+    <div class="foot"><button class="link" id="new">${I.plus}אין לי קוד: פתיחת גן או מעון לבד</button><button class="link" id="out">יציאה מהחשבון</button></div></div>`;
   $('#new').onclick = () => { fresh = true; render(); };
   $('#out').onclick = signOutAll;
+  const go = async () => {
+    const c = $('#code').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (c.length < 10) return toast('הקוד לא שלם. בודקים בהודעה מהקב"ט');
+    $('#codeOk').disabled = true;
+    try {
+      const o = await fb.joinCode(c);
+      org = o; LS.set('org:' + o.oid, o); setOrg(o.oid, 'manager'); cfg = toCfg(o); mtab = 'setup';
+      toast('הצטרפת. עכשיו מוסיפים גננות וגנים'); render();
+    } catch (e) { $('#codeOk').disabled = false; toast(e?.code === 'unavailable' ? 'אין חיבור לאינטרנט' : 'הקוד לא נכון. בודקים שוב, או מבקשים מהקב"ט קוד חדש'); }
+  };
+  $('#codeOk').onclick = go;
+  $('#code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   fb.myOrgs().then(list => {
     if (screen !== 'orgs') return;
-    if (!list.length) { fresh = true; return render(); }
     $('#list').innerHTML = list.map((o, i) => `<button class="dashlink" data-o="${i}"><span class="chi g">${I.home}</span><span><b>${esc(o.name)}</b><small>${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות</small></span><i>‹</i></button>`).join('');
     app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { const o = list[+b.dataset.o]; org = o; LS.set('org:' + o.oid, o); setOrg(o.oid, 'manager'); cfg = toCfg(o); mtab = 'dash'; render(); });
   }, () => { $('#list').innerHTML = '<p class="hint">אין חיבור לאינטרנט</p>'; });
@@ -611,7 +631,7 @@ async function inviteCard() {
   box.innerHTML = `<section class="card">
       ${head(I.link, 'קישור לגננות', 'שולחים פעם אחת לקבוצת הגננות. כל גננת פותחת אותו פעם אחת, ומאז מקבלת כל שינוי לבד', 'g')}
       <button class="btn ok" id="waT">${I.wa}שליחה לגננות בוואטסאפ</button>
-      <div class="foot"><button class="link" id="cpT">${I.copy}העתקת הקישור</button><button class="link" id="rotT">${I.refresh}קישור חדש (הקודם יפסיק לעבוד)</button></div>
+      <div class="foot"><button class="link" id="cpT">${I.copy}העתקת הקישור</button><button class="link" id="rotT">${I.refresh}גננת עזבה? ניתוק כל הגננות וקישור חדש</button></div>
     </section>
     <section class="card">
       ${head(I.radar, 'קישור לקב"ט', 'הקב"ט פותח את הקישור, נרשם, ורואה את הטיולים שלכם בלוח שלו יחד עם שאר הגנים. הוא רק צופה, בלי לשנות', 'o')}
@@ -631,8 +651,8 @@ async function inviteCard() {
   $('#waV').onclick = async () => { try { const l = await vl(); location.href = 'https://wa.me/?text=' + encodeURIComponent(`קישור ללוח הטיולים של ${org.name}. פותחים, נרשמים פעם אחת, ורואים מי בטיול ומי מאחר:\n${l}`); } catch { toast('אין חיבור'); } };
   $('#cpV').onclick = async () => { try { copyText(await vl(), 'הקישור הועתק'); } catch { toast('אין חיבור'); } };
   $('#rotT').onclick = async () => {
-    if (!confirm('ליצור קישור חדש? גננות שכבר הצטרפו ממשיכות כרגיל. מי שעוד לא הצטרפה תצטרך את הקישור החדש')) return;
-    try { await fb.newKey(oid, 'tk'); inviteCard(); toast('נוצר קישור חדש'); } catch { toast('אין חיבור'); }
+    if (!confirm('לנתק את כל הטלפונים של הגננות? הקישור הישן יפסיק לעבוד, ושולחים לקבוצה את הקישור החדש. גננת שעזבה לא תקבל אותו')) return;
+    try { await fb.kickTeachers(oid); inviteCard(); toast('הגננות נותקו. עכשיו שולחים לקבוצה את הקישור החדש'); } catch { toast('אין חיבור'); }
   };
 }
 
@@ -819,7 +839,7 @@ function tripScreen() {
     LS.set('showDone', true);
     const saved = report('back', t, { back });
     cancelAlerts(t);
-    if (back < t.kids) alertNow(`${t.grp ? t.grp + ': ' : ''}${t.by} חזרה עם פחות ילדים`, `יצאו ${t.kids} ילדים וחזרו ${back}. ${t.dest}`);
+    if (back < t.kids) alertNow(`${t.grp ? t.grp + ': ' : ''}קבוצה חזרה עם פחות ילדים`, 'הפרטים באפליקציה. כדאי לבדוק מיד');
     render();
     await settle(saved);
     sendWhatsApp(msg);
@@ -894,9 +914,39 @@ function dashScreen() {
 }
 
 // the security officer (קב"ט): every place that sent him its link, on one live board; he only reads
+const sendCode = (name, c) => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`שלום! פתחתי את ${name} באפליקציית הטיולים.\nנכנסים ל-${appLink()} , לוחצים "אני מנהלת", נרשמים עם מייל וסיסמה ומקלידים את הקוד:\n${fmtCode(c)}`); };
+function placeSheet() {
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'גן או מעון חדש');
+  sheet.innerHTML = `<div class="card"><div class="grab"></div>
+    ${head(I.home, 'גן או מעון חדש', 'אחרי הפתיחה מקבלים קוד, ושולחים אותו למנהלת. היא מוסיפה את הגננות והגנים', 'o')}
+    ${inp(I.bus, '<input id="placeName" maxlength="60" placeholder="למשל: גן החצב, או מעון השקד">')}
+    <button class="btn" id="placeOk">${I.check}פתיחה</button>
+    <div class="center"><button class="link" id="placeNo">ביטול</button></div></div>`;
+  document.body.appendChild(sheet);
+  const close = () => { sheet.classList.add('out'); setTimeout(() => { sheet.remove(); render(); }, 200); };
+  sheet.onclick = e => { if (e.target === sheet) close(); };
+  $('#placeNo').onclick = close;
+  $('#placeOk').onclick = async () => {
+    const name = $('#placeName').value.trim().slice(0, 60);
+    if (!name) return toast('מה שם הגן או המעון?');
+    $('#placeOk').disabled = true;
+    try {
+      const id = await fb.createOrg({ name, phone: '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
+      sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
+        <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>
+        <button class="btn ok" id="placeSend">${I.wa}שליחת הקוד בוואטסאפ</button>
+        <div class="center"><button class="link" id="placeNo">סגירה</button></div>`;
+      $('#placeSend').onclick = () => sendCode(name, c);
+      $('#placeNo').onclick = close;
+    } catch { $('#placeOk').disabled = false; toast('לא נפתח. לבדוק את החיבור ולנסות שוב'); }
+  };
+  $('#placeName').focus();
+}
 function kabatScreen() {
   let places = null, err = false;
-  const trips = {}, offs = [];
+  const trips = {}, offs = [], codes = {}, uid = fb.user().uid;
   const draw = () => {
     if (screen !== 'kabat') return;
     const now = Date.now(), y = scrollY;
@@ -912,24 +962,35 @@ function kabatScreen() {
     const theme = unsure && !late && !miss ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
     const title = unsure && !late && !miss ? (err ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
       : miss ? 'חזרו עם פחות ילדים' : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
-    const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'כל מנהלת שולחת לך קישור מההגדרות שלה, והגן שלה מופיע כאן' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
+    const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : miss ? 'קבוצה חזרה עם פחות ילדים משיצאו. כדאי לבדוק מיד' : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, אף קבוצה לא בחוץ`;
     app.innerHTML = `<div class="db">
       <header class="dbt"><div><small>לוח קב"ט</small><b>כל הגנים והמעונות</b></div>
         <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
       <section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
-      ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${!x.loaded ? '<p class="hint">טוען…</p>' : !x.out.length && !x.miss.length
+      ${places ? `<button class="btn soft" id="newPlace">${I.plus}פתיחת גן או מעון חדש</button>` : ''}
+      ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${x.p.owner === uid ? ownerRow(x.p) : ''}${!x.loaded ? '<p class="hint">טוען…</p>' : !x.out.length && !x.miss.length
         ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>כולם בגן</b><span>${x.p.phone ? 'טלפון: <span dir="ltr">' + esc(x.p.phone) + '</span>' : 'אף קבוצה לא בחוץ'}</span></div></div></section>`
         : `${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}`}`).join('')}
       <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
     </div>`;
     $('#out').onclick = signOutAll;
+    if ($('#newPlace')) $('#newPlace').onclick = placeSheet;
+    app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
+    app.querySelectorAll('[data-drop]').forEach(b => b.onclick = async () => {
+      const p = places.find(q => q.oid === b.dataset.drop);
+      if (!confirm(`להוציא את כל המנהלות של ${p.name} וליצור קוד חדש? הקוד הישן יפסיק לעבוד`)) return;
+      try { codes[p.oid] = await fb.dropManagers(p.oid); p.admins = [uid]; draw(); toast('המנהלות הוצאו. נוצר קוד חדש'); } catch { toast('אין חיבור'); }
+    });
     scrollTo(0, y);
   };
+  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? fmtCode(codes[p.oid]) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div></section>
+      <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   draw();
   fb.viewOrgs().then(list => {
     if (screen !== 'kabat') return;
     places = list;
+    for (const p of list) if (p.owner === uid) fb.getKeys(p.oid).then(k => { codes[p.oid] = k?.mk; draw(); }, () => {});
     for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
     draw();
   }, () => { err = true; draw(); });

@@ -49,6 +49,7 @@ async function signUp(p, email, pass = 'secret123') {
   await p.fill('#em', email); await p.fill('#pw', pass); await p.tap('#go');
 }
 async function openDaycare(p, { name, groups = [], teachers, phone = '' }) {
+  await screenIs(p, 'orgs'); await p.tap('#new');
   await screenIs(p, 'setup');
   await p.fill('#gan', name);
   for (const [g, a] of groups) { await p.fill('#gName', g); await p.fill('#gAge', a); await p.tap('#gAdd'); }
@@ -66,7 +67,7 @@ async function goOut(p, { grp, dest = 'הספרייה', kids = 12, staff = 2 }) 
 }
 const denied = (p, fn, ...a) => p.evaluate(async ([src, a]) => { try { await eval(src)(...a); return 'allowed'; } catch (e) { return e.code; } }, [fn.toString(), a]);
 
-let M, T, T2, T3, X, inv, oid1;
+let M, T, T2, T3, X, K, inv, oid1;
 const EMAIL = `manager-${uniq}@example.com`;
 
 test('manager signs up, opens a daycare with gardens and ages, gets one link for the teachers', async () => {
@@ -122,7 +123,9 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   await shot(M, 'board-out');
   // the late alert to the manager is scheduled on ntfy for after the return time
   const alerts = T.net.ntfy.filter(r => r.method === 'POST').map(r => JSON.parse(r.body));
-  assert.ok(alerts.some(a => a.title === 'חצב: רינה עוד לא חזרה מהטיול' && a.delay), JSON.stringify(alerts));
+  assert.ok(alerts.some(a => a.title === 'חצב: קבוצה עוד לא חזרה מהטיול' && a.delay), JSON.stringify(alerts));
+  // alerts go through a public relay: no teacher's name, destination or number of children
+  assert.ok(alerts.every(a => !/רינה|הספרייה|12/.test(a.title + a.message)), JSON.stringify(alerts));
 });
 
 test("the manager's change reaches the teachers by itself, without a new link", async () => {
@@ -145,7 +148,7 @@ test('back with fewer children: WhatsApp warning, missing-child alert, board and
   assert.ok(msg.startsWith('https://wa.me/972527654321'), msg);
   assert.ok(msg.includes('יצאו 12 ילדים וחזרו 10'), msg);
   await T.goBack(); await screenIs(T, 'done');
-  await until(() => T.net.ntfy.some(r => r.method === 'POST' && JSON.parse(r.body).title === 'חצב: רינה חזרה עם פחות ילדים'), 'missing-child alert');
+  await until(() => T.net.ntfy.some(r => r.method === 'POST' && JSON.parse(r.body).title === 'חצב: קבוצה חזרה עם פחות ילדים'), 'missing-child alert');
   await until(() => T.net.ntfy.filter(r => r.method === 'DELETE').length >= 2, 'late alerts cancelled');
   await M.tap('[data-tab="dash"]');
   await until(async () => (await M.textContent('.db')).includes('חזרו 10 מתוך 12 ילדים'), 'board shows back with missing');
@@ -225,7 +228,7 @@ test('the security officer (קב"ט) gets links from two places and sees both on
   const v1 = await M.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.vk, 'v')));
   const v2 = await X.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.vk, 'v')));
   assert.match(v1, /#v=[a-z0-9]+\.[a-z0-9]{24}$/);
-  const K = await phone(v1);
+  K = await phone(v1);
   await screenIs(K, 'login');
   assert.ok((await K.textContent('.body')).includes('קיבלת קישור ללוח הטיולים'));
   await K.tap('#mode'); await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
@@ -250,7 +253,64 @@ test('the security officer (קב"ט) gets links from two places and sees both on
   const Y = await phone();
   await Y.evaluate(() => fbReady); await Y.evaluate(() => fb.signUp('y-' + Math.random().toString(36).slice(2) + '@example.com', 'secret000'));
   for (const key of [keys.tk, 'z'.repeat(24)]) assert.equal(await Y.evaluate(([o, key]) => fb.join(o, key, 'viewer').then(() => 'joined', e => e.code), [oid1, key]), 'permission-denied');
-  await Y.ctx.close(); await K.ctx.close();
+  await Y.ctx.close();
+});
+
+test('the security officer opens a place and gives its manager a code; a new code takes the managers out', async () => {
+  await K.tap('#newPlace');
+  await K.fill('#placeName', 'גן הרימון'); await K.tap('#placeOk');
+  const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  assert.match(code, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  await shot(K, 'kabat-new-place');
+  await K.tap('#placeSend');
+  await until(() => K.net.sent.some(u => u.includes(code)), 'code sent on WhatsApp');
+  await K.goBack(); await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.db')).includes(code), 'code on the board');
+  const pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'גן הרימון').oid));
+  // the manager signs up and types the code
+  const P = await phone();
+  await signUp(P, `rimon-${uniq}@example.com`);
+  await screenIs(P, 'orgs');
+  await P.fill('#code', 'aaaa-bbbb-cccc'); await P.tap('#codeOk');
+  await toastIs(P, 'הקוד לא נכון');
+  await P.fill('#code', code.toUpperCase()); await P.tap('#codeOk');
+  await screenIs(P, 'setup');
+  assert.equal(await P.inputValue('#gan'), 'גן הרימון');
+  await shot(P, 'manager-joined-by-code');
+  // he takes the managers out: she loses the place, and the old code no longer opens it
+  await K.reload(); await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.db')).includes('1 מנהלות'), 'one manager on the board');
+  await K.tap(`[data-drop="${pid}"]`);
+  await toastIs(K, 'המנהלות הוצאו');
+  await toastIs(P, 'אין לך יותר גישה');
+  await screenIs(P, 'orgs');
+  assert.equal(await P.evaluate(o => fb.getKeys(o).then(() => 'read', e => e.code), pid), 'permission-denied');
+  assert.equal(await P.evaluate(o => fb.monthTrips(o, monthOf(Date.now())).then(() => 'read', e => e.code), pid), 'permission-denied');
+  assert.equal(await P.evaluate(c => fb.joinCode(c).then(() => 'joined', e => e.code), code.replace(/-/g, '')), 'not-found');
+  // a manager cannot take the owner out or change who owns the place
+  const Q = await phone();
+  await signUp(Q, `rimon2-${uniq}@example.com`);
+  const fresh = await K.evaluate(o => fb.getKeys(o).then(k => k.mk), pid);
+  await Q.evaluate(c => fb.joinCode(c), fresh);
+  assert.equal(await Q.evaluate(o => fb.saveOrg(o, { admins: [fb.user().uid] }).then(() => 'wrote', e => e.code), pid), 'permission-denied');
+  assert.equal(await Q.evaluate(o => fb.saveOrg(o, { owner: fb.user().uid }).then(() => 'wrote', e => e.code), pid), 'permission-denied');
+  await P.ctx.close(); await Q.ctx.close(); await K.ctx.close();
+});
+
+test('a teacher left: the manager disconnects every teacher phone, and the new link brings back the ones who stay', async () => {
+  await M.tap('[data-tab="setup"]');
+  await M.waitForSelector('#rotT'); await M.tap('#rotT');
+  await toastIs(M, 'הגננות נותקו');
+  await until(async () => (await T.textContent('body')).includes('הגישה לגן הוחלפה'), 'teacher disconnected');
+  await shot(T, 'teacher-disconnected');
+  const open = await M.evaluate(() => fb.monthTrips(oid, monthOf(Date.now())).then(l => l.find(t => t.status === 'out' && t.dest === 'הבריכה').id));
+  assert.equal(await T.evaluate(([o, id]) => fb.patchTrip(o, id, { status: 'cancel', at: Date.now() }).then(() => 'wrote', e => e.code), [oid1, open]), 'permission-denied');
+  // the old link no longer joins; the new one does, and her open trip is still there
+  const bad = await phone(inv);
+  await until(async () => (await bad.textContent('body')).includes('הקישור לא בתוקף'), 'old link refused');
+  await bad.ctx.close();
+  await T.goto(await link(M));
+  await screenIs(T, 'trip');
 });
 
 test('no page errors', () => { assert.deepEqual(errors, []); });
