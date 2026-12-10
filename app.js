@@ -125,20 +125,24 @@ function report(k, t, extra = {}) {
     ? { op: 'put', data: { by: t.by || me() || '', grp: t.grp || '', age: t.age || '', dest: t.dest, kids: t.kids, staff: t.staff, start: t.start, eta: t.eta || null, r: remindAt(t), status: 'out', back: null, at, month: monthOf(t.start) } }
     : { op: 'patch', data: { status: k, at, ...(k === 'back' ? { back: extra.back } : {}) } };
   LS.set('fbq', [...(LS.get('fbq') || []), { oid, tid: t.id, n: at + Math.random(), ...item }].slice(-50));
-  fbFlush();
+  return fbFlush();
 }
+// WhatsApp takes the page away: first give the database a moment to have the report, so the board shows it now
+const settle = (...ps) => Promise.race([Promise.allSettled(ps), new Promise(r => setTimeout(r, 3000))]);
 const sent = new Set();
 async function fbFlush() {
   const f = fb || await fbReady.catch(() => null);
   if (!f) return;
   try { await f.anon(); } catch { return; }
+  const writes = [];
   for (const it of LS.get('fbq') || []) {
     if (sent.has(it.n)) continue;
     sent.add(it.n);
     const done = () => LS.set('fbq', (LS.get('fbq') || []).filter(x => x.n !== it.n));
-    (it.op === 'put' ? f.putTrip(it.oid, it.tid, { ...it.data, uid: f.user().uid }) : f.patchTrip(it.oid, it.tid, it.data))
-      .then(done, e => { if (e?.code === 'unavailable') sent.delete(it.n); else done(); });
+    writes.push((it.op === 'put' ? f.putTrip(it.oid, it.tid, { ...it.data, uid: f.user().uid }) : f.patchTrip(it.oid, it.tid, it.data))
+      .then(done, e => { if (e?.code === 'unavailable') sent.delete(it.n); else done(); }));
   }
+  await Promise.all(writes);
 }
 // invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
@@ -695,7 +699,7 @@ function homeScreen() {
     if (!v.includes(':') && v.length > 2) v = v.length === 3 && +v[0] > 2 ? v[0] + ':' + v.slice(1) : v.slice(0, 2) + ':' + v.slice(2, 4);
     e.target.value = v.slice(0, 5);
   };
-  $('#go').onclick = () => {
+  $('#go').onclick = async () => {
     if (getTrip()) return render();
     const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim(), etaV = $('#eta').value;
     if (gs.length && !grp) return toast('איזה גן יוצא?');
@@ -721,9 +725,10 @@ function homeScreen() {
     LS.set('dests', [dest, ...dests().filter(d => d !== dest)].slice(0, 4));
     LS.set('trip', t);
     LS.set('showDone', null);
-    report('out', t);
+    const saved = report('out', t);
     scheduleAlerts(t);
     render();
+    await settle(saved);
     sendWhatsApp(outMsg(t));
   };
 }
@@ -778,7 +783,7 @@ function tripScreen() {
     icsFile(t); toast('פותחים את הקובץ ומאשרים הוספה ליומן');
     if ('Notification' in window && Notification.permission === 'default') Promise.resolve(Notification.requestPermission()).then(() => scheduleNotif(t)).catch(() => {});
   };
-  $('#back').onclick = () => {
+  $('#back').onclick = async () => {
     if (!getTrip() || getTrip().start !== t.start) return render();
     const v = $('#kidsBack').value, back = count(v);
     if (String(v).trim() === '') return toast('כמה ילדים חזרו?');
@@ -790,10 +795,11 @@ function tripScreen() {
     LS.set('trip', null);
     LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
     LS.set('showDone', true);
-    report('back', t, { back });
+    const saved = report('back', t, { back });
     cancelAlerts(t);
     if (back < t.kids) alertNow(`${t.grp ? t.grp + ': ' : ''}${t.by} חזרה עם פחות ילדים`, `יצאו ${t.kids} ילדים וחזרו ${back}. ${t.dest}`);
     render();
+    await settle(saved);
     sendWhatsApp(msg);
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
