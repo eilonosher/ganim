@@ -11,7 +11,7 @@ export async function init() {
   auth = A.getAuth(app);
   // trips reported without signal are kept on the phone and sent when it comes back
   try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+  if (location.hostname === 'localhost' || location.hostname.startsWith('127.')) {
     A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     F.connectFirestoreEmulator(db, '127.0.0.1', 8085);
   }
@@ -30,19 +30,63 @@ const rid = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdef
 export const newId = () => Date.now().toString(36) + rid(8);
 const d = (...p) => F.doc(db, 'orgs', ...p);
 
-export async function createOrg(o) {
-  const oid = rid(16), now = Date.now();
-  await F.setDoc(d(oid), { ...o, admins: [user().uid], nt: 'gan' + rid(24), createdAt: now, u: now });
-  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk: rid(24) });
+// a manager code is short enough to type: no 0/o, 1/l/i
+const code = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+const codeDoc = c => F.doc(db, 'codes', c);
+// owned: opened by a security officer (קב"ט), who stays its admin and viewer
+export async function createOrg(o, owned = false) {
+  const oid = rid(16), now = Date.now(), mk = code(), me = user().uid;
+  await F.setDoc(d(oid), { ...o, admins: [me], ...(owned ? { owner: me, viewers: [me] } : {}), nt: 'gan' + rid(24), createdAt: now, u: now });
+  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk, vk: rid(24) });
+  await F.setDoc(codeDoc(mk), { oid });
   return oid;
 }
 export const saveOrg = (oid, o) => F.updateDoc(d(oid), { ...o, u: Date.now() });
 export const getKeys = async oid => (await F.getDoc(d(oid, 'keys', 'k'))).data() || null;
 // a new key: links sent before stop letting new phones join
-export const newKey = (oid, which) => F.updateDoc(d(oid, 'keys', 'k'), { [which]: rid(24) });
+export async function newKey(oid, which) {
+  if (which !== 'mk') return F.updateDoc(d(oid, 'keys', 'k'), { [which]: rid(24) });
+  const old = (await getKeys(oid))?.mk, mk = code();
+  await F.updateDoc(d(oid, 'keys', 'k'), { mk });
+  await F.setDoc(codeDoc(mk), { oid });
+  if (old) await F.deleteDoc(codeDoc(old)).catch(() => {});
+  return mk;
+}
+// a manager types the code the security officer gave her
+export async function joinCode(c) {
+  const s = await F.getDoc(codeDoc(c));
+  if (!s.exists()) throw Object.assign(new Error('no such code'), { code: 'not-found' });
+  const { oid } = s.data();
+  await join(oid, c, 'manager');
+  return { oid, ...(await F.getDoc(d(oid))).data() };
+}
+// a teacher left: every teacher's phone is disconnected, and the new link goes to the ones who stay
+export async function kickTeachers(oid) {
+  await newKey(oid, 'tk');
+  const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
+  await Promise.all(q.docs.map(x => F.deleteDoc(x.ref)));
+  // open phones learn it from their watch on the place
+  await F.updateDoc(d(oid), { u: Date.now() });
+}
+// the owner takes every other manager out: a new code, and admins back to the owner alone
+// one batch: a removed manager never sees the new code while she is still an admin
+export async function dropManagers(oid) {
+  const old = (await getKeys(oid))?.mk, mk = code(), b = F.writeBatch(db);
+  b.update(d(oid, 'keys', 'k'), { mk });
+  b.update(d(oid), { admins: [user().uid], mph: '', u: Date.now() });
+  await b.commit();
+  await F.setDoc(codeDoc(mk), { oid });
+  if (old) await F.deleteDoc(codeDoc(old)).catch(() => {});
+  return mk;
+}
 export const watchOrg = (oid, cb, err) => F.onSnapshot(d(oid), s => cb(s.exists() ? s.data() : null), err);
 export async function myOrgs() {
   const q = await F.getDocs(F.query(F.collection(db, 'orgs'), F.where('admins', 'array-contains', user().uid)));
+  return q.docs.map(x => ({ oid: x.id, ...x.data() }));
+}
+// the daycares a security officer (קב"ט) joined with their viewer links
+export async function viewOrgs() {
+  const q = await F.getDocs(F.query(F.collection(db, 'orgs'), F.where('viewers', 'array-contains', user().uid)));
   return q.docs.map(x => ({ oid: x.id, ...x.data() }));
 }
 export async function join(oid, key, role) {
@@ -52,9 +96,10 @@ export async function join(oid, key, role) {
     if (s?.exists()) await F.deleteDoc(ref);
     await F.setDoc(ref, { role, key, at: Date.now() });
   }
-  if (role === 'manager') {
-    const o = await F.getDoc(d(oid));
-    if (!o.data().admins.includes(user().uid)) await F.updateDoc(d(oid), { admins: [...o.data().admins, user().uid] });
+  const list = { manager: 'admins', viewer: 'viewers' }[role];
+  if (list) {
+    const o = (await F.getDoc(d(oid))).data(), had = o[list] || [];
+    if (!had.includes(user().uid)) await F.updateDoc(d(oid), { [list]: [...had, user().uid] });
   }
 }
 export const putTrip = (oid, tid, t) => F.setDoc(d(oid, 'trips', tid), t);

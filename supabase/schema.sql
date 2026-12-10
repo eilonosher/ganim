@@ -4,6 +4,7 @@ create table orgs (
   id text primary key check (id ~ '^[a-z0-9]{8,40}$'),
   name text not null check (char_length(name) between 1 and 60),
   phone text not null default '' check (char_length(phone) <= 20),
+  mph text not null default '' check (char_length(mph) <= 20),
   ch text not null default '' check (ch in ('', 'sms')),
   remind int not null default 120 check (remind between 5 and 1440),
   groups jsonb not null default '[]',      -- [{ "n": "חצב", "a": "2–3" }]

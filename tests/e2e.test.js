@@ -39,7 +39,7 @@ async function phone(url = BASE) {
   return Object.assign(p, { net, ctx });
 }
 let n = 0;
-const shot = (p, name) => SHOTS ? p.screenshot({ path: path.join(SHOTS, String(++n).padStart(2, '0') + '-' + name + '.png') }) : null;
+const shot = (p, name, fullPage = false) => SHOTS ? p.screenshot({ fullPage, path: path.join(SHOTS, String(++n).padStart(2, '0') + '-' + name + '.png') }) : null;
 const toastIs = (p, text) => p.waitForFunction(t => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes(t), text, { timeout: 15000 });
 const screenIs = (p, s) => p.waitForFunction(s => document.body.dataset.screen === s, s, { timeout: 20000 });
 async function until(fn, what, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(200); } assert.fail('timed out: ' + what); }
@@ -49,6 +49,7 @@ async function signUp(p, email, pass = 'secret123') {
   await p.fill('#em', email); await p.fill('#pw', pass); await p.tap('#go');
 }
 async function openDaycare(p, { name, groups = [], teachers, phone = '' }) {
+  await screenIs(p, 'orgs'); await p.tap('#new');
   await screenIs(p, 'setup');
   await p.fill('#gan', name);
   for (const [g, a] of groups) { await p.fill('#gName', g); await p.fill('#gAge', a); await p.tap('#gAdd'); }
@@ -66,7 +67,7 @@ async function goOut(p, { grp, dest = 'הספרייה', kids = 12, staff = 2 }) 
 }
 const denied = (p, fn, ...a) => p.evaluate(async ([src, a]) => { try { await eval(src)(...a); return 'allowed'; } catch (e) { return e.code; } }, [fn.toString(), a]);
 
-let M, T, T2, T3, X, inv, oid1;
+let M, T, T2, T3, X, K, inv, oid1;
 const EMAIL = `manager-${uniq}@example.com`;
 
 test('manager signs up, opens a daycare with gardens and ages, gets one link for the teachers', async () => {
@@ -75,6 +76,7 @@ test('manager signs up, opens a daycare with gardens and ages, gets one link for
   await signUp(M, EMAIL);
   await openDaycare(M, { name: 'מעון השקד', groups: [['חצב', '2–3'], ['רימון', '4–5']], teachers: ['רינה', 'דנה'], phone: '050-1234567' });
   await shot(M, 'settings-invite');
+  await M.locator('#waV').scrollIntoViewIfNeeded(); await sleep(800); await shot(M, 'settings-kabat-link');
   inv = await link(M);
   oid1 = await M.evaluate(() => oid);
   assert.match(inv, /#j=[a-z0-9]+\.[a-z0-9]{24}$/);
@@ -121,7 +123,9 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   await shot(M, 'board-out');
   // the late alert to the manager is scheduled on ntfy for after the return time
   const alerts = T.net.ntfy.filter(r => r.method === 'POST').map(r => JSON.parse(r.body));
-  assert.ok(alerts.some(a => a.title === 'חצב: רינה עוד לא חזרה מהטיול' && a.delay), JSON.stringify(alerts));
+  assert.ok(alerts.some(a => a.title === 'חצב: קבוצה עוד לא חזרה מהטיול' && a.delay), JSON.stringify(alerts));
+  // alerts go through a public relay: no teacher's name, destination or number of children
+  assert.ok(alerts.every(a => !/רינה|הספרייה|12/.test(a.title + a.message)), JSON.stringify(alerts));
 });
 
 test("the manager's change reaches the teachers by itself, without a new link", async () => {
@@ -144,7 +148,7 @@ test('back with fewer children: WhatsApp warning, missing-child alert, board and
   assert.ok(msg.startsWith('https://wa.me/972527654321'), msg);
   assert.ok(msg.includes('יצאו 12 ילדים וחזרו 10'), msg);
   await T.goBack(); await screenIs(T, 'done');
-  await until(() => T.net.ntfy.some(r => r.method === 'POST' && JSON.parse(r.body).title === 'חצב: רינה חזרה עם פחות ילדים'), 'missing-child alert');
+  await until(() => T.net.ntfy.some(r => r.method === 'POST' && JSON.parse(r.body).title === 'חצב: קבוצה חזרה עם פחות ילדים'), 'missing-child alert');
   await until(() => T.net.ntfy.filter(r => r.method === 'DELETE').length >= 2, 'late alerts cancelled');
   await M.tap('[data-tab="dash"]');
   await until(async () => (await M.textContent('.db')).includes('חזרו 10 מתוך 12 ילדים'), 'board shows back with missing');
@@ -218,6 +222,155 @@ test('rules: another daycare, a teacher and a bad link cannot read or change wha
   await until(async () => (await bad.textContent('body')).includes('הקישור לא בתוקף'), 'bad link refused');
   assert.equal(await T.evaluate(() => fb.putTrip(oid, newTripId(), { by: 'רינה', grp: '', age: '', dest: 'x', kids: 1, staff: 1, start: Date.now(), eta: null, r: Date.now(), status: 'out', back: null, at: Date.now(), month: monthOf(Date.now()), uid: fb.user().uid, names: ['יוסי'] }).then(() => 'wrote', e => e.code)), 'permission-denied');
   await bad.ctx.close();
+});
+
+test('the security officer (קב"ט) gets links from two places and sees both on one board, read-only', async () => {
+  const v1 = await M.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.vk, 'v')));
+  const v2 = await X.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.vk, 'v')));
+  assert.match(v1, /#v=[a-z0-9]+\.[a-z0-9]{24}$/);
+  K = await phone(v1);
+  await screenIs(K, 'login');
+  assert.ok((await K.textContent('.body')).includes('קיבלת קישור ללוח הטיולים'));
+  await K.tap('#mode'); await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
+  await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.db')).includes('מעון השקד'), 'place 1 on the board');
+  await K.goto(v2); await screenIs(K, 'kabat');
+  await until(async () => { const b = plain(await K.textContent('.db')); return b.includes('מעון השקד') && b.includes('מעון אחר'); }, 'both places on one board');
+  // a trip reported now shows on his board by itself
+  await T.evaluate(() => { sendWhatsApp = () => {}; LS.set('showDone', null); render(); }); await screenIs(T, 'home');
+  await goOut(T, { grp: 'רימון', dest: 'הבריכה', kids: 9 });
+  await until(async () => plain(await K.textContent('.db')).includes('הבריכה'), 'live trip on the security officer board');
+  await K.waitForFunction(() => document.querySelector('#toast').hidden, null, { timeout: 15000 }).catch(() => {});
+  await shot(K, 'kabat-board', true);
+  // the whole council at a glance: a tile per class, the numbers, filters and a monthly report
+  const cols = () => K.evaluate(() => document.querySelector('.cols')?.textContent || '');
+  assert.ok(await K.locator('.tile.out').count() >= 1);
+  assert.ok(plain(await K.textContent('.kpis')).includes('ילדים בחוץ'));
+  await K.fill('#q', 'הבריכה');
+  await until(async () => { const b = plain(await cols()); return b.includes('הבריכה') && !b.includes('מעון אחר'); }, 'search finds the trip');
+  await K.tap('#fx'); await K.tap('[data-fs="in"]');
+  await until(async () => !plain(await cols()).includes('הבריכה'), 'the in-gan filter hides the trip');
+  await K.tap('[data-kf="out"]');
+  await until(async () => plain(await cols()).includes('הבריכה'), 'the out number filters to trips');
+  await K.selectOption('#fp', await X.evaluate(() => oid));
+  await until(async () => !plain(await cols()).includes('הבריכה'), 'the place filter');
+  await K.tap('#fx');
+  await K.tap('[data-ktab="rep"]');
+  await until(async () => plain(await K.textContent('.db')).includes('לפי גן או מעון') && plain(await K.textContent('.db')).includes('יעדים נפוצים'), 'monthly report across places');
+  await shot(K, 'kabat-report', true);
+  await K.tap('[data-ktab="dash"]');
+  // he reads, never writes: no settings, keys, trips or member lists
+  assert.equal(await K.evaluate(o => fb.saveOrg(o, { phone: '0500000000' }).then(() => 'wrote', e => e.code), oid1), 'permission-denied');
+  assert.equal(await K.evaluate(o => fb.getKeys(o).then(() => 'read', e => e.code), oid1), 'permission-denied');
+  assert.equal(await K.evaluate(o => fb.putTrip(o, newTripId(), { by: 'רינה', grp: '', age: '', dest: 'x', kids: 1, staff: 1, start: Date.now(), eta: null, r: Date.now(), status: 'out', back: null, at: Date.now(), month: monthOf(Date.now()), uid: fb.user().uid }).then(() => 'wrote', e => e.code), oid1), 'permission-denied');
+  const open = await M.evaluate(() => fb.monthTrips(oid, monthOf(Date.now())).then(l => l.find(t => t.status === 'out').id));
+  assert.equal(await K.evaluate(([o, id]) => fb.patchTrip(o, id, { status: 'cancel', at: Date.now() }).then(() => 'wrote', e => e.code), [oid1, open]), 'permission-denied');
+  // a teacher's or a made-up key does not make anyone a viewer
+  const keys = await M.evaluate(() => fb.getKeys(oid));
+  const Y = await phone();
+  await Y.evaluate(() => fbReady); await Y.evaluate(() => fb.signUp('y-' + Math.random().toString(36).slice(2) + '@example.com', 'secret000'));
+  for (const key of [keys.tk, 'z'.repeat(24)]) assert.equal(await Y.evaluate(([o, key]) => fb.join(o, key, 'viewer').then(() => 'joined', e => e.code), [oid1, key]), 'permission-denied');
+  await Y.ctx.close();
+});
+
+test('the security officer opens a place and gives its manager a code; a new code takes the managers out', async () => {
+  await K.tap('[data-ktab="places"]');
+  await K.tap('#newPlace');
+  await K.fill('#placeName', 'גן הרימון'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
+  const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  assert.match(code, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  await shot(K, 'kabat-new-place');
+  await K.tap('#placeSend');
+  await until(() => K.net.sent.some(u => u.includes(code)), 'code sent on WhatsApp');
+  await K.goBack(); await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.db')).includes(code), 'code on the board');
+  const pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'גן הרימון').oid));
+  // the manager signs up and types the code
+  const P = await phone();
+  await signUp(P, `rimon-${uniq}@example.com`);
+  await screenIs(P, 'orgs');
+  await P.fill('#code', 'aaaa-bbbb-cccc'); await P.tap('#codeOk');
+  await toastIs(P, 'הקוד לא נכון');
+  await P.fill('#code', code.toUpperCase()); await P.tap('#codeOk');
+  await screenIs(P, 'setup');
+  assert.equal(await P.inputValue('#gan'), 'גן הרימון');
+  // the officer already sees the place, and only he lets managers in
+  await P.waitForSelector('#waT');
+  assert.equal(await P.locator('#waV, #waM').count(), 0);
+  // the officer sets the number: the manager sees it, cannot change it, and his change reaches her by itself
+  assert.equal(await P.inputValue('#phone'), '0501112233');
+  assert.ok(await P.locator('#phone').isDisabled());
+  assert.equal(await P.evaluate(o => fb.saveOrg(o, { phone: '972500000000' }).then(() => 'wrote', e => e.code), await P.evaluate(() => oid)), 'permission-denied');
+  K.removeAllListeners('dialog'); K.once('dialog', d => d.accept('052-9998877'));
+  await K.tap(`[data-tel="${pid}"]`);
+  await toastIs(K, 'המספר עודכן');
+  K.on('dialog', d => d.accept());
+  await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
+  await until(async () => await P.inputValue('#phone') === '0529998877', 'new number in her settings');
+  // the manager adds her gans and teachers, each teacher with her own gan
+  await P.fill('#gName', 'ניצן'); await P.fill('#gAge', '3–4'); await P.tap('#gAdd');
+  await P.fill('#gName', 'שקד'); await P.tap('#gAdd');
+  await P.fill('#teachers', 'מיכל'); await P.tap('#tAdd'); await P.fill('#teachers', 'נועה'); await P.tap('#tAdd');
+  await P.selectOption('[data-tg="0"]', 'ניצן'); await P.selectOption('[data-tg="1"]', 'שקד');
+  await P.fill('#mph', '054-3332211');
+  await P.tap('#save'); await toastIs(P, 'נשמר');
+  // the teacher's gan is already chosen, and her report goes straight to the officer's number
+  const R = await phone(await link(P));
+  await screenIs(R, 'pick');
+  assert.ok((await R.textContent('.names')).includes('ניצן'));
+  await R.locator('.name', { hasText: 'מיכל' }).tap(); await screenIs(R, 'home');
+  assert.equal(await R.getAttribute('[data-grp="ניצן"]', 'aria-pressed'), 'true');
+  await goOut(R, { dest: 'הגן הבוטני', kids: 15 });
+  await until(() => R.net.sent.length, 'WhatsApp opened');
+  const m = plain(R.net.sent[0]);
+  assert.ok(m.startsWith('https://wa.me/972529998877') && m.includes('גן: ניצן (3–4)'), m);
+  await K.tap('[data-ktab="dash"]');
+  await until(async () => plain(await K.textContent('.db')).includes('ניצן (3–4)בטיול, 15 ילדים · הגן הבוטני'), 'the officer sees which gan is out');
+  // the class is late: one tap opens the officer's WhatsApp to the manager's own number, with what happened
+  await P.evaluate(async o => { const [t] = (await fb.monthTrips(o, monthOf(Date.now()))).filter(t => t.status === 'out'); await fb.patchTrip(o, t.id, { r: Date.now() - 30 * 60000, at: Date.now() }); }, pid);
+  await (await K.waitForSelector(`[data-mwa="${pid}"]`)).tap();
+  await until(() => K.net.sent.some(u => u.startsWith('https://wa.me/972543332211')), 'WhatsApp to the manager');
+  assert.ok(plain(K.net.sent.at(-1)).includes('ניצן (3–4) (מיכל): היו אמורים לחזור'), K.net.sent.at(-1));
+  await K.goto(BASE); await screenIs(K, 'kabat');
+  await R.ctx.close();
+  await K.tap('[data-ktab="places"]');
+  await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');
+  await P.locator('#phone').scrollIntoViewIfNeeded(); await sleep(600); await shot(P, 'manager-number-locked');
+  await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');
+  // he takes the managers out: she loses the place, and the old code no longer opens it
+  await K.reload(); await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.db')).includes('1 מנהלות'), 'one manager on the board');
+  await K.tap(`[data-drop="${pid}"]`);
+  await toastIs(K, 'המנהלות הוצאו');
+  await toastIs(P, 'אין לך יותר גישה');
+  await screenIs(P, 'orgs');
+  assert.equal(await P.evaluate(o => fb.getKeys(o).then(() => 'read', e => e.code), pid), 'permission-denied');
+  assert.equal(await P.evaluate(o => fb.monthTrips(o, monthOf(Date.now())).then(() => 'read', e => e.code), pid), 'permission-denied');
+  assert.equal(await P.evaluate(c => fb.joinCode(c).then(() => 'joined', e => e.code), code.replace(/-/g, '')), 'not-found');
+  // a manager cannot take the owner out or change who owns the place
+  const Q = await phone();
+  await signUp(Q, `rimon2-${uniq}@example.com`);
+  const fresh = await K.evaluate(o => fb.getKeys(o).then(k => k.mk), pid);
+  await Q.evaluate(c => fb.joinCode(c), fresh);
+  assert.equal(await Q.evaluate(o => fb.saveOrg(o, { admins: [fb.user().uid] }).then(() => 'wrote', e => e.code), pid), 'permission-denied');
+  assert.equal(await Q.evaluate(o => fb.saveOrg(o, { owner: fb.user().uid }).then(() => 'wrote', e => e.code), pid), 'permission-denied');
+  await P.ctx.close(); await Q.ctx.close(); await K.ctx.close();
+});
+
+test('a teacher left: the manager disconnects every teacher phone, and the new link brings back the ones who stay', async () => {
+  await M.tap('[data-tab="setup"]');
+  await M.waitForSelector('#rotT'); await M.tap('#rotT');
+  await toastIs(M, 'הגננות נותקו');
+  await until(async () => (await T.textContent('body')).includes('הגישה לגן הוחלפה'), 'teacher disconnected');
+  await shot(T, 'teacher-disconnected');
+  const open = await M.evaluate(() => fb.monthTrips(oid, monthOf(Date.now())).then(l => l.find(t => t.status === 'out' && t.dest === 'הבריכה').id));
+  assert.equal(await T.evaluate(([o, id]) => fb.patchTrip(o, id, { status: 'cancel', at: Date.now() }).then(() => 'wrote', e => e.code), [oid1, open]), 'permission-denied');
+  // the old link no longer joins; the new one does, and her open trip is still there
+  const bad = await phone(inv);
+  await until(async () => (await bad.textContent('body')).includes('הקישור לא בתוקף'), 'old link refused');
+  await bad.ctx.close();
+  await T.goto(await link(M));
+  await screenIs(T, 'trip');
 });
 
 test('no page errors', () => { assert.deepEqual(errors, []); });

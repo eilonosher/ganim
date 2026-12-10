@@ -266,3 +266,55 @@ body:has(.tabs) #app{padding-bottom:84px}
 .sum4 .stat.r b{color:#be123c}
 .warn.soft{color:#4338ca;background:#eef0ff;animation:none;margin:0 0 14px}
 .seg button:disabled{opacity:.4}
+.chipx select{border:0;border-radius:999px;background:rgba(28,27,58,.06);font:inherit;font-size:13px;font-weight:600;color:var(--ink);padding:3px 8px;max-width:120px}
+.name small{font-size:13px;color:var(--muted);margin-top:-10px}
+/* dashboards: numbers, filters, a tile for every class, monthly bars */
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0 4px}
+.kpi{display:flex;align-items:center;gap:10px;border:2px solid transparent;background:#fff;border-radius:20px;padding:12px;box-shadow:var(--shadow);font:inherit;color:var(--ink);text-align:right;cursor:pointer;transition:.2s var(--ease)}
+.kpi i{width:38px;height:38px;flex:none;border-radius:12px;display:grid;place-items:center;background:var(--field);color:var(--v)}
+.kpi i svg{width:20px;height:20px}
+.kpi span{font-size:13px;color:var(--muted);font-weight:600;line-height:1.2}
+.kpi b{display:block;font-size:26px;color:var(--ink);font-variant-numeric:tabular-nums}
+.kpi.amb i{background:#fef3c7;color:#b45309}.kpi.red i{background:#ffe4e6;color:#be123c}.kpi.red b{color:#be123c}
+.kpi.on{border-color:var(--v)}
+.flt{margin:12px 0 4px}.flt .inp{margin:0}
+.flt .seg small{opacity:.7;font-weight:700}
+.sels{display:flex;gap:8px;margin-top:8px}
+.sels select{flex:1;min-width:0;border:2px solid var(--line);background:#fff;border-radius:14px;padding:10px;font:inherit;font-size:15px;color:var(--ink)}
+.flt .link{margin-top:6px}
+.dh2 small{font-size:13px;color:var(--muted);font-weight:600;margin-inline-start:6px}
+.tgs{display:grid;gap:8px}
+.tg{display:flex;flex-wrap:wrap;gap:6px;background:#fff;border-radius:18px;padding:10px;box-shadow:var(--shadow)}
+.tg small{flex-basis:100%;font-size:12.5px;font-weight:700;color:var(--muted)}
+.tile{min-width:44px;height:36px;padding:0 9px;border:0;border-radius:10px;font:inherit;font-size:13px;font-weight:700;color:#fff;cursor:pointer;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:.2s var(--ease)}
+.tile.in{background:#10b981}.tile.out{background:#f59e0b}.tile.late,.tile.miss{background:#e11d48;animation:pulse 1.6s ease-in-out infinite}
+.tile.dim{opacity:.22;animation:none}
+i.tile{display:inline-block;min-width:14px;width:14px;height:14px;padding:0;border-radius:4px;animation:none;vertical-align:-2px;margin-inline-end:5px}
+.lgd{display:flex;gap:14px;font-size:12.5px;color:var(--muted);margin:8px 4px 0}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(225,29,72,.25)}}
+.rr.flash{animation:flash 1.4s var(--ease)}
+@keyframes flash{0%,40%{background:#eef0ff}}
+.bars .br{display:grid;grid-template-columns:minmax(70px,32%) 1fr;grid-template-rows:auto auto;column-gap:10px;padding:9px 0;align-items:center}
+.bars .br+.br{border-top:1px solid var(--line)}
+.bars .br b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bars .br i{display:block;height:10px;border-radius:99px;background:var(--field);position:relative;overflow:hidden}
+.bars .br i::after{content:'';position:absolute;inset:0 0 0 auto;width:var(--w);border-radius:99px;background:linear-gradient(90deg,var(--v2),var(--v))}
+.bars .br span{grid-column:2;font-size:13px;color:var(--muted)}.bars .br em{color:#be123c;font-style:normal;font-weight:700}
+.mon{align-self:center;font-size:15px}
+.pl+.pl{margin-top:4px}
+.db.wide{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+@media (min-width:900px){
+  .db{max-width:1200px;margin:0 auto}
+  .kpis{grid-template-columns:repeat(4,1fr)}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;align-items:start}
+  .tgs{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+  .tabs{max-width:600px}
+}
+.tgs.mini{grid-template-columns:repeat(2,1fr)}
+.tgs.mini .tg{gap:5px;padding:8px 10px}
+.tgs.mini .tile{min-width:0;width:26px;height:26px;padding:0;border-radius:7px}
+.tg.dim{opacity:.35}
+@media (min-width:900px){.tgs.mini{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
+@media (min-width:900px){
+  body[data-screen=kabat] main,body[data-screen=dash] main{max-width:1200px}
+}
