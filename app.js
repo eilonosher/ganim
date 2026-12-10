@@ -1208,14 +1208,15 @@ function histScreen() {
   const draw = () => {
     const all = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
     const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp).filter(Boolean)])];
+    if (f.g && !gs.includes(f.g)) f.g = '';
     const q = f.q.trim().toLowerCase();
     const list = all.filter(t => (!f.g || t.grp === f.g) && (!q || [t.grp, t.by, t.dest].join(' ').toLowerCase().includes(q)));
     redraw(() => app.innerHTML = `${hero({ kind: 'setup', sub: 'היסטוריה ודוחות', body: `<h1>${esc(monthName(m))}</h1>` })}
       <div class="body">
         <div class="seg"><button type="button" id="prev">‹ חודש קודם</button><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>חודש הבא ›</button></div>
         ${!rows ? `<p class="hint">${err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `
-        ${all.length > 5 || gs.length > 1 ? `<section class="flt">${inp(I.search, `<input id="hq" type="search" placeholder="חיפוש: גננת או יעד" value="${esc(f.q)}" aria-label="חיפוש">`)}
-          ${gs.length > 1 ? `<div class="sels"><select id="hg" aria-label="סינון לפי גן"><option value="">כל הגנים</option>${gs.map(g => `<option${f.g === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}</section>` : ''}
+        ${all.length > 5 || gs.length > 1 || f.q || f.g ? `<section class="flt">${inp(I.search, `<input id="hq" type="search" placeholder="חיפוש: גננת או יעד" value="${esc(f.q)}" aria-label="חיפוש">`)}
+          ${gs.length > 1 || f.g ? `<div class="sels"><select id="hg" aria-label="סינון לפי גן"><option value="">כל הגנים</option>${gs.map(g => `<option${f.g === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}</section>` : ''}
         ${statsHtml(list, t => t.grp, 'לפי גן')}
         <h2 class="dh2">כל הטיולים</h2>
         ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
