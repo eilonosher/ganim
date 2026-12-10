@@ -1,0 +1,222 @@
+// Every screen on phones, against the Firebase emulators (npm test): a manager signs up and opens a daycare,
+// teachers join by the link, report trips, the board, history, alerts, offline, and who may read or write what.
+// ntfy.sh and WhatsApp are mocked. SHOTS=dir saves a screenshot of each step.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium, devices } = require('playwright-core');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 6000 + Math.floor(Math.random() * 800);
+const BASE = `http://127.0.0.1:${PORT}/`;
+const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
+const SHOTS = process.env.SHOTS;
+const plain = s => String(s).replace(/[\u2066-\u2069]/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uniq = Math.random().toString(36).slice(2, 8);
+let server, browser;
+const errors = [];
+
+before(async () => {
+  server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1', '--directory', ROOT], { stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE)).ok) break; } catch {} await sleep(100); }
+  browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+async function phone(url = BASE) {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
+  const net = { ntfy: [], sent: [] };
+  await ctx.route(/ntfy\.sh/, async r => { const q = r.request(); net.ntfy.push({ method: q.method(), url: q.url(), body: q.postData() }); await r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }); });
+  await ctx.route(/wa\.me|whatsapp/, r => { net.sent.push(decodeURIComponent(r.request().url())); return r.fulfill({ body: 'whatsapp', contentType: 'text/html' }); });
+  const p = await ctx.newPage();
+  p.on('dialog', d => d.accept());
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(url);
+  return Object.assign(p, { net, ctx });
+}
+let n = 0;
+const shot = (p, name) => SHOTS ? p.screenshot({ path: path.join(SHOTS, String(++n).padStart(2, '0') + '-' + name + '.png') }) : null;
+const toastIs = (p, text) => p.waitForFunction(t => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes(t), text, { timeout: 15000 });
+const screenIs = (p, s) => p.waitForFunction(s => document.body.dataset.screen === s, s, { timeout: 20000 });
+async function until(fn, what, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(200); } assert.fail('timed out: ' + what); }
+async function signUp(p, email, pass = 'secret123') {
+  await screenIs(p, 'welcome'); await p.tap('#asM');
+  await screenIs(p, 'login'); await p.tap('#mode');
+  await p.fill('#em', email); await p.fill('#pw', pass); await p.tap('#go');
+}
+async function openDaycare(p, { name, groups = [], teachers, phone = '' }) {
+  await screenIs(p, 'setup');
+  await p.fill('#gan', name);
+  for (const [g, a] of groups) { await p.fill('#gName', g); await p.fill('#gAge', a); await p.tap('#gAdd'); }
+  for (const t of teachers) { await p.fill('#teachers', t); await p.tap('#tAdd'); }
+  if (phone) await p.fill('#phone', phone);
+  await p.tap('#save');
+  await toastIs(p, 'המעון נפתח');
+  await p.waitForSelector('#waT');
+}
+const link = (p, who = 't') => p.evaluate(w => fb.getKeys(oid).then(k => inviteLink(w === 't' ? k.tk : k.mk, w)), who);
+async function goOut(p, { grp, dest = 'הספרייה', kids = 12, staff = 2 }) {
+  if (grp) await p.locator('[data-grp]', { hasText: grp }).tap();
+  await p.fill('#dest', dest); await p.fill('#kids', String(kids)); await p.fill('#staff', String(staff));
+  await p.tap('#go');
+}
+const denied = (p, fn, ...a) => p.evaluate(async ([src, a]) => { try { await eval(src)(...a); return 'allowed'; } catch (e) { return e.code; } }, [fn.toString(), a]);
+
+let M, T, T2, T3, X, inv, oid1;
+const EMAIL = `manager-${uniq}@example.com`;
+
+test('manager signs up, opens a daycare with gardens and ages, gets one link for the teachers', async () => {
+  M = await phone();
+  await shot(M, 'welcome');
+  await signUp(M, EMAIL);
+  await openDaycare(M, { name: 'מעון השקד', groups: [['חצב', '2–3'], ['רימון', '4–5']], teachers: ['רינה', 'דנה'], phone: '050-1234567' });
+  await shot(M, 'settings-invite');
+  inv = await link(M);
+  oid1 = await M.evaluate(() => oid);
+  assert.match(inv, /#j=[a-z0-9]+\.[a-z0-9]{24}$/);
+  await M.tap('#waT');
+  await until(() => M.net.sent.some(u => u.includes(inv)), 'invite sent on WhatsApp');
+  await M.goBack(); await M.waitForSelector('.tabs');
+});
+
+test('the manager signs in on another phone with the same email and sees her daycare', async () => {
+  const p = await phone();
+  await screenIs(p, 'welcome'); await p.tap('#asM');
+  await screenIs(p, 'login');
+  await p.fill('#em', EMAIL); await p.fill('#pw', 'wrong-pass'); await p.tap('#go');
+  await toastIs(p, 'המייל או הסיסמה לא נכונים');
+  await p.fill('#pw', 'secret123'); await p.tap('#go');
+  await screenIs(p, 'dash');
+  await p.waitForSelector('#grpBoard');
+  assert.equal(await p.textContent('.dbt b'), 'מעון השקד');
+  await p.ctx.close();
+});
+
+test('a teacher joins by the link, picks her name, must pick a garden, goes out: WhatsApp and the board', async () => {
+  T = await phone(inv);
+  await screenIs(T, 'pick');
+  await shot(T, 'teacher-pick');
+  await T.locator('.name', { hasText: 'רינה' }).tap();
+  await screenIs(T, 'home');
+  await shot(T, 'teacher-home');
+  await goOut(T, {});
+  await toastIs(T, 'איזה גן יוצא?');
+  await T.goto(inv).catch(() => {}); // reopening the link keeps her name and daycare
+  await screenIs(T, 'home');
+  await goOut(T, { grp: 'חצב', dest: 'הספרייה', kids: 12 });
+  await until(() => T.net.sent.length, 'WhatsApp opened');
+  const msg = plain(T.net.sent[0]);
+  for (const s of ['מעון: מעון השקד', 'גן: חצב (2–3)', 'גננת: רינה', 'יעד: הספרייה', 'ילדים: 12']) assert.ok(msg.includes(s), s + ' in ' + msg);
+  assert.ok(msg.startsWith('https://wa.me/972501234567'));
+  await T.goBack(); await screenIs(T, 'trip');
+  await shot(T, 'teacher-trip');
+  await M.tap('[data-tab="dash"]');
+  await until(async () => plain(await M.textContent('#grpBoard')).includes('בטיול, 12 ילדים · הספרייה'), 'board shows חצב out');
+  assert.ok(plain(await M.textContent('#grpBoard')).includes('רימון (4–5)במעון'));
+  await shot(M, 'board-out');
+  // the late alert to the manager is scheduled on ntfy for after the return time
+  const alerts = T.net.ntfy.filter(r => r.method === 'POST').map(r => JSON.parse(r.body));
+  assert.ok(alerts.some(a => a.title === 'חצב: רינה עוד לא חזרה מהטיול' && a.delay), JSON.stringify(alerts));
+});
+
+test("the manager's change reaches the teachers by itself, without a new link", async () => {
+  await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
+  await M.fill('#teachers', 'מיכל'); await M.tap('#tAdd');
+  await M.fill('#phone', '052-7654321');
+  await M.tap('#save'); await toastIs(M, 'הגננות יקבלו את השינוי לבד');
+  T2 = await phone(inv);
+  await screenIs(T2, 'pick');
+  await until(async () => (await T2.textContent('.names')).includes('מיכל'), 'new teacher listed');
+  // the teacher out on a trip gets the new number live: her "back" message goes there
+  await until(() => T.evaluate(() => cfg.phone === '972527654321'), 'phone reached the teacher on a trip');
+});
+
+test('back with fewer children: WhatsApp warning, missing-child alert, board and history', async () => {
+  await T.fill('#kidsBack', '10');
+  await T.tap('#back');
+  await until(() => T.net.sent.length >= 2, 'back message');
+  const msg = plain(T.net.sent.at(-1));
+  assert.ok(msg.startsWith('https://wa.me/972527654321'), msg);
+  assert.ok(msg.includes('יצאו 12 ילדים וחזרו 10'), msg);
+  await T.goBack(); await screenIs(T, 'done');
+  await until(() => T.net.ntfy.some(r => r.method === 'POST' && JSON.parse(r.body).title === 'חצב: רינה חזרה עם פחות ילדים'), 'missing-child alert');
+  await until(() => T.net.ntfy.filter(r => r.method === 'DELETE').length >= 2, 'late alerts cancelled');
+  await M.tap('[data-tab="dash"]');
+  await until(async () => (await M.textContent('.db')).includes('חזרו 10 מתוך 12 ילדים'), 'board shows back with missing');
+  await shot(M, 'board-back');
+  await M.tap('[data-tab="hist"]'); await screenIs(M, 'hist');
+  await M.waitForSelector('#rows');
+  const sum = await M.textContent('.sum4');
+  assert.ok(sum.includes('1טיולים') && sum.includes('1חזרו עם פחות ילדים'), sum);
+  await shot(M, 'history');
+  const [dl] = await Promise.all([M.waitForEvent('download'), M.tap('#csv')]);
+  const csv = fs.readFileSync(await dl.path(), 'utf8');
+  assert.ok(csv.startsWith('\ufeffתאריך,גן,גיל,גננת'), csv);
+  assert.ok(plain(csv).includes('חצב,2–3,רינה,הספרייה,12,10,2'), csv);
+});
+
+test('cancel removes the trip from the board; it is not in the history', async () => {
+  await T.goto(inv).catch(() => {}); await screenIs(T, 'done'); await T.tap('#new');
+  await T.evaluate(() => { sendWhatsApp = () => {}; });
+  await goOut(T, { grp: 'רימון', dest: 'הפארק', kids: 8 });
+  await screenIs(T, 'trip');
+  await M.tap('[data-tab="dash"]');
+  await until(async () => (await M.textContent('#grpBoard')).includes('בטיול, 8 ילדים'), 'רימון out');
+  await T.tap('#cancel'); await screenIs(T, 'home');
+  await until(async () => !(await M.textContent('#grpBoard')).includes('בטיול'), 'cancelled trip gone');
+});
+
+test('no signal: the trip waits on the phone and reaches the board when the signal is back', async () => {
+  T3 = await phone(inv);
+  await screenIs(T3, 'pick'); await T3.locator('.name', { hasText: 'דנה' }).tap(); await screenIs(T3, 'home');
+  await T3.evaluate(() => { sendWhatsApp = () => {}; });
+  await T3.ctx.setOffline(true);
+  await goOut(T3, { grp: 'רימון', dest: 'החורשה', kids: 9 });
+  await screenIs(T3, 'trip');
+  await sleep(1500);
+  assert.ok(!(await M.textContent('.db')).includes('החורשה'));
+  await T3.ctx.setOffline(false);
+  await T3.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(async () => (await M.textContent('.db')).includes('החורשה'), 'offline trip reached the board', 30000);
+});
+
+test('a second manager joins by invite and sees the same board', async () => {
+  const ml = await M.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.mk, 'm')));
+  const p = await phone(ml);
+  await screenIs(p, 'login');
+  assert.ok((await p.textContent('.body')).includes('קיבלת הזמנה לנהל מעון'));
+  await p.tap('#mode'); await p.fill('#em', `second-${uniq}@example.com`); await p.fill('#pw', 'secret456'); await p.tap('#go');
+  await screenIs(p, 'dash');
+  await until(async () => (await p.textContent('.db')).includes('החורשה'), 'second manager sees the trip');
+  await p.ctx.close();
+});
+
+test('rules: another daycare, a teacher and a bad link cannot read or change what is not theirs', async () => {
+  X = await phone();
+  await signUp(X, `other-${uniq}@example.com`);
+  await openDaycare(X, { name: 'מעון אחר', teachers: ['אורה'] });
+  // the other manager cannot read daycare 1, its trips or its keys, nor change it
+  assert.equal(await X.evaluate(o => fb.watchOrg ? new Promise(r => { const u = fb.watchOrg(o, d => r('read'), e => r(e.code)); }) : null, oid1), 'permission-denied');
+  assert.equal(await X.evaluate(o => fb.monthTrips(o, monthOf(Date.now())).then(() => 'read', e => e.code), oid1), 'permission-denied');
+  assert.equal(await X.evaluate(o => fb.getKeys(o).then(() => 'read', e => e.code), oid1), 'permission-denied');
+  assert.equal(await X.evaluate(o => fb.saveOrg(o, { name: 'נפרץ' }).then(() => 'wrote', e => e.code), oid1), 'permission-denied');
+  // a teacher of daycare 1 cannot change the settings, read the keys, or change another teacher's trip
+  assert.equal(await T.evaluate(() => fb.saveOrg(oid, { phone: '0500000000' }).then(() => 'wrote', e => e.code)), 'permission-denied');
+  assert.equal(await T.evaluate(() => fb.getKeys(oid).then(() => 'read', e => e.code)), 'permission-denied');
+  const t3trip = await T3.evaluate(() => getTrip().id);
+  assert.equal(await T.evaluate(id => fb.patchTrip(oid, id, { status: 'back', back: 9, at: Date.now() }).then(() => 'wrote', e => e.code), t3trip), 'permission-denied');
+  // a finished trip cannot be reopened or rewritten
+  const done = await M.evaluate(() => fb.monthTrips(oid, monthOf(Date.now())).then(l => l.find(t => t.status === 'back').id));
+  assert.equal(await T.evaluate(id => fb.patchTrip(oid, id, { status: 'out', back: null, at: Date.now() }).then(() => 'wrote', e => e.code), done), 'permission-denied');
+  // a made-up key does not join; nothing beyond the listed fields can be stored
+  const bad = await phone(BASE + '#j=' + oid1 + '.' + 'x'.repeat(24));
+  await until(async () => (await bad.textContent('body')).includes('הקישור לא בתוקף'), 'bad link refused');
+  assert.equal(await T.evaluate(() => fb.putTrip(oid, newTripId(), { by: 'רינה', grp: '', age: '', dest: 'x', kids: 1, staff: 1, start: Date.now(), eta: null, r: Date.now(), status: 'out', back: null, at: Date.now(), month: monthOf(Date.now()), uid: fb.user().uid, names: ['יוסי'] }).then(() => 'wrote', e => e.code)), 'permission-denied');
+  await bad.ctx.close();
+});
+
+test('no page errors', () => { assert.deepEqual(errors, []); });

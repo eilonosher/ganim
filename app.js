@@ -1,0 +1,914 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const I = {
+  bus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
+  kid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="3"/><path d="M8 21v-5l-2-3 3-3h6l3 3-2 3v5"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14a5.5 5.5 0 013.5 6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2a8.2 8.2 0 01-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 001.8-1.3 2.2 2.2 0 00.2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 018 0v3"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4M3 12h14M17 8l4 4-4 4"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 003.4 0"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>',
+  radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0118 0"/><path d="M7 12a5 5 0 0110 0"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 12l5-6"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>',
+  hist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>',
+};
+const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
+const color = s => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+
+// ---------- local state (falls back to memory when storage is blocked or full) ----------
+const mem = {};
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch { /* blocked or full */ } },
+  del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } },
+};
+const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
+
+const NAME_MAX = 30;
+const GROUPS_MAX = 30;
+// a kindergarten (class) inside the daycare, with its age group
+// the age is isolated left-to-right so "2–3" is not shown as "3–2" in Hebrew text
+const grpLabel = (n, a) => n ? (a ? `${n} (\u2066${a}\u2069)` : n) : '';
+const cleanName = n => typeof n === 'string' ? [...n.replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('') : '';
+function normPhone(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('9720')) d = '972' + d.slice(4);
+  if (d.startsWith('0')) d = '972' + d.slice(1);
+  else if (/^5\d{8}$/.test(d)) d = '972' + d;
+  return d;
+}
+const phoneOk = d => d.length >= 11 && d.length <= 15 && (!d.startsWith('972') || d.length === 11 || d.length === 12);
+
+const extras = () => (LS.get('extraTeachers') || []).map(cleanName).filter(Boolean);
+const teachers = () => [...new Set([...(cfg?.teachers || []), ...extras()])];
+const me = () => store.get('me');
+const setMe = n => n ? store.set('me', n) : store.del('me');
+function getTrip() {
+  const t = LS.get('trip');
+  if (!t || typeof t !== 'object' || !(+t.start > 0)) return null;
+  return { id: typeof t.id === 'string' ? t.id : '', start: +t.start, dest: String(t.dest ?? ''), kids: Math.max(0, Math.round(+t.kids) || 0), staff: Math.max(0, Math.round(+t.staff) || 0), eta: +t.eta > 0 ? +t.eta : null, by: typeof t.by === 'string' && t.by ? t.by : me() || '', grp: cleanName(t.grp), age: cleanName(t.age).slice(0, 20) };
+}
+const sameDay = (a, b = Date.now()) => new Date(a).toDateString() === new Date(b).toDateString();
+const hhmm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false });
+const when = (d, ref) => sameDay(d, ref) ? hhmm(d) : new Date(d).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) + ' ' + hhmm(d);
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} שע' ${m % 60} דק'` : `${m} דק'`; };
+const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
+
+function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
+function sendWhatsApp(text) {
+  const phone = normPhone(cfg?.phone);
+  if (cfg?.ch === 'sms') { location.href = 'sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, '')); return; }
+  location.href = (phoneOk(phone) ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+}
+function copyText(text, okMsg) {
+  const fallback = () => {
+    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch { /* unsupported */ }
+    ta.remove(); toast(ok ? okMsg : 'לא הצלחתי להעתיק');
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback); else fallback();
+}
+const RECHECK = 15000;
+// ---------- the daycare's settings and trips live in the database (fb.js); the phone keeps a copy for weak signal ----------
+let fb = null;
+const fbReady = import('./fb.js').then(async m => { await m.init(); fb = m; return m; });
+fbReady.catch(() => {});
+let oid = store.get('oid') || '';
+const role = () => store.get('role') || '';
+const setRole = r => r ? store.set('role', r) : store.del('role');
+const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
+let org = oid ? LS.get('org:' + oid) : null;
+let cfg = toCfg(org);
+const appLink = () => location.origin + location.pathname;
+const inviteLink = (key, who) => appLink() + '#' + (who === 'm' ? 'm' : 'j') + '=' + oid + '.' + key;
+const monthOf = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const newTripId = () => Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+function setOrg(o, r) {
+  if (o !== oid) { oid = o; store.set('oid', o); org = LS.get('org:' + o); cfg = toCfg(org); }
+  if (r) setRole(r);
+  watch();
+}
+function watch() {
+  watch.off?.(); watch.off = null;
+  if (!fb || !oid) return;
+  const mine = oid;
+  watch.off = fb.watchOrg(oid, o => {
+    if (oid !== mine || !o) return;
+    org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
+    // a manager's change shows on the teachers' phones by itself; never while someone is typing
+    if (document.activeElement?.matches?.('input, textarea')) return;
+    if (screen === 'dash') dashScreen.draw?.();
+    else if (['pick', 'home', 'orgs', 'loading'].includes(screen)) render();
+  }, () => {});
+}
+const KEEP_H = 24;
+const NTFY = 'https://ntfy.sh/';
+const tripId = t => String(t.start) + '-' + [...String(t.by || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+// every report waits on the phone until the database has it, also across a closed app or no signal
+function report(k, t, extra = {}) {
+  if (!oid || !t.id) return;
+  const at = Date.now();
+  const item = k === 'out'
+    ? { op: 'put', data: { by: t.by || me() || '', grp: t.grp || '', age: t.age || '', dest: t.dest, kids: t.kids, staff: t.staff, start: t.start, eta: t.eta || null, r: remindAt(t), status: 'out', back: null, at, month: monthOf(t.start) } }
+    : { op: 'patch', data: { status: k, at, ...(k === 'back' ? { back: extra.back } : {}) } };
+  LS.set('fbq', [...(LS.get('fbq') || []), { oid, tid: t.id, n: at + Math.random(), ...item }].slice(-50));
+  fbFlush();
+}
+const sent = new Set();
+async function fbFlush() {
+  const f = fb || await fbReady.catch(() => null);
+  if (!f) return;
+  try { await f.anon(); } catch { return; }
+  for (const it of LS.get('fbq') || []) {
+    if (sent.has(it.n)) continue;
+    sent.add(it.n);
+    const done = () => LS.set('fbq', (LS.get('fbq') || []).filter(x => x.n !== it.n));
+    (it.op === 'put' ? f.putTrip(it.oid, it.tid, { ...it.data, uid: f.user().uid }) : f.patchTrip(it.oid, it.tid, it.data))
+      .then(done, e => { if (e?.code === 'unavailable') sent.delete(it.n); else done(); });
+  }
+}
+// invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
+const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
+function takeLink(h = location.hash) {
+  const j = hashArg('j', h), m = hashArg('m', h), [o, key] = (j || m).split('.');
+  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{20,64}$/.test(key)) return false;
+  try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ }
+  if (j) { store.set('pendingJ', o + '.' + key); store.set('joinLink', appLink() + '#j=' + o + '.' + key); }
+  else { store.set('pendingM', o + '.' + key); setRole('manager'); }
+  return true;
+}
+let joinErr = '';
+async function finishJoin() {
+  const f = await fbReady;
+  const pm = store.get('pendingM'), pj = store.get('pendingJ');
+  if (pm && f.isManager()) {
+    const [o, key] = pm.split('.');
+    try { await f.join(o, key, 'manager'); store.del('pendingM'); setOrg(o, 'manager'); mtab = 'dash'; toast('הצטרפת לניהול המעון'); }
+    catch (e) { if (e?.code !== 'unavailable') { store.del('pendingM'); toast('הקישור לא בתוקף. צריך לבקש קישור חדש'); } }
+  }
+  if (pj) {
+    const [o, key] = pj.split('.');
+    joinErr = '';
+    try {
+      await f.anon();
+      await f.join(o, key, 'teacher');
+      store.del('pendingJ');
+      if (o !== oid) { setMe(null); LS.set('extraTeachers', []); }
+      setOrg(o, 'teacher');
+    } catch (e) {
+      if (e?.code === 'permission-denied') { store.del('pendingJ'); joinErr = 'הקישור לא בתוקף. צריך לבקש מהמנהלת קישור חדש'; }
+      else joinErr = 'אין חיבור לאינטרנט. מנסים שוב לבד כשהחיבור חוזר';
+    }
+  }
+}
+window.addEventListener('online', () => { fbFlush(); if (store.get('pendingJ') || store.get('pendingM')) finishJoin().then(() => render()); });
+
+const remindAt = t => t.eta || t.start + (cfg?.remind || 120) * 60000;
+function icsFile(t) {
+  const f = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const at = Math.max(remindAt(t), Date.now() + 2 * 60000), url = appLink();
+  const e = v => String(v).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const fold = l => { const out = []; let cur = '', n = 0; for (const ch of l) { const b = new TextEncoder().encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); };
+  const txt = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//gan-trips//HE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT', `UID:trip-${t.start}@gan-trips`, `DTSTAMP:${f(Date.now())}`, `DTSTART:${f(at)}`, `DTEND:${f(at + 15 * 60000)}`,
+    `SUMMARY:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, `DESCRIPTION:${e('חזרתם? לסמן "חזרנו לגן" באפליקציה: ' + url)}`, `URL:${url}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar;charset=utf-8' }));
+  a.download = 'tizkoret-tiyul.ics';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+let notifTimer;
+function scheduleNotif(t) {
+  clearTimeout(notifTimer);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const ms = remindAt(t) - Date.now();
+  if (ms <= 0 || ms > 2 ** 31 - 1) return;
+  notifTimer = setTimeout(() => {
+    if (!LS.get('trip')) return;
+    const body = `חזרתם מ${t.dest}? לסמן "חזרנו לגן" ולשלוח הודעה`;
+    const plain = () => { try { new Notification('תזכורת: לעדכן חזרה מהטיול', { body }); } catch { /* not allowed here */ } };
+    if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then(r => r.showNotification('תזכורת: לעדכן חזרה מהטיול', { body, icon: 'icon-192.png', tag: 'trip', requireInteraction: true })).catch(plain);
+    else plain();
+  }, ms);
+}
+// ---------- late alerts: a push scheduled on the relay at the return time, cancelled when the group is back.
+// Phones get them through the free ntfy app, subscribed once to the teacher's or the manager's channel ----------
+const GRACE = 15 * 60000;
+const nameKey = n => [...String(n || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+const alertTopic = who => cfg?.t ? cfg.t + (who ? 'g' + nameKey(who) : 'm') : null;
+function queueAlerts(items) {
+  if (!cfg?.t) return;
+  const made = Date.now(), dels = items.filter(a => a.del).map(a => a.sid);
+  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && made - a.made < KEEP_H * 3600000);
+  LS.set('alerts', [...q, ...items.map(a => ({ ...a, made }))].slice(-30));
+  flushAlerts();
+}
+function scheduleAlerts(t) {
+  const at = remindAt(t), id = tripId(t);
+  queueAlerts([
+    { tp: alertTopic(t.by), sid: 't' + id, at, title: 'עבר זמן החזרה מהטיול', message: `חזרתם מ${t.dest}? לסמן "חזרנו לגן" באפליקציה`, click: appLink() },
+    { tp: alertTopic(), sid: 'm' + id, at: at + GRACE, title: `${t.grp ? t.grp + ': ' : ''}${t.by} עוד לא חזרה מהטיול`, message: `${t.dest}, ${t.kids} ילדים. הייתה אמורה לחזור ב-${hhmm(at)}`, click: appLink() },
+  ]);
+}
+const cancelAlerts = t => queueAlerts([{ tp: alertTopic(t.by), sid: 't' + tripId(t), del: 1 }, { tp: alertTopic(), sid: 'm' + tripId(t), del: 1 }]);
+const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: appLink() }]);
+async function flushAlerts() {
+  if (flushAlerts.busy) return;
+  flushAlerts.busy = true;
+  clearTimeout(flushAlerts.t);
+  try {
+    for (let q; (q = LS.get('alerts') || []).length;) {
+      const a = q[0];
+      // a send still on its way (the page just left for WhatsApp) must land before it is sent again, or the relay keeps both
+      if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
+      LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
+      const req = a.del ? fetch(NTFY + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true })
+        : fetch(NTFY, { method: 'POST', keepalive: true, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
+      const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429), () => false);
+      if (!ok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
+      LS.set('alerts', (LS.get('alerts') || []).filter(x => !(x.sid === a.sid && !x.del === !a.del)));
+    }
+  } finally { flushAlerts.busy = false; }
+}
+window.addEventListener('online', flushAlerts);
+function alertSheet(who) {
+  const tp = alertTopic(who), mine = who ? `של ${who}` : 'של המנהלת';
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'קבלת התראות');
+  sheet.innerHTML = `<div class="card"><div class="grab"></div>
+    ${head(I.bell, 'התראות לטלפון', who ? 'אם עבר זמן החזרה ועוד לא סימנת "חזרנו לגן", הטלפון יצלצל' : 'הטלפון יצלצל כשקבוצה לא חזרה בזמן, או כשחזרו פחות ילדים', 'o')}
+    <ol class="steps">
+      <li><span>מתקינים את האפליקציה החינמית <b>ntfy</b>. פעם אחת בלבד.</span>
+        <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
+      <li><span>חוזרים לכאן ולוחצים:</span>
+        ${isIOS ? `<button class="btn ok" id="sub">${I.copy}העתקת שם הערוץ</button><small class="hint">ב-ntfy לוחצים על <b>+</b>, מדביקים ולוחצים Subscribe</small>`
+          : `<a class="btn ok" id="sub" href="ntfy://ntfy.sh/${tp}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}הפעלת ההתראות</a>`}</li>
+    </ol>
+    <div class="center"><button class="link" id="subNo">סגירה</button></div></div>`;
+  document.body.appendChild(sheet);
+  const close = () => { sheet.classList.add('out'); setTimeout(() => sheet.remove(), 200); };
+  sheet.onclick = e => { if (e.target === sheet) close(); };
+  sheet.onkeydown = e => { if (e.key === 'Escape') close(); };
+  $('#subNo').onclick = close;
+  $('#sub').addEventListener('click', () => {
+    LS.set('alertsOn:' + tp, true);
+    const b = $('#alerts');
+    if (b) { b.classList.add('on'); b.innerHTML = I.bell + 'התראות על איחור: מופעלות'; }
+    if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy');
+  });
+  $('#store').focus();
+}
+
+const placeLines = t => t.grp ? `מעון: ${cfg.gan}\nגן: ${grpLabel(t.grp, t.age)}` : `גן: ${cfg.gan}`;
+const outMsg = t => `🚌 *יציאה לטיול*\n${placeLines(t)}\nגננת: ${t.by || me()}\nיעד: ${t.dest}\nילדים: ${t.kids}\nאנשי צוות: ${t.staff}\nשעת יציאה: ${when(t.start)}` + (t.eta ? `\nחזרה משוערת: ${when(t.eta, t.start)}` : '');
+
+I.x = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+I.home = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>';
+I.link = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/></svg>';
+
+const initial = s => esc([...String(s)][0] || '?');
+const avatar = (n, cls = '') => `<span class="av ${cls}" style="--c:${color(n)}">${initial(n)}</span>`;
+
+function scene(kind) {
+  const bus = `<g class="bus"><g transform="translate(0 -4)">
+      <rect x="0" y="0" width="64" height="30" rx="8" fill="#ffd166"/><rect x="0" y="20" width="64" height="5" fill="#f4a93b"/>
+      <rect x="6" y="5" width="12" height="10" rx="2.5" fill="#cfe9ff"/><rect x="21" y="5" width="12" height="10" rx="2.5" fill="#cfe9ff"/><rect x="36" y="5" width="12" height="10" rx="2.5" fill="#cfe9ff"/>
+      <rect x="51" y="5" width="9" height="15" rx="2.5" fill="#cfe9ff"/><circle cx="15" cy="31" r="5.5" fill="#2b2d52"/><circle cx="49" cy="31" r="5.5" fill="#2b2d52"/>
+      <circle cx="15" cy="31" r="2" fill="#fff"/><circle cx="49" cy="31" r="2" fill="#fff"/></g></g>`;
+  const tree = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="-2" y="0" width="4" height="12" rx="2" fill="rgba(255,255,255,.55)"/><circle cx="0" cy="-4" r="10" fill="rgba(255,255,255,.45)"/></g>`;
+  return `<svg class="scene" viewBox="0 0 400 130" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <circle class="sun" cx="70" cy="34" r="17" fill="#ffe29a"/><circle cx="70" cy="34" r="28" fill="#ffe29a" opacity=".25"/>
+    <g class="cloud c1" fill="#fff" opacity=".7"><ellipse cx="300" cy="30" rx="22" ry="8"/><ellipse cx="288" cy="25" rx="11" ry="9"/><ellipse cx="306" cy="23" rx="9" ry="7"/></g>
+    <g class="cloud c2" fill="#fff" opacity=".45"><ellipse cx="170" cy="18" rx="16" ry="6"/><ellipse cx="162" cy="14" rx="8" ry="7"/></g>
+    <path d="M0 86 Q90 54 190 78 T400 66 V130 H0Z" fill="rgba(255,255,255,.16)"/>
+    ${tree(118, 64, .9)}${tree(342, 56, 1.1)}${tree(360, 62, .7)}
+    <path d="M0 104 Q120 82 230 100 T400 94 V130 H0Z" fill="rgba(255,255,255,.26)"/>
+    ${kind === 'trip' ? '<path d="M-10 97 H410" stroke="rgba(255,255,255,.55)" stroke-width="3" stroke-dasharray="10 12" stroke-linecap="round"/>' : ''}
+    ${kind === 'trip' || kind === 'home' ? `<g transform="translate(${kind === 'home' ? 230 : 0} ${kind === 'trip' ? 62 : 58})">${bus}</g>` : ''}
+  </svg>`;
+}
+
+const hero = ({ theme = 'sky', kind = 'home', sub, user, body = '' }) => `
+  <header class="hero ${theme} k-${kind}" id="hero">
+    <div class="bar">
+      <div class="logo">${I.bus}</div>
+      <div class="bt"><b>${esc(cfg?.gan || 'יוצאים לטיול')}</b><span>${esc(sub || 'דיווח יציאה וחזרה מטיול')}</span></div>
+      ${user ? avatar(user, 'sm') : ''}
+    </div>
+    <div class="htext">${body}</div>
+    ${scene(kind)}
+  </header>`;
+
+const stepper = (id, val, label, step = 1) => `
+  <div class="field"><label class="lbl" for="${id}">${label}</label>
+    <div class="stepper"><button type="button" class="pl" data-step="${id}" data-d="${step}" aria-label="הוספה">${I.plus}</button><input id="${id}" type="number" inputmode="numeric" min="0" value="${esc(val)}" placeholder="0"><button type="button" data-step="${id}" data-d="-${step}" aria-label="הפחתה">−</button></div></div>`;
+function bindSteppers() {
+  app.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+    const i = $('#' + b.dataset.step); i.value = Math.max(0, (+i.value || 0) + +b.dataset.d);
+    i.parentElement.classList.remove('bump'); void i.offsetWidth; i.parentElement.classList.add('bump');
+  });
+}
+const head = (icon, title, sub, tone = 'v') => `<div class="ch"><span class="chi ${tone}">${icon}</span><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
+const inp = (icon, html) => `<label class="inp"><span class="ii">${icon}</span>${html}</label>`;
+// ---------- screens ----------
+let screen = null, mtab = 'dash', fresh = false;
+function route() {
+  if (store.get('pendingJ') || joinErr) return 'joining';
+  if (role() === 'manager') {
+    if (!fb) return 'loading';
+    if (!fb.isManager()) return 'login';
+    if (fresh) return 'setup';
+    if (!oid || !org) return 'orgs';
+    return mtab;
+  }
+  if (role() === 'teacher' && cfg) {
+    if (getTrip()) return 'trip';
+    if (!me() || !teachers().includes(me())) return 'pick';
+    const d = LS.get('lastDone');
+    return LS.get('showDone') && d && sameDay(d.at) ? 'done' : 'home';
+  }
+  if (role() === 'teacher' && oid) return 'loading';
+  return 'welcome';
+}
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function iosManifest() {
+  // iOS gives the home-screen app separate storage, so a teacher's home-screen app must start from her invite link
+  const l = document.querySelector('link[rel=manifest]'), start = role() === 'teacher' && store.get('joinLink');
+  if (!isIOS || !l || !start) return;
+  const abs = u => new URL(u, location.href).href;
+  const m = { name: cfg?.gan || 'יוצאים לטיול', short_name: 'טיול', lang: 'he', dir: 'rtl', start_url: start, scope: abs('./'), display: 'standalone', background_color: '#f5f6fb', theme_color: '#4f46e5',
+    icons: [{ src: abs('icon-192.png'), sizes: '192x192', type: 'image/png' }, { src: abs('icon-512.png'), sizes: '512x512', type: 'image/png' }] };
+  l.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(m));
+}
+const quiet = (root = document) => root.querySelectorAll('svg:not([aria-hidden]),.av').forEach(x => x.setAttribute('aria-hidden', 'true'));
+new MutationObserver(m => m.forEach(r => r.addedNodes.forEach(n => n.nodeType === 1 && quiet(n)))).observe(document.body, { childList: true, subtree: true });
+function render(force) {
+  clearInterval(render.tick); render.off?.(); render.off = null;
+  document.querySelector('.sheet')?.remove();
+  screen = force || route();
+  iosManifest();
+  document.body.dataset.screen = screen;
+  ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
+    pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen })[screen]();
+  quiet();
+  window.scrollTo(0, 0);
+}
+const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['hist', I.hist, 'היסטוריה'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const bindTabs = () => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { mtab = b.dataset.tab; render(); });
+
+function loadingScreen() {
+  app.innerHTML = `${hero({ kind: 'setup', body: '<h1>רגע…</h1><p>מתחברים</p>' })}`;
+}
+function joiningScreen() {
+  app.innerHTML = `${hero({ kind: 'setup', body: `<h1>מצטרפים למעון</h1><p>${esc(joinErr || 'רגע אחד…')}</p>` })}
+    <div class="body">${joinErr ? (store.get('pendingJ') ? `<button class="btn soft" id="again">${I.refresh}לנסות שוב</button>` : `<button class="btn soft" id="ok">${I.check}הבנתי</button>`) : ''}</div>`;
+  if ($('#again')) $('#again').onclick = () => { joinErr = ''; render(); finishJoin().then(() => render()); };
+  if ($('#ok')) $('#ok').onclick = () => { joinErr = ''; render(); };
+}
+function welcomeScreen() {
+  app.innerHTML = `
+    ${hero({ kind: 'setup', body: '<h1>ברוכים הבאים</h1><p>דיווח יציאה וחזרה מטיולים במעון</p>' })}
+    <div class="body">
+      <button class="dashlink" id="asM"><span class="chi v">${I.home}</span><span><b>אני מנהלת</b><small>כניסה עם מייל וסיסמה, או הרשמה בפעם הראשונה</small></span><i>‹</i></button>
+      <section class="card">
+        ${head(I.link, 'אני גננת', 'לוחצים על הקישור שהמנהלת שלחה בוואטסאפ, או מדביקים אותו כאן', 'g')}
+        <div class="addrow">${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}<button type="button" class="sq" id="pasteOk" aria-label="פתיחה">${I.check}</button></div>
+      </section>
+    </div>`;
+  $('#asM').onclick = () => { setRole('manager'); render(); };
+  const go = () => {
+    const v = $('#paste').value.trim(), h = v.includes('#') ? v.slice(v.indexOf('#')) : '';
+    if (!takeLink(h)) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
+    render(); finishJoin().then(() => render());
+  };
+  $('#pasteOk').onclick = go;
+  $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+}
+const authMsg = e => ({
+  'auth/invalid-credential': 'המייל או הסיסמה לא נכונים', 'auth/wrong-password': 'המייל או הסיסמה לא נכונים', 'auth/user-not-found': 'אין חשבון עם המייל הזה. לוחצים "הרשמה"',
+  'auth/email-already-in-use': 'כבר יש חשבון עם המייל הזה. לוחצים "כניסה"', 'auth/weak-password': 'סיסמה של 6 תווים לפחות', 'auth/invalid-email': 'המייל לא תקין',
+  'auth/missing-password': 'מה הסיסמה?', 'auth/network-request-failed': 'אין חיבור לאינטרנט', 'auth/too-many-requests': 'יותר מדי ניסיונות. לנסות שוב בעוד כמה דקות',
+}[e?.code] || 'משהו לא עבד. לנסות שוב');
+function loginScreen() {
+  let mode = 'in';
+  const draw = () => {
+    app.innerHTML = `
+      ${hero({ kind: 'setup', sub: 'כניסת מנהלת', body: `<h1>${mode === 'in' ? 'כניסה' : 'הרשמה'}</h1><p>${mode === 'in' ? 'אותו מייל וסיסמה בכל טלפון ומחשב' : 'פעם אחת. אחר כך נכנסים מכל טלפון ומחשב'}</p>` })}
+      <div class="body">
+        ${store.get('pendingM') ? `<div class="warn soft">${I.users}<span>קיבלת הזמנה לנהל מעון. נכנסים או נרשמים, וההצטרפות תהיה לבד</span></div>` : ''}
+        <section class="card">
+          <div class="field"><label class="lbl" for="em">מייל</label>${inp(I.link, '<input id="em" type="email" dir="ltr" autocomplete="email" inputmode="email" placeholder="name@example.com">')}</div>
+          <div class="field"><label class="lbl" for="pw">סיסמה</label>${inp(I.lock, `<input id="pw" type="password" dir="ltr" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" placeholder="${mode === 'in' ? '' : '6 תווים לפחות'}">`)}</div>
+          <button class="btn" id="go">${I.check}${mode === 'in' ? 'כניסה' : 'הרשמה'}</button>
+        </section>
+        <div class="foot">
+          <button class="link" id="mode">${mode === 'in' ? 'פעם ראשונה? הרשמה' : 'כבר יש לי חשבון: כניסה'}</button>
+          ${mode === 'in' ? '<button class="link" id="forgot">שכחתי סיסמה</button>' : ''}
+          <button class="link" id="notM">אני גננת</button>
+        </div>
+      </div>`;
+    const em = $('#em'), pw = $('#pw');
+    em.value = draw.em || '';
+    $('#mode').onclick = () => { draw.em = em.value; mode = mode === 'in' ? 'up' : 'in'; draw(); };
+    $('#notM').onclick = () => { setRole(null); store.del('pendingM'); render(); };
+    if ($('#forgot')) $('#forgot').onclick = async () => {
+      if (!em.value.trim()) return toast('כותבים את המייל ולוחצים שוב');
+      try { await fb.reset(em.value.trim()); toast('נשלח מייל לאיפוס הסיסמה'); } catch (e) { toast(authMsg(e)); }
+    };
+    const go = async () => {
+      const e = em.value.trim(), p = pw.value;
+      if (!e) return toast('מה המייל?');
+      if (!p) return toast('מה הסיסמה?');
+      $('#go').disabled = true;
+      try { await (mode === 'in' ? fb.signIn(e, p) : fb.signUp(e, p)); }
+      catch (err) { $('#go').disabled = false; return toast(authMsg(err)); }
+      await afterSignIn();
+    };
+    $('#go').onclick = go;
+    pw.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  };
+  draw();
+}
+async function afterSignIn() {
+  setRole('manager');
+  if (store.get('pendingM')) await finishJoin();
+  if (!oid || !org) {
+    const list = await fb.myOrgs().catch(() => []);
+    if (list.length === 1) { org = list[0]; LS.set('org:' + list[0].oid, list[0]); setOrg(list[0].oid, 'manager'); cfg = toCfg(org); }
+    else if (!list.length) fresh = true;
+  }
+  render();
+}
+function orgsScreen() {
+  app.innerHTML = `${hero({ kind: 'setup', sub: fb.email(), body: '<h1>המעונות שלי</h1>' })}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
+    <button class="btn soft" id="new">${I.plus}פתיחת מעון חדש</button>
+    <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div></div>`;
+  $('#new').onclick = () => { fresh = true; render(); };
+  $('#out').onclick = signOutAll;
+  fb.myOrgs().then(list => {
+    if (screen !== 'orgs') return;
+    if (!list.length) { fresh = true; return render(); }
+    $('#list').innerHTML = list.map((o, i) => `<button class="dashlink" data-o="${i}"><span class="chi g">${I.home}</span><span><b>${esc(o.name)}</b><small>${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות</small></span><i>‹</i></button>`).join('');
+    app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { const o = list[+b.dataset.o]; org = o; LS.set('org:' + o.oid, o); setOrg(o.oid, 'manager'); cfg = toCfg(o); mtab = 'dash'; render(); });
+  }, () => { $('#list').innerHTML = '<p class="hint">אין חיבור לאינטרנט</p>'; });
+}
+async function signOutAll() {
+  if (!confirm('לצאת מהחשבון בטלפון הזה?')) return;
+  watch.off?.(); await fb.signOut().catch(() => {});
+  if (oid) store.del('org:' + oid);
+  store.del('oid'); oid = ''; org = null; cfg = null; setRole(null); fresh = false; mtab = 'dash';
+  render();
+}
+
+const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
+function setupScreen() {
+  const isNew = fresh || !org;
+  const c = isNew ? { name: '', phone: '', teachers: [], groups: [], remind: 120, ch: '' } : org;
+  let ch = c.ch || '', remind = c.remind || 120, list = [...(c.teachers || [])], groups = [...(c.groups || [])];
+  app.innerHTML = `
+    ${hero({ kind: 'setup', sub: isNew ? 'מעון חדש' : 'הגדרות המעון', body: `<h1>${isNew ? 'פתיחת מעון' : 'הגדרות'}</h1><p>${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי לשלוח קישור חדש'}</p>` })}
+    <div class="body">
+      ${isNew ? '' : '<div id="invite"></div>'}
+      <section class="card">
+        ${head(I.home, 'שם המעון', 'השם יופיע בכל הודעה')}
+        ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.name)}" placeholder="למשל: מעון החצב">`)}
+      </section>
+      <section class="card">
+        ${head(I.home, 'הגנים במעון', 'לא חובה. מוסיפים כל גן והגיל שלו, והגננת בוחרת בכל יציאה איזה גן יצא', 'o')}
+        <div class="chips" id="gChips"></div>
+        <div class="addrow">${inp(I.home, '<input id="gName" maxlength="40" placeholder="שם הגן, למשל: גן חצב">')}<button type="button" class="sq" id="gAdd" aria-label="הוספת גן">${I.plus}</button></div>
+        ${inp(I.kid, '<input id="gAge" maxlength="20" placeholder="גיל, לא חובה. למשל: 2–3">')}
+      </section>
+      <section class="card">
+        ${head(I.users, 'הגננות', 'גננת חדשה יכולה גם להוסיף את עצמה', 'p')}
+        <div class="chips" id="chips"></div>
+        <div class="addrow">${inp(I.plus, '<input id="teachers" placeholder="שם של גננת">')}<button type="button" class="sq" id="tAdd" aria-label="הוספה">${I.plus}</button></div>
+      </section>
+      <section class="card">
+        ${head(I.wa, 'לאן נשלחות ההודעות', 'מספר הקב"ט או המנהלת. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
+        <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch="">וואטסאפ</button><button type="button" data-ch="sms">הודעה רגילה (SMS)</button></div>
+        ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="050-1234567">`)}
+      </section>
+      <section class="card">
+        ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"', 'o')}
+        <div class="seg" id="seg">${REMIND.map(([m, t]) => `<button type="button" data-r="${m}">${t}</button>`).join('')}</div>
+        <div class="hint">אם הגננת רושמת שעת חזרה משוערת, התזכורת תגיע בשעה הזו.</div>
+      </section>
+      <button class="btn" id="save">${I.check}${isNew ? 'פתיחת המעון' : 'שמירה'}</button>
+      <div class="foot">
+        ${isNew && oid && org ? '<button class="link" id="cancelNew">ביטול</button>' : ''}
+        ${isNew ? '' : '<button class="link" id="orgs">מעון אחר</button>'}
+        <button class="link" id="out">יציאה מהחשבון (${esc(fb.email())})</button>
+      </div>
+    </div>
+    ${isNew ? '' : tabs('setup')}`;
+  bindTabs();
+  const drawChips = () => {
+    $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
+    app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { list.splice(+b.dataset.rm, 1); drawChips(); });
+  };
+  const drawGroups = () => {
+    $('#gChips').innerHTML = groups.length ? groups.map((g, i) => `<span class="chipx" style="--c:${color(g.n)}">${esc(grpLabel(g.n, g.a))}<button type="button" data-grm="${i}" aria-label="הסרת ${esc(g.n)}">${I.x}</button></span>`).join('') : '<span class="empty">אין חלוקה לגנים</span>';
+    app.querySelectorAll('[data-grm]').forEach(b => b.onclick = () => { groups.splice(+b.dataset.grm, 1); drawGroups(); });
+  };
+  const addGroup = () => {
+    const n = cleanName($('#gName').value), a = cleanName($('#gAge').value).slice(0, 20);
+    if (!n) return false;
+    const i = groups.findIndex(g => g.n === n);
+    if (i >= 0) groups[i] = { n, a: a || groups[i].a }; else if (groups.length < GROUPS_MAX) groups.push({ n, a });
+    $('#gName').value = ''; $('#gAge').value = ''; drawGroups(); return true;
+  };
+  const addNames = (text = $('#teachers').value) => {
+    const v = text.split(/[\r\n,;]/).map(cleanName).filter(Boolean);
+    v.forEach(n => { if (!list.includes(n) && list.length < 100) list.push(n); });
+    $('#teachers').value = ''; drawChips(); return v.length;
+  };
+  const drawSeg = () => {
+    app.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('on', +b.dataset.r === remind));
+    app.querySelectorAll('[data-ch]').forEach(b => b.classList.toggle('on', b.dataset.ch === ch));
+  };
+  drawChips(); drawGroups(); drawSeg();
+  app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; drawSeg(); });
+  app.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { ch = b.dataset.ch; drawSeg(); });
+  $('#gAdd').onclick = () => { if (!addGroup()) toast('מה שם הגן?'); $('#gName').focus(); };
+  ['#gName', '#gAge'].forEach(id => $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!addGroup()) toast('מה שם הגן?'); $('#gName').focus(); } });
+  $('#tAdd').onclick = () => { addNames(); $('#teachers').focus(); };
+  $('#teachers').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNames(); } };
+  $('#teachers').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addNames(t); } });
+  $('#out').onclick = signOutAll;
+  if ($('#orgs')) $('#orgs').onclick = () => { watch.off?.(); store.del('oid'); oid = ''; org = null; cfg = null; render(); };
+  if ($('#cancelNew')) $('#cancelNew').onclick = () => { fresh = false; render(); };
+  $('#save').onclick = async () => {
+    addNames(); addGroup();
+    const name = $('#gan').value.replace(/\s+/g, ' ').trim().slice(0, 60), ph = normPhone($('#phone').value);
+    if (!name) return toast('מה שם המעון?');
+    if ($('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+    if (!list.length) return toast('מוסיפים לפחות גננת אחת');
+    const data = { name, phone: $('#phone').value.trim() ? ph : '', ch, remind, groups, teachers: list };
+    $('#save').disabled = true;
+    try {
+      if (isNew) {
+        const o = await fb.createOrg(data);
+        fresh = false; setOrg(o, 'manager'); mtab = 'setup';
+        render(); toast('המעון נפתח. עכשיו שולחים לגננות את הקישור');
+      } else {
+        const w = fb.saveOrg(oid, data);
+        org = { ...org, ...data, u: Date.now() }; cfg = toCfg(org); LS.set('org:' + oid, org);
+        toast(navigator.onLine ? 'נשמר. הגננות יקבלו את השינוי לבד' : 'נשמר בטלפון. יישלח כשיחזור החיבור');
+        $('#save').disabled = false;
+        await w;
+      }
+    } catch { $('#save').disabled = false; toast('לא נשמר. לבדוק את החיבור ולנסות שוב'); }
+  };
+  if (!isNew) inviteCard();
+}
+async function inviteCard() {
+  const box = $('#invite');
+  let k = null;
+  try { k = await fb.getKeys(oid); } catch { /* offline */ }
+  if (!box?.isConnected) return;
+  if (!k) { box.innerHTML = `<section class="card">${head(I.link, 'קישור לגננות', 'אין חיבור. הקישור יופיע כשיחזור', 'g')}</section>`; return; }
+  const tl = inviteLink(k.tk, 't'), ml = inviteLink(k.mk, 'm');
+  box.innerHTML = `<section class="card">
+      ${head(I.link, 'קישור לגננות', 'שולחים פעם אחת לקבוצת הגננות. כל גננת פותחת אותו פעם אחת, ומאז מקבלת כל שינוי לבד', 'g')}
+      <button class="btn ok" id="waT">${I.wa}שליחה לגננות בוואטסאפ</button>
+      <div class="foot"><button class="link" id="cpT">${I.copy}העתקת הקישור</button><button class="link" id="rotT">${I.refresh}קישור חדש (הקודם יפסיק לעבוד)</button></div>
+    </section>
+    <section class="card">
+      ${head(I.users, 'עוד מנהלת', 'מנהלת נוספת פותחת את הקישור, נרשמת, ורואה את אותו לוח והגדרות', 'v')}
+      <div class="foot"><button class="link" id="waM">${I.wa}שליחת הזמנה בוואטסאפ</button><button class="link" id="cpM">${I.copy}העתקה</button></div>
+    </section>`;
+  const msgT = `שלום! זה הקישור לדיווח על טיולים ב${org.name}. פותחים פעם אחת, בוחרים את השם, ומאז האפליקציה זוכרת:\n${tl}`;
+  $('#waT').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(msgT); };
+  $('#cpT').onclick = () => copyText(tl, 'הקישור הועתק');
+  $('#waM').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`הזמנה לנהל את ${org.name} באפליקציית הטיולים:\n${ml}`); };
+  $('#cpM').onclick = () => copyText(ml, 'ההזמנה הועתקה');
+  $('#rotT').onclick = async () => {
+    if (!confirm('ליצור קישור חדש? גננות שכבר הצטרפו ממשיכות כרגיל. מי שעוד לא הצטרפה תצטרך את הקישור החדש')) return;
+    try { await fb.newKey(oid, 'tk'); inviteCard(); toast('נוצר קישור חדש'); } catch { toast('אין חיבור'); }
+  };
+}
+
+function pickScreen() {
+  app.innerHTML = `
+    ${hero({ kind: 'pick', body: `<h1>מי את?</h1><p>בוחרים פעם אחת, והאפליקציה זוכרת</p>` })}
+    <div class="body">
+      <div class="names">
+        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b>${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
+        <button class="name add" id="add" style="animation-delay:${60 + teachers().length * 50}ms"><span class="av lg">${I.plus}</span><b>אני חדשה</b></button>
+      </div>
+      <div class="foot"><button class="link" id="admin">${I.gear}כניסת מנהלת</button></div>
+    </div>`;
+  app.querySelectorAll('[data-del]').forEach(x => x.onclick = e => {
+    e.stopPropagation();
+    const n = teachers()[+x.dataset.del];
+    if (!confirm(`למחוק את ${n} מהרשימה?`)) return;
+    LS.set('extraTeachers', extras().filter(t => t !== n));
+    render();
+  });
+  app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { setMe(teachers()[+b.dataset.i]); render(); });
+  $('#add').onclick = () => {
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet';
+    sheet.innerHTML = `<div class="card"><div class="grab"></div>
+      ${head(I.plus, 'הוספת השם שלך', 'השם יישמר בטלפון הזה', 'p')}
+      ${inp(I.users, `<input id="newName" maxlength="${NAME_MAX}" placeholder="השם שלך" autocomplete="given-name">`)}
+      <button class="btn" id="addOk">${I.check}הוספה</button>
+      <div class="center"><button class="link" id="addNo">ביטול</button></div></div>`;
+    document.body.appendChild(sheet);
+    $('#newName').focus();
+    const close = () => { sheet.classList.add('out'); setTimeout(() => sheet.remove(), 200); };
+    sheet.onclick = e => { if (e.target === sheet) close(); };
+    $('#addNo').onclick = close;
+    const ok = () => {
+      if (!sheet.isConnected) return;
+      const n = cleanName($('#newName').value);
+      if (!n) return toast('מה השם שלך?');
+      if (!teachers().includes(n)) LS.set('extraTeachers', [...extras(), n]);
+      setMe(n); sheet.remove(); render();
+    };
+    $('#addOk').onclick = ok;
+    $('#newName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+  };
+  $('#admin').onclick = () => { setRole('manager'); render(); };
+}
+
+function homeScreen() {
+  const last = LS.get('last') || {};
+  const h = new Date().getHours();
+  const greet = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
+  const gs = cfg?.g || [];
+  let grp = gs.length === 1 ? gs[0].n : gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '';
+  app.innerHTML = `
+    ${hero({ kind: 'home', user: me(), body: `<p class="pre">${greet},</p><h1>${esc(me())}</h1>` })}
+    <div class="body">
+      <section class="card">
+        ${gs.length ? `<div class="field"><span class="lbl" id="grpL">איזה גן יוצא?</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
+        <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
+          ${dests().length ? `<div class="seg quick" id="dests">${dests().map(d => `<button type="button" data-dest="${esc(d)}"${d === last.dest ? ' class="on"' : ''}>${esc(d)}</button>`).join('')}</div>` : ''}</div>
+        <div class="grid2">
+          ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
+          ${stepper('staff', last.staff || '', `<span class="tag v">${I.users}</span>אנשי צוות`)}
+        </div>
+        <div class="field"><label class="lbl" for="eta">חוזרים בעוד… <small>לא חובה</small></label>
+          <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
+          ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
+      </section>
+      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${standalone() ? '' : `<p class="inst">${I.home}${isIOS ? 'להוספה למסך הבית: ב-Safari לוחצים על כפתור השיתוף ואז "הוספה למסך הבית"' : 'להוספה למסך הבית: בתפריט הדפדפן (⋮) בוחרים "התקנה" או "הוספה למסך הבית"'}</p>`}<button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>
+    </div>
+    <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
+  bindSteppers();
+  $('#switch').onclick = () => { setMe(null); render(); };
+  if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
+  const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
+  app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; pick($('#grps'), b); });
+  app.querySelectorAll('[data-dest]').forEach(b => b.onclick = () => { $('#dest').value = b.dataset.dest; pick($('#dests'), b); });
+  $('#dest').oninput = () => $('#dests') && pick($('#dests'), [...$('#dests').children].find(b => b.dataset.dest === $('#dest').value.trim()));
+  app.querySelectorAll('[data-in]').forEach(b => b.onclick = () => {
+    const d = new Date(Date.now() + +b.dataset.in * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+    $('#eta').value = hhmm(d); pick($('#etas'), b);
+  });
+  $('#eta').oninput = e => {
+    pick($('#etas'), null);
+    let v = e.target.value.replace(/[^\d:]/g, '');
+    if (!v.includes(':') && v.length > 2) v = v.length === 3 && +v[0] > 2 ? v[0] + ':' + v.slice(1) : v.slice(0, 2) + ':' + v.slice(2, 4);
+    e.target.value = v.slice(0, 5);
+  };
+  $('#go').onclick = () => {
+    if (getTrip()) return render();
+    const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim(), etaV = $('#eta').value;
+    if (gs.length && !grp) return toast('איזה גן יוצא?');
+    if (!dest) return toast('לאן יוצאים?');
+    if (!(kids > 0)) return toast(kids === 0 ? 'כמה ילדים יוצאים?' : 'מספר הילדים צריך להיות מספר שלם');
+    if (kids > MAX_COUNT) return toast('מספר הילדים גדול מדי');
+    if (!(staff > 0)) return toast(staff === 0 ? 'כמה אנשי צוות?' : 'מספר אנשי הצוות צריך להיות מספר שלם');
+    if (staff > MAX_COUNT) return toast('מספר אנשי הצוות גדול מדי');
+    let eta = null;
+    if (etaV.trim()) {
+      const m = etaV.trim().match(/^([01]?\d|2[0-3]):?([0-5]\d)$/);
+      if (!m) return toast('שעת החזרה צריכה להיות כמו 15:30');
+      const [, hh, mm] = m; const d = new Date(); d.setHours(+hh, +mm, 0, 0);
+      if (isNaN(d)) return toast('שעת החזרה לא תקינה');
+      // an earlier hour is tomorrow only when it is late in the day (a trip that crosses midnight); otherwise it is a typo
+      if (d <= Date.now()) { if (Date.now() - d < 12 * 3600000) return toast('שעת החזרה כבר עברה. לתקן או להשאיר ריק'); d.setDate(d.getDate() + 1); }
+      eta = d.getTime();
+    }
+    const g = gs.find(x => x.n === grp);
+    const t = { id: newTripId(), start: Date.now(), dest, kids, staff, eta, by: me(), ...(g ? { grp: g.n, age: g.a } : {}) };
+    if (g) store.set('grp', g.n);
+    LS.set('last', { dest, kids, staff });
+    LS.set('dests', [dest, ...dests().filter(d => d !== dest)].slice(0, 4));
+    LS.set('trip', t);
+    LS.set('showDone', null);
+    report('out', t);
+    scheduleAlerts(t);
+    render();
+    sendWhatsApp(outMsg(t));
+  };
+}
+
+const dests = () => (LS.get('dests') || []).filter(d => typeof d === 'string' && d).slice(0, 4);
+const MAX_COUNT = 300;
+// '' -> 0, anything that is not a whole number -> NaN
+const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v) ? +v : NaN; };
+
+function tripScreen() {
+  const t = getTrip();
+  app.innerHTML = `
+    ${hero({ theme: 'sun', kind: 'trip', user: t.by, body: `
+      <span class="pill"><span class="dot"></span>${t.grp ? esc(t.grp) + ' · ' : ''}בטיול עכשיו</span>
+      <h1 class="dest">${esc(t.dest)}</h1>
+      <div class="stats">
+        <div class="stat"><b>${t.kids}</b><span>ילדים</span></div>
+        <div class="stat"><b>${when(t.start)}</b><span>יצאתם</span></div>
+        <div class="stat"><b>${when(remindAt(t), t.start)}</b><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span></div>
+      </div>
+      <p class="since">בטיול כבר <b class="timer" id="timer">${clock(Date.now() - t.start)}</b></p>
+      <div id="late"></div>` })}
+    <div class="body">
+      <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
+      <div class="foot">
+        <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
+        <button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button>
+        <button class="link" id="cancel">ביטול הטיול</button>
+      </div>
+    </div>
+    <div class="dock"><button class="btn big ok" id="back"><span class="bi">${I.check}</span><span id="backL">חזרנו לגן</span></button></div>`;
+  bindSteppers();
+  const backLabel = () => {
+    const n = count($('#kidsBack').value), miss = n >= 0 && n < t.kids;
+    $('#backL').textContent = n === t.kids ? `חזרנו לגן, כל ${t.kids} הילדים` : n >= 0 && String($('#kidsBack').value).trim() !== '' ? `חזרנו לגן עם ${n} ילדים` : 'חזרנו לגן';
+    $('#back').classList.toggle('warnb', miss);
+    $('#miss').textContent = miss ? `יצאו ${t.kids}. חסרים ${t.kids - n}` : '';
+  };
+  backLabel();
+  $('#kidsBack').addEventListener('input', backLabel);
+  app.querySelectorAll('[data-step="kidsBack"]').forEach(b => b.addEventListener('click', backLabel));
+  const tick = () => {
+    const now = Date.now();
+    $('#timer').textContent = clock(now - t.start);
+    const late = now > remindAt(t);
+    $('#hero').classList.toggle('late', late);
+    $('#late').innerHTML = late ? `<div class="warn">${I.alert}<span>${t.eta ? 'עברה שעת החזרה המשוערת' : 'הגיע הזמן לעדכן על חזרה'}. חזרתם? לסמן למטה</span></div>` : '';
+  };
+  tick(); render.tick = setInterval(tick, 1000);
+  scheduleNotif(t);
+  $('#cal').onclick = () => {
+    icsFile(t); toast('פותחים את הקובץ ומאשרים הוספה ליומן');
+    if ('Notification' in window && Notification.permission === 'default') Promise.resolve(Notification.requestPermission()).then(() => scheduleNotif(t)).catch(() => {});
+  };
+  $('#back').onclick = () => {
+    if (!getTrip() || getTrip().start !== t.start) return render();
+    const v = $('#kidsBack').value, back = count(v);
+    if (String(v).trim() === '') return toast('כמה ילדים חזרו?');
+    if (isNaN(back)) return toast('מספר הילדים צריך להיות מספר שלם');
+    if (back > MAX_COUNT) return toast('מספר הילדים גדול מדי');
+    const now = Date.now();
+    const warn = back !== t.kids ? `\n⚠️ *שימו לב: יצאו ${t.kids} ילדים וחזרו ${back}*` : '';
+    const msg = `✅ *חזרנו מהטיול*\n${placeLines(t)}\nגננת: ${me() || t.by}\nיעד: ${t.dest}\nילדים שחזרו: ${back} מתוך ${t.kids}\nשעת חזרה: ${when(now, t.start)} (משך הטיול: ${dur(now - t.start)})` + warn;
+    LS.set('trip', null);
+    LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
+    LS.set('showDone', true);
+    report('back', t, { back });
+    cancelAlerts(t);
+    if (back < t.kids) alertNow(`${t.grp ? t.grp + ': ' : ''}${t.by} חזרה עם פחות ילדים`, `יצאו ${t.kids} ילדים וחזרו ${back}. ${t.dest}`);
+    render();
+    sendWhatsApp(msg);
+  };
+  $('#resend').onclick = () => sendWhatsApp(outMsg(t));
+  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); } };
+}
+
+function doneScreen() {
+  const d = LS.get('lastDone') || {};
+  const miss = d.kids != null && d.back !== d.kids;
+  const conf = Array.from({ length: 22 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 7) * 0.12}s;--h:${['#ffd166', '#fff', '#ff6b9d', '#7c6cff', '#5eead4'][i % 5]};--r:${(i * 29) % 360}deg"></i>`).join('');
+  app.innerHTML = `
+    ${hero({ theme: miss ? 'red' : 'mint', kind: 'done', user: me(), body: `
+      ${miss ? '' : `<div class="confetti">${conf}</div>`}
+      <div class="big-ic">${miss ? I.alert : I.check}</div>
+      <h1>${miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
+      <p>${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}` : (cfg?.ch === 'sms' ? 'הודעת החזרה נפתחה בהודעות' : 'הודעת החזרה נפתחה בוואטסאפ')}</p>` })}
+    <div class="body">
+      <section class="card sum">
+        <div><span>יעד</span><b>${esc(d.dest || '')}</b></div>
+        <div><span>ילדים</span><b>${d.back ?? ''}${d.kids != null ? ` / ${d.kids}` : ''}</b></div>
+        <div><span>משך</span><b>${d.took ? dur(d.took) : ''}</b></div>
+      </section>
+      <div class="foot"><button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button></div>
+    </div>
+    <div class="dock"><button class="btn big go" id="new"><span class="bi">${I.bus}</span>טיול חדש</button></div>`;
+  $('#new').onclick = () => { LS.set('showDone', null); render(); };
+  $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
+}
+
+const isLate = (t, now = Date.now()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + GRACE;
+const missing = t => t.status === 'back' && t.back != null && t.back < t.kids;
+function dashScreen() {
+  let trips = null, err = false;
+  const draw = () => {
+    if (screen !== 'dash') return;
+    const now = Date.now(), y = scrollY;
+    const out = (trips || []).filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
+    const back = (trips || []).filter(t => t.status === 'back' && sameDay(t.at)).sort((a, b) => b.at - a.at);
+    const late = out.filter(t => isLate(t, now)), gs = cfg?.g || [];
+    const theme = !trips ? 'wait' : late.length ? 'red' : out.length ? 'amber' : 'green';
+    const title = !trips ? 'טוען…' : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
+      : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
+    const sub = !trips ? '' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
+    const card = t => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
+        <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
+        <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
+          : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
+      </article>`;
+    const row = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
+    app.innerHTML = `<div class="db">
+      <header class="dbt"><div><small>לוח מנהלת</small><b>${esc(cfg?.gan || 'המעון')}</b></div>
+        <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
+      <section class="bs ${theme}"><span class="bi2">${late.length ? I.alert : out.length ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
+      ${gs.length && trips ? `<h2 class="dh2">הגנים במעון</h2><section class="rl" id="grpBoard">${gs.map(g => {
+        const o = out.filter(t => t.grp === g.n), l = o.some(t => isLate(t, now)), k = o.reduce((a, t) => a + (t.kids || 0), 0);
+        return `<div class="rr ${l ? 'bad' : ''}"><span class="rk ${o.length && !l ? 'away' : ''}">${l ? I.alert : o.length ? I.bus : I.check}</span><div><b>${esc(grpLabel(g.n, g.a))}</b><span>${l ? 'מאחרים לחזור' : o.length ? `בטיול, ${k} ילדים · ${esc(o.map(t => t.dest).join(', '))}` : 'במעון'}</span></div></div>`;
+      }).join('')}</section>` : ''}
+      ${out.length ? `<h2 class="dh2">בטיול עכשיו</h2>${out.map(card).join('')}` : ''}
+      ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(row).join('')}</section>` : ''}
+      ${cfg?.t ? `<button class="btn soft" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
+    </div>${tabs('dash')}`;
+    bindTabs();
+    if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
+    scrollTo(0, y);
+  };
+  draw();
+  render.off = fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); }, () => { err = true; draw(); });
+  render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
+  dashScreen.draw = draw;
+}
+
+const monthName = m => { const [y, mo] = m.split('-'); return new Date(+y, +mo - 1, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }); };
+const shiftMonth = (m, d) => { const [y, mo] = m.split('-'); return monthOf(new Date(+y, +mo - 1 + d, 1).getTime()); };
+const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const dayOf = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
+function histScreen() {
+  let m = histScreen.m || monthOf(Date.now()), rows = null, err = false;
+  const draw = () => {
+    const list = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
+    const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...list.map(t => t.grp).filter(Boolean)])];
+    const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
+    app.innerHTML = `${hero({ kind: 'setup', sub: 'היסטוריה ודוחות', body: `<h1>${esc(monthName(m))}</h1>` })}
+      <div class="body">
+        <div class="seg"><button type="button" id="prev">‹ חודש קודם</button><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>חודש הבא ›</button></div>
+        ${!rows ? `<p class="hint">${err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `
+        <section class="card sum4">${stat(list.length, 'טיולים')}${stat(list.reduce((a, t) => a + t.kids, 0), 'ילדים יצאו')}${stat(list.filter(t => isLate(t)).length, 'חזרו באיחור', 'o')}${stat(list.filter(missing).length, 'חזרו עם פחות ילדים', 'r')}</section>
+        ${gs.length ? `<h2 class="dh2">לפי גן</h2><section class="rl">${gs.map(g => { const l = list.filter(t => t.grp === g); return `<div class="rr"><span class="rk">${I.home}</span><div><b>${esc(g)}</b><span>${l.length} טיולים · ${l.reduce((a, t) => a + t.kids, 0)} ילדים</span></div></div>`; }).join('')}</section>` : ''}
+        <h2 class="dh2">כל הטיולים</h2>
+        ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
+        ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : ''}`}
+      </div>${tabs('hist')}`;
+    bindTabs();
+    $('#prev').onclick = () => { m = histScreen.m = shiftMonth(m, -1); load(); };
+    $('#next').onclick = () => { m = histScreen.m = shiftMonth(m, 1); load(); };
+    if ($('#csv')) $('#csv').onclick = () => {
+      const head = ['תאריך', 'גן', 'גיל', 'גננת', 'יעד', 'ילדים שיצאו', 'ילדים שחזרו', 'אנשי צוות', 'שעת יציאה', 'שעת חזרה', 'חזרה מתוכננת', 'באיחור', 'מצב'];
+      const lines = [head, ...list.slice().reverse().map(t => [dayOf(t.start), t.grp, t.age, t.by, t.dest, t.kids, t.back ?? '', t.staff, hhmm(t.start), t.status === 'back' ? hhmm(t.at) : '', hhmm(t.r), isLate(t) ? 'כן' : 'לא', t.status === 'back' ? 'חזרו' : 'בחוץ'])];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      a.download = `tiyulim-${m}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+  };
+  const load = async () => {
+    const want = m; rows = null; err = false; draw();
+    try { const r = await fb.monthTrips(oid, want); if (want === m && screen === 'hist') { rows = r; draw(); } }
+    catch { if (want === m && screen === 'hist') { err = true; draw(); } }
+  };
+  load();
+}
+
+// ---------- start ----------
+takeLink();
+render();
+fbReady.then(async () => {
+  await finishJoin();
+  watch(); fbFlush(); flushAlerts();
+  if (!['home', 'trip'].includes(screen) || route() !== screen) render();
+}, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); } });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
