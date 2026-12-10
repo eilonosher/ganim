@@ -188,6 +188,8 @@ async function finishJoin() {
       store.del('pendingJ');
       if (o !== oid) { setMe(null); LS.set('extraTeachers', []); }
       setOrg(o, 'teacher');
+      // reports denied while she was disconnected go out now
+      fbFlush();
     } catch (e) {
       if (e?.code === 'permission-denied') { store.del('pendingJ'); joinErr = 'הקישור לא בתוקף. צריך לבקש מהמנהלת קישור חדש'; }
       else joinErr = 'אין חיבור לאינטרנט. מנסים שוב לבד כשהחיבור חוזר';
