@@ -242,6 +242,23 @@ test('the security officer (קב"ט) gets links from two places and sees both on
   await until(async () => plain(await K.textContent('.db')).includes('הבריכה'), 'live trip on the security officer board');
   await K.waitForFunction(() => document.querySelector('#toast').hidden, null, { timeout: 15000 }).catch(() => {});
   await shot(K, 'kabat-board', true);
+  // the whole council at a glance: a tile per class, the numbers, filters and a monthly report
+  const cols = () => K.evaluate(() => document.querySelector('.cols')?.textContent || '');
+  assert.ok(await K.locator('.tile.out').count() >= 1);
+  assert.ok(plain(await K.textContent('.kpis')).includes('ילדים בחוץ'));
+  await K.fill('#q', 'הבריכה');
+  await until(async () => { const b = plain(await cols()); return b.includes('הבריכה') && !b.includes('מעון אחר'); }, 'search finds the trip');
+  await K.tap('#fx'); await K.tap('[data-fs="in"]');
+  await until(async () => !plain(await cols()).includes('הבריכה'), 'the in-gan filter hides the trip');
+  await K.tap('[data-kf="out"]');
+  await until(async () => plain(await cols()).includes('הבריכה'), 'the out number filters to trips');
+  await K.selectOption('#fp', await X.evaluate(() => oid));
+  await until(async () => !plain(await cols()).includes('הבריכה'), 'the place filter');
+  await K.tap('#fx');
+  await K.tap('[data-ktab="rep"]');
+  await until(async () => plain(await K.textContent('.db')).includes('לפי גן או מעון') && plain(await K.textContent('.db')).includes('יעדים נפוצים'), 'monthly report across places');
+  await shot(K, 'kabat-report', true);
+  await K.tap('[data-ktab="dash"]');
   // he reads, never writes: no settings, keys, trips or member lists
   assert.equal(await K.evaluate(o => fb.saveOrg(o, { phone: '0500000000' }).then(() => 'wrote', e => e.code), oid1), 'permission-denied');
   assert.equal(await K.evaluate(o => fb.getKeys(o).then(() => 'read', e => e.code), oid1), 'permission-denied');
@@ -257,6 +274,7 @@ test('the security officer (קב"ט) gets links from two places and sees both on
 });
 
 test('the security officer opens a place and gives its manager a code; a new code takes the managers out', async () => {
+  await K.tap('[data-ktab="places"]');
   await K.tap('#newPlace');
   await K.fill('#placeName', 'גן הרימון'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
   const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
@@ -305,8 +323,10 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await until(() => R.net.sent.length, 'WhatsApp opened');
   const m = plain(R.net.sent[0]);
   assert.ok(m.startsWith('https://wa.me/972529998877') && m.includes('גן: ניצן (3–4)'), m);
+  await K.tap('[data-ktab="dash"]');
   await until(async () => plain(await K.textContent('.db')).includes('ניצן (3–4)בטיול, 15 ילדים · הגן הבוטני'), 'the officer sees which gan is out');
   await R.ctx.close();
+  await K.tap('[data-ktab="places"]');
   await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');
   await P.locator('#phone').scrollIntoViewIfNeeded(); await sleep(600); await shot(P, 'manager-number-locked');
   await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');

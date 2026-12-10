@@ -36,7 +36,7 @@ const store = {
 const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
 
 const NAME_MAX = 30;
-const GROUPS_MAX = 30;
+const GROUPS_MAX = 100;
 // a kindergarten (class) inside the daycare, with its age group
 // the age is isolated left-to-right so "2–3" is not shown as "3–2" in Hebrew text
 const grpLabel = (n, a) => n ? (a ? `${n} (\u2066${a}\u2069)` : n) : '';
@@ -305,6 +305,7 @@ const placeLines = t => t.grp ? `מעון: ${cfg.gan}\nגן: ${grpLabel(t.grp, t
 const outMsg = t => `🚌 *יציאה לטיול*\n${placeLines(t)}\nגננת: ${t.by || me()}\nיעד: ${t.dest}\nילדים: ${t.kids}\nאנשי צוות: ${t.staff}\nשעת יציאה: ${when(t.start)}` + (t.eta ? `\nחזרה משוערת: ${when(t.eta, t.start)}` : '');
 
 I.x = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+I.search = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 I.home = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>';
 I.link = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/></svg>';
 
@@ -893,33 +894,123 @@ const tripCard = (t, now = Date.now()) => `<article class="gc ${isLate(t, now) ?
     <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
       : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
   </article>`;
-const gansRows = (gs, out, now, id = '') => (gs = gs.filter(g => g && typeof g.n === 'string'), `<section class="rl"${id ? ` id="${id}"` : ''}>${gs.map(g => {
-        const o = out.filter(t => t.grp === g.n), l = o.some(t => isLate(t, now)), k = o.reduce((a, t) => a + (t.kids || 0), 0);
-        return `<div class="rr ${l ? 'bad' : ''}"><span class="rk ${o.length && !l ? 'away' : ''}">${l ? I.alert : o.length ? I.bus : I.check}</span><div><b>${esc(grpLabel(g.n, g.a))}</b><span>${l ? 'מאחרים לחזור' : o.length ? `בטיול, ${k} ילדים · ${esc(o.map(t => t.dest).join(', '))}` : 'במעון'}</span></div></div>`;
-      }).join('')}${out.filter(t => !gs.some(g => g.n === t.grp)).map(t => `<div class="rr ${isLate(t, now) ? 'bad' : ''}"><span class="rk ${isLate(t, now) ? '' : 'away'}">${isLate(t, now) ? I.alert : I.bus}</span><div><b>${esc(t.grp || t.by)}</b><span>${isLate(t, now) ? 'מאחרים לחזור' : `בטיול, ${t.kids || 0} ילדים · ${esc(t.dest)}`}</span></div></div>`).join('')}</section>`);
 const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
+// ---------- dashboards: numbers, filters and a colored tile for every class ----------
+const RANK = { late: 0, miss: 1, out: 2, in: 3 };
+const ST_TXT = { late: 'מאחרים', miss: 'חזרו עם פחות ילדים', out: 'בטיול', in: 'במעון' };
+// one unit per class of a place (or the place itself when it has none), with its open trips and today's missing-child returns
+function unitsOf(p, ts, now) {
+  const gs = (p.groups || []).filter(g => g && typeof g.n === 'string'), known = new Set(gs.map(g => g.n));
+  const mk = (n, a, mine) => {
+    const out = ts.filter(t => t.status === 'out' && mine(t)).sort((x, y) => x.start - y.start);
+    const miss = ts.filter(t => mine(t) && missing(t) && sameDay(t.at, now));
+    const st = out.some(t => isLate(t, now)) ? 'late' : miss.length ? 'miss' : out.length ? 'out' : 'in';
+    return { pid: p.oid, place: p.name || '', n, a, out, miss, st, kids: out.reduce((s, t) => s + (t.kids || 0), 0) };
+  };
+  const list = gs.map(g => mk(g.n, g.a || '', t => t.grp === g.n));
+  const stray = t => !known.has(t.grp) && (t.status === 'out' || (missing(t) && sameDay(t.at, now)));
+  for (const s of [...new Set(ts.filter(stray).map(t => t.grp || t.by))]) list.push(mk(s, '', t => stray(t) && (t.grp || t.by) === s));
+  if (!list.length) list.push(mk('', '', () => false));
+  return list;
+}
+const unitName = u => u.n ? grpLabel(u.n, u.a) : u.place;
+const unitText = u => u.st === 'late' ? 'מאחרים לחזור' : u.st === 'miss' ? u.miss.map(t => `חזרו ${t.back} מתוך ${t.kids} ילדים`).join(', ')
+  : u.st === 'out' ? `בטיול, ${u.kids} ילדים · ${esc(u.out.map(t => t.dest).join(', '))}` : 'במעון';
+const bad = u => u.st === 'late' || u.st === 'miss';
+const FS = [['all', 'הכל'], ['bad', 'דורש טיפול'], ['out', 'בטיול'], ['in', 'במעון']];
+const fsOk = (s, u) => s === 'all' || (s === 'bad' ? bad(u) : s === 'out' ? u.st === 'out' || u.st === 'late' : u.st === 'in');
+const fits = (f, u) => fsOk(f.s, u) && (!f.p || u.pid === f.p) && (!f.a || u.a === f.a)
+  && (!f.q || [u.n, u.a, u.place, ...u.out.flatMap(t => [t.by, t.dest])].join(' ').toLowerCase().includes(f.q.trim().toLowerCase()));
+const unitRow = (u, i) => `<div class="rr ${bad(u) ? 'bad' : ''}" id="u${i}"><span class="rk ${u.st === 'out' ? 'away' : ''}">${bad(u) ? I.alert : u.st === 'out' ? I.bus : I.check}</span><div><b>${esc(unitName(u))}</b><span>${unitText(u)}</span></div></div>`;
+const kpi = (k, v, l, ic, f, cls = '') => `<button type="button" class="kpi ${cls} ${f.s === k ? 'on' : ''}" data-kf="${k}" aria-pressed="${f.s === k}"><i>${ic}</i><span><b>${v}</b>${l}</span></button>`;
+function kpisHtml(us, ts, f, now) {
+  const out = us.filter(u => u.out.length).length, kids = us.reduce((s, u) => s + u.kids, 0), b = us.filter(bad).length;
+  const today = ts.filter(t => t.status !== 'cancel' && sameDay(t.start, now)).length;
+  return `<section class="kpis">${kpi('out', out, 'כיתות בטיול', I.bus, f, out ? 'amb' : '')}${kpi('kids', kids, 'ילדים בחוץ', I.kid, f)}${kpi('bad', b, 'דורש טיפול', I.alert, f, b ? 'red' : '')}${kpi('today', today, 'טיולים היום', I.cal, f)}</section>`;
+}
+// search, status chips, and for many places or ages: a place and an age list
+function filterHtml(us, f, places) {
+  const ages = [...new Set(us.map(u => u.a).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he'));
+  const n = s => us.filter(u => fsOk(s, u) && (!f.p || u.pid === f.p) && (!f.a || u.a === f.a)).length;
+  return `<section class="flt">
+    ${inp(I.search, `<input id="q" type="search" placeholder="חיפוש: גן, גננת או יעד" value="${esc(f.q)}" aria-label="חיפוש">`)}
+    <div class="seg quick" role="group" aria-label="סינון לפי מצב">${FS.map(([k, l]) => `<button type="button" data-fs="${k}" class="${f.s === k ? 'on' : ''}" aria-pressed="${f.s === k}">${l} <small>${n(k)}</small></button>`).join('')}</div>
+    ${places && places.length > 1 || ages.length > 1 ? `<div class="sels">
+      ${places && places.length > 1 ? `<select id="fp" aria-label="סינון לפי גן או מעון"><option value="">כל הגנים והמעונות (${places.length})</option>${places.map(p => `<option value="${esc(p.oid)}"${f.p === p.oid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
+      ${ages.length > 1 ? `<select id="fa" aria-label="סינון לפי גיל"><option value="">כל הגילאים</option>${ages.map(a => `<option${f.a === a ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>` : ''}
+    </div>` : ''}
+    ${f.s !== 'all' || f.q || f.p || f.a ? '<button type="button" class="link" id="fx">ניקוי הסינון</button>' : ''}
+  </section>`;
+}
+// every class as one colored square: the whole council at a glance
+const tile = (u, i, f, mini) => { const t = esc((u.n ? u.place + ' · ' : '') + unitName(u) + ' · ' + ST_TXT[u.st]); return `<button type="button" class="tile ${u.st}${fits(f, u) ? '' : ' dim'}" data-u="${i}"${mini ? ` data-p="${esc(u.pid)}" aria-label="${t}"` : ''} title="${t}">${mini ? '' : esc(u.n || 'כל הגן')}</button>`; };
+const legend = () => `<div class="lgd">${['in', 'out', 'late'].map(s => `<span><i class="tile ${s}"></i>${s === 'late' ? 'דורש טיפול' : ST_TXT[s]}</span>`).join('')}</div>`;
+function tilesHtml(us, f, multi) {
+  if (!multi) return `<section class="tg">${us.map((u, i) => tile(u, i, f)).join('')}</section>${legend()}`;
+  // many classes: a small square per class, the places needing attention first; tapping one opens that place
+  const by = new Map(), mini = us.length > 12;
+  us.forEach((u, i) => { if (!by.has(u.pid)) by.set(u.pid, []); by.get(u.pid).push(i); });
+  const worst = ix => Math.min(...ix.map(i => RANK[us[i].st]));
+  return `<div class="tgs${mini ? ' mini' : ''}">${[...by.values()].sort((a, b) => worst(a) - worst(b)).map(ix => `<section class="tg${f.p && f.p !== us[ix[0]].pid ? ' dim' : ''}"><small>${esc(us[ix[0]].place)}</small>${ix.map(i => tile(us[i], i, f, mini)).join('')}</section>`).join('')}</div>${legend()}`;
+}
+// keeps the search box focused while the board redraws around it
+function redraw(fn) {
+  const a = document.activeElement, id = a?.id, s = a?.selectionStart;
+  fn();
+  const b = id && document.getElementById(id);
+  if (b && ['q', 'fp', 'fa', 'pq', 'hq', 'hg', 'rp'].includes(id)) { b.focus(); if (s != null && b.setSelectionRange) b.setSelectionRange(s, s); }
+}
+function bindFilters(f, draw) {
+  const set = p => { Object.assign(f, p); draw(); };
+  if ($('#q')) $('#q').oninput = e => set({ q: e.target.value });
+  app.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => set({ s: b.dataset.fs }));
+  app.querySelectorAll('[data-kf]').forEach(b => b.onclick = () => set({ s: { out: 'out', kids: 'out', bad: 'bad', today: 'all' }[b.dataset.kf] }));
+  if ($('#fp')) $('#fp').onchange = e => set({ p: e.target.value });
+  if ($('#fa')) $('#fa').onchange = e => set({ a: e.target.value });
+  if ($('#fx')) $('#fx').onclick = () => set({ s: 'all', q: '', p: '', a: '' });
+  app.querySelectorAll('[data-u]').forEach(b => b.onclick = () => {
+    if (b.dataset.p) set({ p: b.dataset.p, s: 'all', q: '', a: '' });
+    let r = $('#u' + b.dataset.u);
+    if (!r) { set({ s: 'all', q: '', p: '', a: '' }); r = $('#u' + b.dataset.u); }
+    if (!r) return;
+    r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash');
+  });
+}
+const sortUnits = us => us.map((u, i) => [u, i]).sort(([a], [b]) => RANK[a.st] - RANK[b.st]);
+
 function dashScreen() {
   let trips = null, err = false;
+  const f = dashScreen.f ||= { s: 'all', q: '', p: '', a: '' };
   const draw = () => {
     if (screen !== 'dash') return;
-    const now = Date.now(), y = scrollY;
-    const out = (trips || []).filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
-    const back = (trips || []).filter(t => t.status === 'back' && sameDay(t.at)).sort((a, b) => b.at - a.at);
-    const late = out.filter(t => isLate(t, now)), gs = cfg?.g || [];
+    const now = Date.now(), y = scrollY, ts = trips || [];
+    const out = ts.filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
+    const back = ts.filter(t => t.status === 'back' && sameDay(t.at)).sort((a, b) => b.at - a.at);
+    const late = out.filter(t => isLate(t, now));
+    const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
+    const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
     const theme = !trips ? 'wait' : late.length ? 'red' : out.length ? 'amber' : 'green';
     const title = !trips ? 'טוען…' : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
     const sub = !trips ? '' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
-    app.innerHTML = `<div class="db">
+    redraw(() => app.innerHTML = `<div class="db">
       <header class="dbt"><div><small>לוח מנהלת</small><b>${esc(cfg?.gan || 'המעון')}</b></div>
         <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
       <section class="bs ${theme}"><span class="bi2">${late.length ? I.alert : out.length ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
-      ${gs.length && trips ? `<h2 class="dh2">הגנים במעון</h2>${gansRows(gs, out, now, 'grpBoard')}` : ''}
-      ${out.length ? `<h2 class="dh2">בטיול עכשיו</h2>${out.map(t => tripCard(t, now)).join('')}` : ''}
+      ${trips ? `${kpisHtml(us, ts, f, now)}
+      ${us.length > 1 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
+      ${many ? filterHtml(us, f) : ''}
+      <div class="cols"><div>
+      <h2 class="dh2">${(cfg?.g || []).length ? 'הגנים במעון' : 'מצב'}</h2>${shown.length ? `<section class="rl" id="grpBoard">${shown.map(([u, i]) => unitRow(u, i)).join('')}</section>` : '<p class="hint" id="grpBoard">אין כיתות שמתאימות לסינון</p>'}
+      </div><div>
+      ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}
+      </div></div>` : ''}
       ${cfg?.t ? `<button class="btn soft" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
-    </div>${tabs('dash')}`;
+    </div>${tabs('dash')}`);
     bindTabs();
+    bindFilters(f, draw);
     if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
     scrollTo(0, y);
   };
@@ -929,7 +1020,7 @@ function dashScreen() {
   dashScreen.draw = draw;
 }
 
-// the security officer (קב"ט): every place that sent him its link, on one live board; he only reads
+// the security officer (קב"ט): every place he opened or got a link to, on one live board, with its numbers, filters and reports
 const sendCode = (name, c) => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`שלום! פתחתי את ${name} באפליקציית הטיולים.\nנכנסים ל-${appLink()} , לוחצים "אני מנהלת", נרשמים עם מייל וסיסמה ומקלידים את הקוד:\n${fmtCode(c)}`); };
 function placeSheet() {
   const sheet = document.createElement('div');
@@ -953,6 +1044,7 @@ function placeSheet() {
     $('#placeOk').disabled = true;
     try {
       const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
+      store.set('ktab', 'places');
       sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
         <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>
         <button class="btn ok" id="placeSend">${I.wa}שליחת הקוד בוואטסאפ</button>
@@ -963,38 +1055,93 @@ function placeSheet() {
   };
   $('#placeName').focus();
 }
+const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 function kabatScreen() {
   let places = null, err = false;
   const trips = {}, offs = [], codes = {}, uid = fb.user().uid;
-  const draw = () => {
-    if (screen !== 'kabat') return;
-    const now = Date.now(), y = scrollY;
-    const all = (places || []).map(p => {
-      const ts = trips[p.oid] || [];
-      const out = ts.filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
-      return { p, out, late: out.filter(t => isLate(t, now)), miss: ts.filter(t => missing(t) && sameDay(t.at)), loaded: !!trips[p.oid] };
-    }).sort((a, b) => b.late.length - a.late.length || b.miss.length - a.miss.length || b.out.length - a.out.length || a.p.name.localeCompare(b.p.name, 'he'));
-    const late = all.reduce((a, x) => a + x.late.length, 0), out = all.reduce((a, x) => a + x.out.length, 0), miss = all.reduce((a, x) => a + x.miss.length, 0);
-    const kids = all.reduce((a, x) => a + x.out.reduce((b, t) => b + (t.kids || 0), 0), 0);
+  const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
+  const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
+  const tab = () => ['dash', 'places', 'rep'].includes(store.get('ktab')) ? store.get('ktab') : 'dash';
+  const loadRep = async () => {
+    const want = rep.m, list = places || [];
+    rep.rows = null; rep.err = false; draw();
+    try {
+      const all = await Promise.all(list.map(p => fb.monthTrips(p.oid, want).then(l => l.map(t => ({ ...t, place: p.name, pid: p.oid })))));
+      if (want === rep.m) { rep.rows = all.flat(); rep.at = Date.now(); draw(); }
+    } catch { if (want === rep.m) { rep.err = true; draw(); } }
+  };
+  const board = now => {
+    const all = (places || []).map(p => ({ p, ts: trips[p.oid] || [], loaded: !!trips[p.oid] }));
+    const us = all.flatMap(x => unitsOf(x.p, x.ts, now)).map(u => ({ ...u, phone: places.find(p => p.oid === u.pid)?.phone }));
+    const ts = all.flatMap(x => x.ts);
+    const late = us.filter(u => u.st === 'late').length, miss = us.filter(u => u.st === 'miss').length, out = us.filter(u => u.out.length).length, kids = us.reduce((a, u) => a + u.kids, 0);
     // no all-clear until every place's trips arrived, nor once a place's live updates stopped
     const unsure = !places || err || all.some(x => !x.loaded);
     const theme = unsure && !late && !miss ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
     const title = unsure && !late && !miss ? (err ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
       : miss ? 'חזרו עם פחות ילדים' : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
     const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
-      : miss ? 'קבוצה חזרה עם פחות ילדים משיצאו. כדאי לבדוק מיד' : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, אף קבוצה לא בחוץ`;
-    app.innerHTML = `<div class="db">
-      <header class="dbt"><div><small>לוח קב"ט</small><b>כל הגנים והמעונות</b></div>
+      : miss ? 'קבוצה חזרה עם פחות ילדים משיצאו. כדאי לבדוק מיד' : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
+    const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
+    // with many classes, the list shows only what is out or needs attention; the squares above show the rest
+    const compact = us.length > 12 && !f.p && !f.q && f.s !== 'in';
+    const order = pids.map(pid => places.find(p => p.oid === pid)).sort((a, b) => {
+      const r = p => Math.min(...shown.filter(([u]) => u.pid === p.oid).map(([u]) => RANK[u.st]));
+      return r(a) - r(b) || a.name.localeCompare(b.name, 'he');
+    });
+    const list = compact ? order.filter(p => shown.some(([u]) => u.pid === p.oid && u.st !== 'in')) : order, calm = order.length - list.length;
+    return `<section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
+      ${!places ? '' : !places.length ? `<button class="btn soft" id="toPlaces">${I.plus}פתיחת גן או מעון חדש</button>` : `
+      ${kpisHtml(us, ts, f, now)}
+      <h2 class="dh2">כל הכיתות במבט אחד <small>${places.length} גנים ומעונות · ${us.length} כיתות</small></h2>
+      ${tilesHtml(us, f, true)}
+      ${filterHtml(us, f, places)}
+      ${!shown.length ? '<p class="hint">אין כיתות שמתאימות לסינון</p>' : `<div class="cols">${list.map(p => { const mine = shown.filter(([u]) => u.pid === p.oid && (!compact || u.st !== 'in')), x = all.find(y => y.p === p);
+        return `<div class="pl"><h2 class="dh2">${esc(p.name)}${p.phone && p.owner !== uid ? ` <small>טלפון: <span dir="ltr">${esc(telShow(p.phone))}</span></small>` : ''}</h2>
+          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}${mine.some(([u]) => u.miss.length) ? `<section class="rl">${mine.flatMap(([u]) => u.miss).map(backRow).join('')}</section>` : ''}`}</div>`; }).join('')}</div>
+      ${calm ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>${calm === 1 ? 'עוד גן אחד: כולם בגן' : `עוד ${calm} גנים ומעונות: כולם בגן`}</b><span>לוחצים על ריבוע ירוק, או על "במעון", כדי לראות אותם</span></div></div></section>` : ''}`}`}`;
+  };
+  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
+        <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
+      <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
+  const placesHtml = () => {
+    const q = pf.q.trim().toLowerCase(), list = (places || []).filter(p => !q || p.name.toLowerCase().includes(q) || (p.groups || []).some(g => String(g?.n).toLowerCase().includes(q)))
+      .sort((a, b) => (b.owner === uid) - (a.owner === uid) || a.name.localeCompare(b.name, 'he'));
+    return `<button class="btn soft" id="newPlace">${I.plus}פתיחת גן או מעון חדש</button>
+      ${(places || []).length > 3 ? `<section class="flt">${inp(I.search, `<input id="pq" type="search" placeholder="חיפוש גן או מעון" value="${esc(pf.q)}" aria-label="חיפוש גן או מעון">`)}</section>` : ''}
+      ${!places ? '<p class="hint">טוען…</p>' : `<div class="cols">${list.map(p => `<div class="pl"><h2 class="dh2">${esc(p.name)} <small>${(p.groups || []).length ? `${p.groups.length} כיתות` : 'בלי חלוקה לכיתות'}${p.owner === uid ? '' : ' · צפייה בלבד'}</small></h2>
+        ${p.owner === uid ? ownerRow(p) : `<section class="rl"><div class="rr"><span class="rk">${I.users}</span><div><b>קיבלת קישור צפייה מהמנהלת</b><span>${p.phone ? 'טלפון: <span dir="ltr">' + esc(telShow(p.phone)) + '</span>' : 'אין מספר טלפון'}</span></div></div></section>`}</div>`).join('')}</div>`}`;
+  };
+  const repHtml = () => {
+    const list = (rep.rows || []).filter(t => t.status !== 'cancel' && (!rep.p || t.pid === rep.p)).sort((a, b) => b.start - a.start);
+    return `<div class="seg"><button type="button" id="prev">‹ חודש קודם</button><b class="mon">${esc(monthName(rep.m))}</b><button type="button" id="next"${rep.m >= monthOf(Date.now()) ? ' disabled' : ''}>חודש הבא ›</button></div>
+      ${(places || []).length > 1 ? `<section class="flt"><div class="sels"><select id="rp" aria-label="דוח של גן אחד"><option value="">כל הגנים והמעונות</option>${places.map(p => `<option value="${esc(p.oid)}"${rep.p === p.oid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></section>` : ''}
+      ${!rep.rows ? `<p class="hint">${rep.err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
+      ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : '<p class="hint">אין טיולים בחודש הזה</p>'}`}`;
+  };
+  const draw = () => {
+    if (screen !== 'kabat') return;
+    const now = Date.now(), y = scrollY, t = tab();
+    if (t === 'rep' && !rep.rows && !rep.err && places && rep.m !== rep.loading) { rep.loading = rep.m; loadRep(); return; }
+    redraw(() => app.innerHTML = `<div class="db wide">
+      <header class="dbt"><div><small>לוח קב"ט</small><b>${{ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות' }[t]}</b></div>
         <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
-      <section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
-      ${places ? `<button class="btn soft" id="newPlace">${I.plus}פתיחת גן או מעון חדש</button>` : ''}
-      ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${x.p.owner === uid ? ownerRow(x.p) : ''}${!x.loaded ? '<p class="hint">טוען…</p>' : (x.p.groups || []).length ? `${gansRows(x.p.groups, x.out, now)}${x.p.phone && x.p.owner !== uid ? `<p class="hint">טלפון: <span dir="ltr">${esc(telShow(x.p.phone))}</span></p>` : ''}${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}` : !x.out.length && !x.miss.length
-        ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>כולם בגן</b><span>${x.p.phone && x.p.owner !== uid ? 'טלפון: <span dir="ltr">' + esc(telShow(x.p.phone)) + '</span>' : 'אף קבוצה לא בחוץ'}</span></div></div></section>`
-        : `${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}`}`).join('')}
+      ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : repHtml()}
       <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
-    </div>`;
+    </div>${ktabs(t)}`);
     $('#out').onclick = signOutAll;
+    app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); scrollTo(0, 0); draw(); });
+    if ($('#toPlaces')) $('#toPlaces').onclick = () => { store.set('ktab', 'places'); draw(); };
+    if (t === 'dash') bindFilters(f, draw);
+    if ($('#pq')) $('#pq').oninput = e => { pf.q = e.target.value; draw(); };
     if ($('#newPlace')) $('#newPlace').onclick = placeSheet;
+    if (t === 'rep') {
+      $('#prev').onclick = () => { rep.m = shiftMonth(rep.m, -1); rep.loading = rep.m; loadRep(); };
+      $('#next').onclick = () => { rep.m = shiftMonth(rep.m, 1); rep.loading = rep.m; loadRep(); };
+      if ($('#rp')) $('#rp').onchange = e => { rep.p = e.target.value; draw(); };
+      if ($('#more')) $('#more').onclick = () => { rep.all = true; draw(); };
+      if ($('#csv')) $('#csv').onclick = () => csvDownload((rep.rows || []).filter(x => x.status !== 'cancel' && (!rep.p || x.pid === rep.p)).sort((a, b) => a.start - b.start), rep.m, true);
+    }
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
     app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.tel), v = prompt(`לאיזה מספר יישלחו הדיווחים של ${p.name}?`, p.phone ? telShow(p.phone) : '');
@@ -1010,9 +1157,6 @@ function kabatScreen() {
     });
     scrollTo(0, y);
   };
-  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
-        <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
-      <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   draw();
   fb.viewOrgs().then(list => {
     if (screen !== 'kabat') return;
@@ -1021,43 +1165,67 @@ function kabatScreen() {
     // a gan the manager adds, or a new number, shows here by itself
     for (const p of list) offs.push(fb.watchOrg(p.oid, o => { if (o) { Object.assign(p, o); draw(); } }, () => {}));
     for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
+    rep.rows = null; rep.loading = null;
     draw();
   }, () => { err = true; draw(); });
   render.off = () => offs.forEach(f => f());
-  render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
+  render.tick = setInterval(() => { if (!document.hidden && tab() !== 'rep') draw(); }, 60000);
 }
 
 const monthName = m => { const [y, mo] = m.split('-'); return new Date(+y, +mo - 1, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }); };
 const shiftMonth = (m, d) => { const [y, mo] = m.split('-'); return monthOf(new Date(+y, +mo - 1 + d, 1).getTime()); };
 const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const dayOf = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
+function csvDownload(list, m, withPlace = false) {
+  const head = [...(withPlace ? ['מקום'] : []), 'תאריך', 'גן', 'גיל', 'גננת', 'יעד', 'ילדים שיצאו', 'ילדים שחזרו', 'אנשי צוות', 'שעת יציאה', 'שעת חזרה', 'חזרה מתוכננת', 'באיחור', 'מצב'];
+  const lines = [head, ...list.map(t => [...(withPlace ? [t.place] : []), dayOf(t.start), t.grp, t.age, t.by, t.dest, t.kids, t.back ?? '', t.staff, hhmm(t.start), t.status === 'back' ? hhmm(t.at) : '', hhmm(t.r), isLate(t) ? 'כן' : 'לא', t.status === 'back' ? 'חזרו' : 'בחוץ'])];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `tiyulim-${m}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+// a month in numbers: totals, trips per gan, the usual destinations, and which weekdays they go out
+const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+function bars(rows) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  return `<section class="rl bars">${rows.map(([l, v, sub, warn]) => `<div class="br"><b title="${esc(l)}">${esc(l)}</b><i style="--w:${Math.round(v / max * 100)}%"></i><span>${sub ?? v}${warn ? ` · <em>${warn}</em>` : ''}</span></div>`).join('')}</section>`;
+}
+function statsHtml(list, by, byTitle, top = 0) {
+  const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
+  const count = (key) => { const m = new Map(); for (const t of list) { const k = key(t); if (k) { const x = m.get(k) || []; x.push(t); m.set(k, x); } } return [...m].sort((a, b) => b[1].length - a[1].length); };
+  const per = count(by), dests = count(t => String(t.dest || '').trim()).slice(0, 6);
+  const wd = DAYS.map((d, i) => [d, list.filter(t => new Date(t.start).getDay() === i).length]).filter((x, i) => i < 6 || x[1]);
+  return `<section class="card sum4">${stat(list.length, 'טיולים')}${stat(list.reduce((a, t) => a + (t.kids || 0), 0), 'ילדים יצאו')}${stat(list.filter(t => isLate(t)).length, 'חזרו באיחור', 'o')}${stat(list.filter(missing).length, 'חזרו עם פחות ילדים', 'r')}</section>
+    ${per.length > 1 || (per.length && by(per[0][1][0]) !== list[0]?.by) ? `<h2 class="dh2">${byTitle}</h2>${bars((top ? per.slice(0, top) : per).map(([k, l]) => { const lt = l.filter(t => isLate(t)).length, ms = l.filter(missing).length;
+      return [k, l.length, `${l.length} טיולים · ${l.reduce((a, t) => a + (t.kids || 0), 0)} ילדים`, [lt && `${lt} באיחור`, ms && `${ms} עם פחות ילדים`].filter(Boolean).join(', ')]; }))}${top && per.length > top ? `<div class="center"><button type="button" class="link" id="more">כל ה-${per.length}</button></div>` : ''}` : ''}
+    ${dests.length ? `<div class="cols"><div><h2 class="dh2">יעדים נפוצים</h2>${bars(dests.map(([k, l]) => [k, l.length, `${l.length} טיולים`]))}</div>
+    <div><h2 class="dh2">לפי יום בשבוע</h2>${bars(wd.map(([d, v]) => ['יום ' + d, v, `${v} טיולים`]))}</div></div>` : ''}`;
+}
 function histScreen() {
   let m = histScreen.m || monthOf(Date.now()), rows = null, err = false;
+  const f = histScreen.f ||= { g: '', q: '' };
   const draw = () => {
-    const list = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
-    const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...list.map(t => t.grp).filter(Boolean)])];
-    const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
-    app.innerHTML = `${hero({ kind: 'setup', sub: 'היסטוריה ודוחות', body: `<h1>${esc(monthName(m))}</h1>` })}
+    const all = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
+    const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp).filter(Boolean)])];
+    const q = f.q.trim().toLowerCase();
+    const list = all.filter(t => (!f.g || t.grp === f.g) && (!q || [t.grp, t.by, t.dest].join(' ').toLowerCase().includes(q)));
+    redraw(() => app.innerHTML = `${hero({ kind: 'setup', sub: 'היסטוריה ודוחות', body: `<h1>${esc(monthName(m))}</h1>` })}
       <div class="body">
         <div class="seg"><button type="button" id="prev">‹ חודש קודם</button><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>חודש הבא ›</button></div>
         ${!rows ? `<p class="hint">${err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `
-        <section class="card sum4">${stat(list.length, 'טיולים')}${stat(list.reduce((a, t) => a + t.kids, 0), 'ילדים יצאו')}${stat(list.filter(t => isLate(t)).length, 'חזרו באיחור', 'o')}${stat(list.filter(missing).length, 'חזרו עם פחות ילדים', 'r')}</section>
-        ${gs.length ? `<h2 class="dh2">לפי גן</h2><section class="rl">${gs.map(g => { const l = list.filter(t => t.grp === g); return `<div class="rr"><span class="rk">${I.home}</span><div><b>${esc(g)}</b><span>${l.length} טיולים · ${l.reduce((a, t) => a + t.kids, 0)} ילדים</span></div></div>`; }).join('')}</section>` : ''}
+        ${all.length > 5 || gs.length > 1 ? `<section class="flt">${inp(I.search, `<input id="hq" type="search" placeholder="חיפוש: גננת או יעד" value="${esc(f.q)}" aria-label="חיפוש">`)}
+          ${gs.length > 1 ? `<div class="sels"><select id="hg" aria-label="סינון לפי גן"><option value="">כל הגנים</option>${gs.map(g => `<option${f.g === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}</section>` : ''}
+        ${statsHtml(list, t => t.grp, 'לפי גן')}
         <h2 class="dh2">כל הטיולים</h2>
         ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
         ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : ''}`}
-      </div>${tabs('hist')}`;
+      </div>${tabs('hist')}`);
     bindTabs();
     $('#prev').onclick = () => { m = histScreen.m = shiftMonth(m, -1); load(); };
     $('#next').onclick = () => { m = histScreen.m = shiftMonth(m, 1); load(); };
-    if ($('#csv')) $('#csv').onclick = () => {
-      const head = ['תאריך', 'גן', 'גיל', 'גננת', 'יעד', 'ילדים שיצאו', 'ילדים שחזרו', 'אנשי צוות', 'שעת יציאה', 'שעת חזרה', 'חזרה מתוכננת', 'באיחור', 'מצב'];
-      const lines = [head, ...list.slice().reverse().map(t => [dayOf(t.start), t.grp, t.age, t.by, t.dest, t.kids, t.back ?? '', t.staff, hhmm(t.start), t.status === 'back' ? hhmm(t.at) : '', hhmm(t.r), isLate(t) ? 'כן' : 'לא', t.status === 'back' ? 'חזרו' : 'בחוץ'])];
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-      a.download = `tiyulim-${m}.csv`;
-      document.body.appendChild(a); a.click(); a.remove();
-    };
+    if ($('#hq')) $('#hq').oninput = e => { f.q = e.target.value; draw(); };
+    if ($('#hg')) $('#hg').onchange = e => { f.g = e.target.value; draw(); };
+    if ($('#csv')) $('#csv').onclick = () => csvDownload(list.slice().reverse(), m);
   };
   const load = async () => {
     const want = m; rows = null; err = false; draw();

@@ -24,7 +24,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'viewers', 'owner', 'nt', 'createdAt', 'u'])
         && d.keys().hasAll(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'nt', 'createdAt', 'u'])
         && str(d.name, 1, 60) && str(d.phone, 0, 20) && d.ch in ['', 'sms'] && num(d.remind, 5, 1440)
-        && d.groups is list && d.groups.size() <= 30 && d.teachers is list && d.teachers.size() <= 100
+        && d.groups is list && d.groups.size() <= 100 && d.teachers is list && d.teachers.size() <= 100
         && d.admins is list && d.admins.size() >= 1 && d.admins.size() <= 10
         && d.get('viewers', []) is list && d.get('viewers', []).size() <= 30
         && str(d.nt, 20, 64) && ms(d.createdAt) && ms(d.u)
