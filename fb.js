@@ -11,7 +11,7 @@ export async function init() {
   auth = A.getAuth(app);
   // trips reported without signal are kept on the phone and sent when it comes back
   try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+  if (location.hostname === 'localhost' || location.hostname.startsWith('127.')) {
     A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     F.connectFirestoreEmulator(db, '127.0.0.1', 8085);
   }

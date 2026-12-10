@@ -528,7 +528,10 @@ const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], 
 function setupScreen() {
   const isNew = fresh || !org;
   const c = isNew ? { name: '', phone: '', teachers: [], groups: [], remind: 120, ch: '' } : org;
-  let ch = c.ch || '', remind = c.remind || 120, list = [...(c.teachers || [])], groups = [...(c.groups || [])];
+  let ch = c.ch || '', remind = c.remind || 120, list = [...(c.teachers || [])], groups = (c.groups || []).map(g => ({ n: g.n, a: g.a || '' }));
+  // which gan each teacher goes out with; she can still pick another one on a given day
+  const tg = {};
+  for (const g of c.groups || []) for (const t of g.t || []) tg[t] = g.n;
   // the security officer opened this place: he sets where the reports go
   const locked = !isNew && !!org.owner && org.owner !== fb.user()?.uid;
   app.innerHTML = `
@@ -540,7 +543,7 @@ function setupScreen() {
         ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.name)}" placeholder="למשל: גן החצב, או מעון השקד">`)}
       </section>
       <section class="card">
-        ${head(I.home, 'הגנים במעון', 'לא חובה. מוסיפים כל גן והגיל שלו, והגננת בוחרת בכל יציאה איזה גן יצא', 'o')}
+        ${head(I.home, 'הגנים במעון', 'לא חובה. מוסיפים כל גן והגיל שלו, ואז בוחרים לכל גננת את הגן שלה', 'o')}
         <div class="chips" id="gChips"></div>
         <div class="addrow">${inp(I.home, '<input id="gName" maxlength="40" placeholder="שם הגן, למשל: גן חצב">')}<button type="button" class="sq" id="gAdd" aria-label="הוספת גן">${I.plus}</button></div>
         ${inp(I.kid, '<input id="gAge" maxlength="20" placeholder="גיל, לא חובה. למשל: 2–3">')}
@@ -570,19 +573,20 @@ function setupScreen() {
     ${isNew ? '' : tabs('setup')}`;
   bindTabs();
   const drawChips = () => {
-    $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
+    $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}${groups.length ? `<select data-tg="${i}" aria-label="הגן של ${esc(n)}"><option value="">איזה גן?</option>${groups.map(g => `<option value="${esc(g.n)}"${tg[n] === g.n ? ' selected' : ''}>${esc(g.n)}</option>`).join('')}</select>` : ''}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
     app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { list.splice(+b.dataset.rm, 1); drawChips(); });
+    app.querySelectorAll('[data-tg]').forEach(s => s.onchange = () => { if (s.value) tg[list[+s.dataset.tg]] = s.value; else delete tg[list[+s.dataset.tg]]; });
   };
   const drawGroups = () => {
     $('#gChips').innerHTML = groups.length ? groups.map((g, i) => `<span class="chipx" style="--c:${color(g.n)}">${esc(grpLabel(g.n, g.a))}<button type="button" data-grm="${i}" aria-label="הסרת ${esc(g.n)}">${I.x}</button></span>`).join('') : '<span class="empty">אין חלוקה לגנים</span>';
-    app.querySelectorAll('[data-grm]').forEach(b => b.onclick = () => { groups.splice(+b.dataset.grm, 1); drawGroups(); });
+    app.querySelectorAll('[data-grm]').forEach(b => b.onclick = () => { groups.splice(+b.dataset.grm, 1); drawGroups(); drawChips(); });
   };
   const addGroup = () => {
     const n = cleanName($('#gName').value), a = cleanName($('#gAge').value).slice(0, 20);
     if (!n) return false;
     const i = groups.findIndex(g => g.n === n);
     if (i >= 0) groups[i] = { n, a: a || groups[i].a }; else if (groups.length < GROUPS_MAX) groups.push({ n, a });
-    $('#gName').value = ''; $('#gAge').value = ''; drawGroups(); return true;
+    $('#gName').value = ''; $('#gAge').value = ''; drawGroups(); drawChips(); return true;
   };
   const addNames = (text = $('#teachers').value) => {
     const v = text.split(/[\r\n,;]/).map(cleanName).filter(Boolean);
@@ -611,7 +615,7 @@ function setupScreen() {
     if (!locked && $('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
     if (!list.length) return toast('מוסיפים לפחות גננת אחת');
     // a locked number is left out, so a later change by the officer never rejects this save
-    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', ch }), remind, groups, teachers: list };
+    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', ch }), remind, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
     $('#save').disabled = true;
     try {
       if (isNew) {
@@ -671,7 +675,7 @@ function pickScreen() {
     ${hero({ kind: 'pick', body: `<h1>מי את?</h1><p>בוחרים פעם אחת, והאפליקציה זוכרת</p>` })}
     <div class="body">
       <div class="names">
-        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b>${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
+        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b>${(cfg?.g || []).find(g => (g.t || []).includes(t)) ? `<small>${esc((cfg.g.find(g => (g.t || []).includes(t))).n)}</small>` : ''}${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
         <button class="name add" id="add" style="animation-delay:${60 + teachers().length * 50}ms"><span class="av lg">${I.plus}</span><b>אני חדשה</b></button>
       </div>
       <div class="foot"><button class="link" id="admin">${I.gear}כניסת מנהלת</button></div>
@@ -715,7 +719,8 @@ function homeScreen() {
   const h = new Date().getHours();
   const greet = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
   const gs = cfg?.g || [];
-  let grp = gs.length === 1 ? gs[0].n : gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '';
+  const mine = gs.find(g => (g.t || []).includes(me()))?.n;
+  let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
   app.innerHTML = `
     ${hero({ kind: 'home', user: me(), body: `<p class="pre">${greet},</p><h1>${esc(me())}</h1>` })}
     <div class="body">
@@ -888,6 +893,10 @@ const tripCard = (t, now = Date.now()) => `<article class="gc ${isLate(t, now) ?
     <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
       : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
   </article>`;
+const gansRows = (gs, out, now, id = '') => `<section class="rl"${id ? ` id="${id}"` : ''}>${gs.map(g => {
+        const o = out.filter(t => t.grp === g.n), l = o.some(t => isLate(t, now)), k = o.reduce((a, t) => a + (t.kids || 0), 0);
+        return `<div class="rr ${l ? 'bad' : ''}"><span class="rk ${o.length && !l ? 'away' : ''}">${l ? I.alert : o.length ? I.bus : I.check}</span><div><b>${esc(grpLabel(g.n, g.a))}</b><span>${l ? 'מאחרים לחזור' : o.length ? `בטיול, ${k} ילדים · ${esc(o.map(t => t.dest).join(', '))}` : 'במעון'}</span></div></div>`;
+      }).join('')}</section>`;
 const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
 function dashScreen() {
   let trips = null, err = false;
@@ -905,10 +914,7 @@ function dashScreen() {
       <header class="dbt"><div><small>לוח מנהלת</small><b>${esc(cfg?.gan || 'המעון')}</b></div>
         <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
       <section class="bs ${theme}"><span class="bi2">${late.length ? I.alert : out.length ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
-      ${gs.length && trips ? `<h2 class="dh2">הגנים במעון</h2><section class="rl" id="grpBoard">${gs.map(g => {
-        const o = out.filter(t => t.grp === g.n), l = o.some(t => isLate(t, now)), k = o.reduce((a, t) => a + (t.kids || 0), 0);
-        return `<div class="rr ${l ? 'bad' : ''}"><span class="rk ${o.length && !l ? 'away' : ''}">${l ? I.alert : o.length ? I.bus : I.check}</span><div><b>${esc(grpLabel(g.n, g.a))}</b><span>${l ? 'מאחרים לחזור' : o.length ? `בטיול, ${k} ילדים · ${esc(o.map(t => t.dest).join(', '))}` : 'במעון'}</span></div></div>`;
-      }).join('')}</section>` : ''}
+      ${gs.length && trips ? `<h2 class="dh2">הגנים במעון</h2>${gansRows(gs, out, now, 'grpBoard')}` : ''}
       ${out.length ? `<h2 class="dh2">בטיול עכשיו</h2>${out.map(t => tripCard(t, now)).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}
       ${cfg?.t ? `<button class="btn soft" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
@@ -982,7 +988,7 @@ function kabatScreen() {
         <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
       <section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
       ${places ? `<button class="btn soft" id="newPlace">${I.plus}פתיחת גן או מעון חדש</button>` : ''}
-      ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${x.p.owner === uid ? ownerRow(x.p) : ''}${!x.loaded ? '<p class="hint">טוען…</p>' : !x.out.length && !x.miss.length
+      ${all.map(x => `<h2 class="dh2">${esc(x.p.name)}</h2>${x.p.owner === uid ? ownerRow(x.p) : ''}${!x.loaded ? '<p class="hint">טוען…</p>' : (x.p.groups || []).length ? `${gansRows(x.p.groups, x.out, now)}${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}` : !x.out.length && !x.miss.length
         ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>כולם בגן</b><span>${x.p.phone && x.p.owner !== uid ? 'טלפון: <span dir="ltr">' + esc(telShow(x.p.phone)) + '</span>' : 'אף קבוצה לא בחוץ'}</span></div></div></section>`
         : `${x.out.map(t => tripCard(t, now)).join('')}${x.miss.length ? `<section class="rl">${x.miss.map(backRow).join('')}</section>` : ''}`}`).join('')}
       <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
@@ -1012,6 +1018,8 @@ function kabatScreen() {
     if (screen !== 'kabat') return;
     places = list;
     for (const p of list) if (p.owner === uid) fb.getKeys(p.oid).then(k => { codes[p.oid] = k?.mk; draw(); }, () => {});
+    // a gan the manager adds, or a new number, shows here by itself
+    for (const p of list) offs.push(fb.watchOrg(p.oid, o => { if (o) { Object.assign(p, o); draw(); } }, () => {}));
     for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
     draw();
   }, () => { err = true; draw(); });

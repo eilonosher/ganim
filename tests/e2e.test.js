@@ -289,6 +289,24 @@ test('the security officer opens a place and gives its manager a code; a new cod
   K.on('dialog', d => d.accept());
   await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
   await until(async () => await P.inputValue('#phone') === '0529998877', 'new number in her settings');
+  // the manager adds her gans and teachers, each teacher with her own gan
+  await P.fill('#gName', 'ניצן'); await P.fill('#gAge', '3–4'); await P.tap('#gAdd');
+  await P.fill('#gName', 'שקד'); await P.tap('#gAdd');
+  await P.fill('#teachers', 'מיכל'); await P.tap('#tAdd'); await P.fill('#teachers', 'נועה'); await P.tap('#tAdd');
+  await P.selectOption('[data-tg="0"]', 'ניצן'); await P.selectOption('[data-tg="1"]', 'שקד');
+  await P.tap('#save'); await toastIs(P, 'נשמר');
+  // the teacher's gan is already chosen, and her report goes straight to the officer's number
+  const R = await phone(await link(P));
+  await screenIs(R, 'pick');
+  assert.ok((await R.textContent('.names')).includes('ניצן'));
+  await R.locator('.name', { hasText: 'מיכל' }).tap(); await screenIs(R, 'home');
+  assert.equal(await R.getAttribute('[data-grp="ניצן"]', 'aria-pressed'), 'true');
+  await goOut(R, { dest: 'הגן הבוטני', kids: 15 });
+  await until(() => R.net.sent.length, 'WhatsApp opened');
+  const m = plain(R.net.sent[0]);
+  assert.ok(m.startsWith('https://wa.me/972529998877') && m.includes('גן: ניצן (3–4)'), m);
+  await until(async () => plain(await K.textContent('.db')).includes('ניצן (3–4)בטיול, 15 ילדים · הגן הבוטני'), 'the officer sees which gan is out');
+  await R.ctx.close();
   await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');
   await P.locator('#phone').scrollIntoViewIfNeeded(); await sleep(600); await shot(P, 'manager-number-locked');
   await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');

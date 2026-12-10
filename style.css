@@ -266,3 +266,5 @@ body:has(.tabs) #app{padding-bottom:84px}
 .sum4 .stat.r b{color:#be123c}
 .warn.soft{color:#4338ca;background:#eef0ff;animation:none;margin:0 0 14px}
 .seg button:disabled{opacity:.4}
+.chipx select{border:0;border-radius:999px;background:rgba(28,27,58,.06);font:inherit;font-size:13px;font-weight:600;color:var(--ink);padding:3px 8px;max-width:120px}
+.name small{font-size:13px;color:var(--muted);margin-top:-10px}
