@@ -1224,8 +1224,7 @@ function histScreen() {
   const f = histScreen.f ||= { g: '', q: '' };
   const draw = () => {
     const all = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
-    const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp).filter(Boolean)])];
-    if (f.g && !gs.includes(f.g)) f.g = '';
+    const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp), f.g].filter(Boolean))];
     const q = f.q.trim().toLowerCase();
     const list = all.filter(t => (!f.g || t.grp === f.g) && (!q || [t.grp, t.by, t.dest].join(' ').toLowerCase().includes(q)));
     redraw(() => app.innerHTML = `${hero({ kind: 'setup', sub: 'היסטוריה ודוחות', body: `<h1>${esc(monthName(m))}</h1>` })}
