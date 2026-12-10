@@ -907,10 +907,12 @@ function kabatScreen() {
     }).sort((a, b) => b.late.length - a.late.length || b.miss.length - a.miss.length || b.out.length - a.out.length || a.p.name.localeCompare(b.p.name, 'he'));
     const late = all.reduce((a, x) => a + x.late.length, 0), out = all.reduce((a, x) => a + x.out.length, 0), miss = all.reduce((a, x) => a + x.miss.length, 0);
     const kids = all.reduce((a, x) => a + x.out.reduce((b, t) => b + (t.kids || 0), 0), 0);
-    const theme = !places ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
-    const title = !places ? (err ? 'אין חיבור' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
+    // no all-clear until every place's trips arrived, nor once a place's live updates stopped
+    const unsure = !places || err || all.some(x => !x.loaded);
+    const theme = unsure && !late && !miss ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
+    const title = unsure && !late && !miss ? (err ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
       : miss ? 'חזרו עם פחות ילדים' : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
-    const sub = !places ? '' : !places.length ? 'כל מנהלת שולחת לך קישור מההגדרות שלה, והגן שלה מופיע כאן' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
+    const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'כל מנהלת שולחת לך קישור מההגדרות שלה, והגן שלה מופיע כאן' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : miss ? 'קבוצה חזרה עם פחות ילדים משיצאו. כדאי לבדוק מיד' : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, אף קבוצה לא בחוץ`;
     app.innerHTML = `<div class="db">
       <header class="dbt"><div><small>לוח קב"ט</small><b>כל הגנים והמעונות</b></div>
