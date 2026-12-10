@@ -147,7 +147,7 @@ async function fbFlush() {
     sent.add(it.n);
     const done = () => LS.set('fbq', (LS.get('fbq') || []).filter(x => x.n !== it.n));
     writes.push((it.op === 'put' ? f.putTrip(it.oid, it.tid, { ...it.data, uid: f.user().uid }) : f.patchTrip(it.oid, it.tid, it.data))
-      .then(done, e => { if (e?.code === 'unavailable') sent.delete(it.n); else done(); }));
+      .then(done, e => { if (['unavailable', 'permission-denied'].includes(e?.code)) sent.delete(it.n); else done(); }));
   }
   await Promise.all(writes);
 }
