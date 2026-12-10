@@ -288,6 +288,8 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await toastIs(K, 'המספר עודכן');
   K.on('dialog', d => d.accept());
   await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
+  await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');
+  await P.locator('#phone').scrollIntoViewIfNeeded(); await sleep(600); await shot(P, 'manager-number-locked');
   await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');
   // he takes the managers out: she loses the place, and the old code no longer opens it
   await K.reload(); await screenIs(K, 'kabat');
