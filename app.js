@@ -984,7 +984,7 @@ function kabatScreen() {
     });
     scrollTo(0, y);
   };
-  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? fmtCode(codes[p.oid]) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div></section>
+  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div></section>
       <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   draw();
   fb.viewOrgs().then(list => {
