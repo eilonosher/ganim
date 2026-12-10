@@ -1221,6 +1221,7 @@ function statsHtml(list, by, byTitle, top = 0) {
 }
 function histScreen() {
   let m = histScreen.m || monthOf(Date.now()), rows = null, err = false;
+  if (histScreen.oid !== oid) Object.assign(histScreen, { oid, f: null });
   const f = histScreen.f ||= { g: '', q: '' };
   const draw = () => {
     const all = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
