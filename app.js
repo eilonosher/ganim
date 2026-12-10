@@ -49,6 +49,7 @@ function normPhone(p) {
   else if (/^5\d{8}$/.test(d)) d = '972' + d;
   return d;
 }
+const telShow = d => d.startsWith('972') ? '0' + d.slice(3) : d;
 const phoneOk = d => d.length >= 11 && d.length <= 15 && (!d.startsWith('972') || d.length === 11 || d.length === 12);
 
 const extras = () => (LS.get('extraTeachers') || []).map(cleanName).filter(Boolean);
@@ -526,6 +527,8 @@ function setupScreen() {
   const isNew = fresh || !org;
   const c = isNew ? { name: '', phone: '', teachers: [], groups: [], remind: 120, ch: '' } : org;
   let ch = c.ch || '', remind = c.remind || 120, list = [...(c.teachers || [])], groups = [...(c.groups || [])];
+  // the security officer opened this place: he sets where the reports go
+  const locked = !isNew && !!org.owner && org.owner !== fb.user()?.uid;
   app.innerHTML = `
     ${hero({ kind: 'setup', sub: isNew ? 'מעון חדש' : 'הגדרות המעון', body: `<h1>${isNew ? 'פתיחת מעון' : 'הגדרות'}</h1><p>${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי לשלוח קישור חדש'}</p>` })}
     <div class="body">
@@ -546,9 +549,9 @@ function setupScreen() {
         <div class="addrow">${inp(I.plus, '<input id="teachers" placeholder="שם של גננת">')}<button type="button" class="sq" id="tAdd" aria-label="הוספה">${I.plus}</button></div>
       </section>
       <section class="card">
-        ${head(I.wa, 'לאן נשלחות ההודעות', 'מספר הקב"ט או המנהלת. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
-        <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch="">וואטסאפ</button><button type="button" data-ch="sms">הודעה רגילה (SMS)</button></div>
-        ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="050-1234567">`)}
+        ${head(I.wa, 'לאן נשלחות ההודעות', locked ? 'הקב"ט קובע את המספר. כשהוא משנה אותו, השינוי מגיע לכולם לבד' : 'מספר הקב"ט או המנהלת. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
+        <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch=""${locked ? ' disabled' : ''}>וואטסאפ</button><button type="button" data-ch="sms"${locked ? ' disabled' : ''}>הודעה רגילה (SMS)</button></div>
+        ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(c.phone)}" placeholder="${locked ? 'עוד אין מספר' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
       </section>
       <section class="card">
         ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"', 'o')}
@@ -603,9 +606,9 @@ function setupScreen() {
     addNames(); addGroup();
     const name = $('#gan').value.replace(/\s+/g, ' ').trim().slice(0, 60), ph = normPhone($('#phone').value);
     if (!name) return toast('מה שם המעון?');
-    if ($('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+    if (!locked && $('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
     if (!list.length) return toast('מוסיפים לפחות גננת אחת');
-    const data = { name, phone: $('#phone').value.trim() ? ph : '', ch, remind, groups, teachers: list };
+    const data = { name, phone: locked ? org.phone : $('#phone').value.trim() ? ph : '', ch: locked ? org.ch : ch, remind, groups, teachers: list };
     $('#save').disabled = true;
     try {
       if (isNew) {
@@ -926,6 +929,7 @@ function placeSheet() {
   sheet.innerHTML = `<div class="card"><div class="grab"></div>
     ${head(I.home, 'גן או מעון חדש', 'אחרי הפתיחה מקבלים קוד, ושולחים אותו למנהלת. היא מוסיפה את הגננות והגנים', 'o')}
     ${inp(I.bus, '<input id="placeName" maxlength="60" placeholder="למשל: גן החצב, או מעון השקד">')}
+    ${inp(I.wa, '<input id="placePhone" inputmode="tel" dir="ltr" placeholder="הוואטסאפ שלך לדיווחים: 050-1234567">')}
     <button class="btn" id="placeOk">${I.check}פתיחה</button>
     <div class="center"><button class="link" id="placeNo">ביטול</button></div></div>`;
   document.body.appendChild(sheet);
@@ -935,9 +939,11 @@ function placeSheet() {
   $('#placeOk').onclick = async () => {
     const name = $('#placeName').value.trim().slice(0, 60);
     if (!name) return toast('מה שם הגן או המעון?');
+    const ph = normPhone($('#placePhone').value);
+    if ($('#placePhone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
     $('#placeOk').disabled = true;
     try {
-      const id = await fb.createOrg({ name, phone: '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
+      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
       sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
         <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>
         <button class="btn ok" id="placeSend">${I.wa}שליחת הקוד בוואטסאפ</button>
@@ -981,6 +987,13 @@ function kabatScreen() {
     $('#out').onclick = signOutAll;
     if ($('#newPlace')) $('#newPlace').onclick = placeSheet;
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
+    app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
+      const p = places.find(q => q.oid === b.dataset.tel), v = prompt(`לאיזה מספר יישלחו הדיווחים של ${p.name}?`, p.phone ? telShow(p.phone) : '');
+      if (v === null) return;
+      const ph = v.trim() ? normPhone(v) : '';
+      if (ph && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+      try { await fb.saveOrg(p.oid, { phone: ph }); p.phone = ph; draw(); toast('המספר עודכן אצל כולם'); } catch { toast('לא נשמר. לבדוק את החיבור'); }
+    });
     app.querySelectorAll('[data-drop]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.drop);
       if (!confirm(`להוציא את כל המנהלות של ${p.name} וליצור קוד חדש? הקוד הישן יפסיק לעבוד`)) return;
@@ -988,8 +1001,9 @@ function kabatScreen() {
     });
     scrollTo(0, y);
   };
-  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div></section>
-      <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
+  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
+        <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
+      <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   draw();
   fb.viewOrgs().then(list => {
     if (screen !== 'kabat') return;

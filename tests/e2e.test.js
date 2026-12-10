@@ -258,7 +258,7 @@ test('the security officer (קב"ט) gets links from two places and sees both on
 
 test('the security officer opens a place and gives its manager a code; a new code takes the managers out', async () => {
   await K.tap('#newPlace');
-  await K.fill('#placeName', 'גן הרימון'); await K.tap('#placeOk');
+  await K.fill('#placeName', 'גן הרימון'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
   const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
   assert.match(code, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
   await shot(K, 'kabat-new-place');
@@ -279,6 +279,15 @@ test('the security officer opens a place and gives its manager a code; a new cod
   // the officer already sees the place, and only he lets managers in
   await P.waitForSelector('#waT');
   assert.equal(await P.locator('#waV, #waM').count(), 0);
+  // the officer sets the number: the manager sees it, cannot change it, and his change reaches her by itself
+  assert.equal(await P.inputValue('#phone'), '972501112233');
+  assert.ok(await P.locator('#phone').isDisabled());
+  assert.equal(await P.evaluate(o => fb.saveOrg(o, { phone: '972500000000' }).then(() => 'wrote', e => e.code), await P.evaluate(() => oid)), 'permission-denied');
+  K.removeAllListeners('dialog'); K.once('dialog', d => d.accept('052-9998877'));
+  await K.tap(`[data-tel="${pid}"]`);
+  await toastIs(K, 'המספר עודכן');
+  K.on('dialog', d => d.accept());
+  await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
   await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');
   // he takes the managers out: she loses the place, and the old code no longer opens it
   await K.reload(); await screenIs(K, 'kabat');

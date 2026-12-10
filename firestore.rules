@@ -57,6 +57,9 @@ service cloud.firestore {
       allow update: if okOrg(request.resource.data)
         && request.resource.data.nt == resource.data.nt && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.get('owner', '') == resource.data.get('owner', '')
+        // in a place the security officer opened, only he sets where the reports go
+        && (!('owner' in resource.data) || resource.data.owner == request.auth.uid
+          || (request.resource.data.phone == resource.data.phone && request.resource.data.ch == resource.data.ch))
         && ((account() && request.auth.uid in resource.data.admins && request.auth.uid in request.resource.data.admins)
           || (account() && !(request.auth.uid in resource.data.admins)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins'])
