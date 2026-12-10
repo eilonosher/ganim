@@ -75,6 +75,12 @@ test('restore, single-org export, prune old finished trips, and delete one dayca
     assert.equal(expA.orgs[0].id, oidA);
     assert.equal(expA.orgs[0].trips.length, 3);
 
+    // Prune rejects empty/split/unknown options instead of widening deletion
+    assert.throws(() => run('backup/prune.js', ['--org=', '--confirm']), /invalid --org id/);
+    assert.throws(() => run('backup/prune.js', ['--org', oidA, '--confirm']), /unknown argument/);
+    assert.throws(() => run('backup/prune.js', ['--days', '30', '--confirm']), /unknown argument/);
+    assert.throws(() => run('backup/prune.js', ['--days=', '--confirm']), /--days must be a positive integer/);
+
     // Prune dry-run does not delete anything
     run('backup/prune.js', ['--days=365', `--org=${oidA}`]);
     assert.equal(JSON.parse(run('backup/export.js', [oidA])).orgs[0].trips.length, 3);

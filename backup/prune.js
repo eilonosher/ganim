@@ -24,13 +24,23 @@ async function listDocs(path) {
 
 (async () => {
   const args = process.argv.slice(2);
-  const confirm = args.includes('--confirm');
-  const daysArg = args.find(a => a.startsWith('--days='));
-  const orgArg = args.find(a => a.startsWith('--org='));
-  const days = daysArg ? Number(daysArg.slice(7)) : 365;
-  if (!Number.isFinite(days) || days < 1) throw new Error('--days must be a positive number');
-  const only = orgArg ? orgArg.slice(6) : null;
-  if (only && !/^[a-z0-9]{8,40}$/.test(only)) throw new Error('invalid --org id');
+  let confirm = false;
+  let days = 365;
+  let only = null;
+  for (const a of args) {
+    if (a === '--confirm') confirm = true;
+    else if (a.startsWith('--days=')) {
+      const raw = a.slice(7);
+      if (!raw || !/^\d+$/.test(raw) || Number(raw) < 1) throw new Error('--days must be a positive integer');
+      days = Number(raw);
+    } else if (a.startsWith('--org=')) {
+      const raw = a.slice(6);
+      if (!/^[a-z0-9]{8,40}$/.test(raw)) throw new Error('invalid --org id');
+      only = raw;
+    } else {
+      throw new Error(`unknown argument: ${a}. Usage: node backup/prune.js [--days=365] [--org=<daycare-id>] [--confirm]`);
+    }
+  }
 
   const cutoff = Date.now() - days * 86400000;
   const oids = only ? [only] : (await listDocs('orgs')).map(d => d.name.split('/').pop());
