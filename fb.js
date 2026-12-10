@@ -69,9 +69,14 @@ export async function kickTeachers(oid) {
   await F.updateDoc(d(oid), { u: Date.now() });
 }
 // the owner takes every other manager out: a new code, and admins back to the owner alone
+// one batch: a removed manager never sees the new code while she is still an admin
 export async function dropManagers(oid) {
-  const mk = await newKey(oid, 'mk');
-  await F.updateDoc(d(oid), { admins: [user().uid], u: Date.now() });
+  const old = (await getKeys(oid))?.mk, mk = code(), b = F.writeBatch(db);
+  b.update(d(oid, 'keys', 'k'), { mk });
+  b.update(d(oid), { admins: [user().uid], u: Date.now() });
+  await b.commit();
+  await F.setDoc(codeDoc(mk), { oid });
+  if (old) await F.deleteDoc(codeDoc(old)).catch(() => {});
   return mk;
 }
 export const watchOrg = (oid, cb, err) => F.onSnapshot(d(oid), s => cb(s.exists() ? s.data() : null), err);
