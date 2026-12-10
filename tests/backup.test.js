@@ -69,7 +69,9 @@ test('restore, single-org export, prune old finished trips, and delete one dayca
   try {
     run('backup/restore.js', [tmp]);
 
-    // Single-org export returns only oidA
+    // Single-org export returns only oidA, and rejects empty/invalid IDs instead of exporting all orgs
+    assert.throws(() => run('backup/export.js', ['']), /invalid daycare id/);
+    assert.throws(() => run('backup/export.js', ['../bad']), /invalid daycare id/);
     const expA = JSON.parse(run('backup/export.js', [oidA]));
     assert.equal(expA.orgs.length, 1);
     assert.equal(expA.orgs[0].id, oidA);

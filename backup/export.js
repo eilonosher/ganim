@@ -32,8 +32,11 @@ async function getOne(path) {
 }
 
 (async () => {
-  const only = process.argv[2];
-  const orgs = only ? [await getOne(`orgs/${only}`)] : await list('orgs');
+  if (process.argv.length > 3) throw new Error('Usage: node backup/export.js [daycare-id]');
+  const hasArg = process.argv.length === 3;
+  const only = hasArg ? process.argv[2] : null;
+  if (hasArg && !/^[a-z0-9]{8,40}$/.test(only)) throw new Error(`invalid daycare id: ${JSON.stringify(only)}`);
+  const orgs = hasArg ? [await getOne(`orgs/${only}`)] : await list('orgs');
   for (const o of orgs) {
     o.keys = (await list(`orgs/${o.id}/keys`))[0] || null;
     o.members = await list(`orgs/${o.id}/members`);
