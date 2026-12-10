@@ -893,10 +893,10 @@ const tripCard = (t, now = Date.now()) => `<article class="gc ${isLate(t, now) ?
     <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
       : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
   </article>`;
-const gansRows = (gs, out, now, id = '') => `<section class="rl"${id ? ` id="${id}"` : ''}>${gs.map(g => {
+const gansRows = (gs, out, now, id = '') => (gs = gs.filter(g => g && typeof g.n === 'string'), `<section class="rl"${id ? ` id="${id}"` : ''}>${gs.map(g => {
         const o = out.filter(t => t.grp === g.n), l = o.some(t => isLate(t, now)), k = o.reduce((a, t) => a + (t.kids || 0), 0);
         return `<div class="rr ${l ? 'bad' : ''}"><span class="rk ${o.length && !l ? 'away' : ''}">${l ? I.alert : o.length ? I.bus : I.check}</span><div><b>${esc(grpLabel(g.n, g.a))}</b><span>${l ? 'מאחרים לחזור' : o.length ? `בטיול, ${k} ילדים · ${esc(o.map(t => t.dest).join(', '))}` : 'במעון'}</span></div></div>`;
-      }).join('')}</section>`;
+      }).join('')}</section>`);
 const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
 function dashScreen() {
   let trips = null, err = false;
