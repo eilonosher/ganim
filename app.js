@@ -994,7 +994,7 @@ function kabatScreen() {
       const p = places.find(q => q.oid === b.dataset.tel), v = prompt(`לאיזה מספר יישלחו הדיווחים של ${p.name}?`, p.phone ? telShow(p.phone) : '');
       if (v === null) return;
       const ph = v.trim() ? normPhone(v) : '';
-      if (ph && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+      if (v.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
       try { await fb.saveOrg(p.oid, { phone: ph }); p.phone = ph; draw(); toast('המספר עודכן אצל כולם'); } catch { toast('לא נשמר. לבדוק את החיבור'); }
     });
     app.querySelectorAll('[data-drop]').forEach(b => b.onclick = async () => {
