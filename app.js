@@ -1131,7 +1131,7 @@ function kabatScreen() {
       <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
     </div>${ktabs(t)}`);
     $('#out').onclick = signOutAll;
-    app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); scrollTo(0, 0); draw(); });
+    app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); if (b.dataset.ktab === 'rep') Object.assign(rep, { rows: null, err: false, loading: null }); scrollTo(0, 0); draw(); });
     if ($('#toPlaces')) $('#toPlaces').onclick = () => { store.set('ktab', 'places'); draw(); };
     if (t === 'dash') bindFilters(f, draw);
     if ($('#pq')) $('#pq').oninput = e => { pf.q = e.target.value; draw(); };
