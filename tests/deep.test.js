@@ -203,7 +203,7 @@ test('a teacher opens another place\'s link in the middle of a trip, and the ret
   await t.reload(); await screenIs(t, 'trip');
   assert.equal(await t.evaluate(() => oid), A, 'stays in place A while the trip is open');
   await t.evaluate(() => { window.__wa = []; sendWhatsApp = m => window.__wa.push(m); });
-  await t.fill('#kidsBack', '9'); await hideToast(t); await t.tap('#back');
+  await t.fill('#kidsBack', '9'); await hideToast(t); await t.tap('#back'); await sheetOk(t);
   await until(async () => (await tripDoc(M, A, id))?.status === 'back', 'the return reached place A');
   await until(async () => await t.evaluate(() => oid) === B && await t.evaluate(() => document.body.dataset.screen) === 'pick', 'then the new link opens');
   assert.equal(await run(M, ([o, id]) => __F.getDoc(__doc('orgs', o, 'trips', id)).then(s => { if (s.exists()) throw new Error('in B'); }), B, id), 'ok', 'nothing written to place B');
@@ -225,7 +225,7 @@ test('a trip that leaves at 23:40 on the last day of the month and comes back af
   assert.equal(out.month, prev);
   assert.equal(Math.round((out.eta - out.start) / 60000), 50, 'eta is 00:30 of the next day');
   await t.ctx.clock.setSystemTime(t0 + 40 * 60000);
-  await t.fill('#kidsBack', '7'); await hideToast(t); await t.tap('#back');
+  await t.fill('#kidsBack', '7'); await hideToast(t); await t.tap('#back'); await sheetOk(t);
   const back = await until(async () => { const d = await tripDoc(M, P, id); return d?.status === 'back' && d; }, 'return saved');
   assert.equal(back.month, prev, 'the trip stays in the month it started');
   assert.ok(back.at - back.start >= 39 * 60000 && back.at < back.eta, 'came back on time');
@@ -257,7 +257,7 @@ test('an officer with 30 places and 105 classes: numbers, squares, filters, phon
   assert.equal(seeded, 30);
   const t0 = Date.now(); await K.reload(); await screenIs(K, 'kabat');
   const kpi = k => K.evaluate(k => document.querySelector(`.kpi[data-kf="${k}"] b`)?.textContent, k);
-  await until(async () => await kpi('today') === '28' && await K.locator('.tile[data-u]').count() === 105, 'board with every place');
+  await until(async () => await kpi('out') === '20' && await K.locator('.tile[data-u]').count() === 105, 'board with every place');
   const loadMs = Date.now() - t0;
   console.log(`# board with 30 places ready in ${loadMs} ms`);
   assert.ok(loadMs < 15000);
@@ -285,3 +285,11 @@ test('an officer with 30 places and 105 classes: numbers, squares, filters, phon
 });
 
 test('no page errors', () => assert.deepEqual(errors, []));
+
+// the app asks in its own bottom sheet: confirm it (typing first when it asks for text); no sheet, nothing to do
+async function sheetOk(p, fill) {
+  const ok = await p.waitForSelector('#sheetOk', { timeout: 500 }).catch(() => null);
+  if (!ok) return;
+  if (fill != null) await p.fill('#sheetIn', fill);
+  await ok.tap();
+}

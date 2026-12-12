@@ -168,10 +168,10 @@ test('two teachers of the same class out at once, a new teacher adds herself, a 
   await M.tap('[data-tab="dash"]'); await screenIs(M, 'dash');
   await until(async () => { const b = plain(await M.textContent('.db')); return b.includes('הפארק') && b.includes('הספרייה') && b.includes('הבריכה'); }, 'three trips of one class on the board');
   // return values: empty, more than went out, none
-  await A.fill('#kidsBack', ''); await hideToast(A); await A.tap('#back'); await toastIs(A, 'כמה ילדים חזרו?');
-  await A.fill('#kidsBack', '11'); await A.tap('#back'); await screenIs(A, 'done');
+  await A.fill('#kidsBack', ''); await hideToast(A); await A.tap('#back'); await sheetOk(A); await toastIs(A, 'כמה ילדים חזרו?');
+  await A.fill('#kidsBack', '11'); await A.tap('#back'); await sheetOk(A); await screenIs(A, 'done');
   await until(() => A.evaluate(() => (window.__wa.at(-1) || '').includes('יצאו 10 ילדים וחזרו 11')), 'the return message warns about one child too many');
-  await B.fill('#kidsBack', '0'); await B.tap('#back'); await screenIs(B, 'done');
+  await B.fill('#kidsBack', '0'); await B.tap('#back'); await sheetOk(B); await screenIs(B, 'done');
   await until(async () => plain(await M.textContent('.db')).includes('חזרו 0 מתוך 7'), 'back with no children is an alert');
   await Promise.all([A.ctx.close(), B.ctx.close()]);
   globalThis.N = N;
@@ -180,7 +180,7 @@ test('two teachers of the same class out at once, a new teacher adds herself, a 
 test('a return without signal reaches the board when the signal is back', async () => {
   const N = globalThis.N;
   await N.ctx.setOffline(true);
-  await N.fill('#kidsBack', '5'); await N.tap('#back'); await screenIs(N, 'done');
+  await N.fill('#kidsBack', '5'); await N.tap('#back'); await sheetOk(N); await screenIs(N, 'done');
   await sleep(1500);
   assert.ok((await trips(M, pid)).find(t => t.dest === 'הבריכה').status === 'out', 'still out while offline');
   await N.ctx.setOffline(false);
@@ -200,7 +200,7 @@ test('the manager removes a class and a teacher while they are out: the trip sta
   assert.equal(await T.evaluate(() => document.body.dataset.screen), 'trip');
   await M.tap('[data-tab="dash"]');
   await until(async () => plain(await M.textContent('.db')).includes('החווה'), 'the trip of a removed class is still on the board');
-  await T.fill('#kidsBack', '9'); await T.tap('#back'); await screenIs(T, 'done');
+  await T.fill('#kidsBack', '9'); await T.tap('#back'); await sheetOk(T); await screenIs(T, 'done');
   await until(async () => (await trips(M, pid)).find(t => t.dest === 'החווה').status === 'back', 'closed');
   // after she is done she is asked who she is again, and can add herself back
   await T.tap('#new'); await screenIs(T, 'pick');
@@ -210,10 +210,8 @@ test('the manager removes a class and a teacher while they are out: the trip sta
 test('the officer changes the report number while a teacher has no signal: she gets it when the signal is back', async () => {
   const T = await teacher(inv, 'רות');
   await T.ctx.setOffline(true);
-  K.removeAllListeners('dialog'); K.once('dialog', d => d.accept('053-4445566'));
-  await K.goto(BASE); await screenIs(K, 'kabat'); await K.tap('[data-ktab="places"]');
-  await (await K.waitForSelector(`[data-tel="${pid}"]`)).tap(); await toastIs(K, 'המספר עודכן');
-  K.on('dialog', d => d.accept());
+    await K.goto(BASE); await screenIs(K, 'kabat'); await K.tap('[data-ktab="places"]');
+  await (await K.waitForSelector(`[data-tel="${pid}"]`)).tap(); await sheetOk(K, '053-4445566'); await toastIs(K, 'המספר עודכן');
   await sleep(1000);
   assert.equal(await T.evaluate(() => cfg.phone), '972521112233');
   await T.ctx.setOffline(false);
@@ -255,8 +253,16 @@ test('a trip still open since yesterday shows as late on the board', async () =>
   await M.evaluate(([o, id]) => fb.patchTrip(o, id, { r: Date.now() - 20 * 3600000, at: Date.now() }), [pid, id]);
   await M.reload(); await screenIs(M, 'dash');
   await until(async () => plain(await M.textContent('.db')).includes('טיול לילה') && (await M.locator('.gc.late').count()) > 0, 'late card');
-  await T.fill('#kidsBack', '6'); await T.tap('#back'); await screenIs(T, 'done');
+  await T.fill('#kidsBack', '6'); await T.tap('#back'); await sheetOk(T); await screenIs(T, 'done');
   await T.ctx.close();
 });
 
 test('no page errors', () => { assert.deepEqual(errors, []); });
+
+// the app asks in its own bottom sheet: confirm it (typing first when it asks for text); no sheet, nothing to do
+async function sheetOk(p, fill) {
+  const ok = await p.waitForSelector('#sheetOk', { timeout: 500 }).catch(() => null);
+  if (!ok) return;
+  if (fill != null) await p.fill('#sheetIn', fill);
+  await ok.tap();
+}
