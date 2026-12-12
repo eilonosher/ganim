@@ -1,0 +1,207 @@
+// Strict checks of the redesign, against the Firebase emulators: every bottom sheet can be dismissed without doing anything,
+// a short return needs a second yes, double taps write once, and every screen fits a 320px phone. WhatsApp is mocked.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium, devices } = require('playwright-core');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 7600 + Math.floor(Math.random() * 800);
+const BASE = `http://127.0.0.1:${PORT}/`;
+const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
+const plain = s => String(s).replace(/[\u2066-\u2069]/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uniq = Math.random().toString(36).slice(2, 8);
+let server, browser;
+const errors = [];
+
+before(async () => {
+  server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1', '--directory', ROOT], { stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE)).ok) break; } catch {} await sleep(100); }
+  browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+async function phone(url = BASE) {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce' });
+  const net = { ntfy: [], sent: [] };
+  await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
+  await ctx.route(/wa\.me|whatsapp/, r => { net.sent.push(decodeURIComponent(r.request().url())); return r.fulfill({ body: 'whatsapp', contentType: 'text/html' }); });
+  const p = await ctx.newPage();
+  p.on('dialog', d => d.accept());
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(url);
+  return Object.assign(p, { net, ctx });
+}
+const toastIs = (p, text) => p.waitForFunction(t => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes(t), text, { timeout: 15000 });
+const screenIs = (p, s) => p.waitForFunction(s => document.body.dataset.screen === s, s, { timeout: 20000 });
+async function until(fn, what, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(200); } assert.fail('timed out: ' + what); }
+const press = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); e.scrollIntoView({ block: 'center' }); e.click(); }, sel);
+const hideToast = p => p.evaluate(() => { document.querySelector('#toast').hidden = true; });
+async function signUp(p, email, as = '#asM', pass = 'secret123') {
+  await screenIs(p, 'welcome'); await p.tap(as);
+  await screenIs(p, 'login'); await p.tap('#mode');
+  await p.fill('#em', email); await p.fill('#pw', pass); await p.tap('#go');
+}
+const link = p => p.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.tk, 't')));
+async function fillOut(p, { grp, dest = 'הספרייה', kids = '12', staff = '2', eta = '' }) {
+  if (grp) await p.locator('[data-grp]', { hasText: grp }).first().tap();
+  await p.fill('#dest', dest); await p.fill('#kids', String(kids)); await p.fill('#staff', String(staff)); await p.fill('#eta', eta);
+  await hideToast(p); await p.tap('#go');
+}
+const trips = (p, o) => p.evaluate(o => fb.monthTrips(o || oid, monthOf(Date.now())), o);
+async function teacher(inv, name) {
+  const t = await phone(inv);
+  await screenIs(t, 'pick');
+  await t.locator('.name', { hasText: name }).first().tap(); await screenIs(t, 'home');
+  await t.evaluate(() => { window.__wa = []; sendWhatsApp = m => window.__wa.push(m); });
+  return t;
+}
+
+async function small(url = BASE) {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
+  await ctx.route(/wa\.me|whatsapp/, r => r.fulfill({ body: 'whatsapp', contentType: 'text/html' }));
+  const p = await ctx.newPage();
+  p.on('dialog', d => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(url);
+  return Object.assign(p, { ctx });
+}
+const sheetOpen = p => p.waitForSelector('.sheet #sheetOk', { timeout: 5000 });
+const sheetGone = p => p.waitForFunction(() => !document.querySelector('.sheet'), null, { timeout: 5000 });
+const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+const placePhone = () => K.evaluate(o => fb.viewOrgs().then(l => l.find(x => x.oid === o).phone), pid);
+async function fits(p, what) {
+  assert.ok(await overflow(p) <= 0, `${what}: no sideways scroll at 320px`);
+  const off = await p.evaluate(() => [...document.querySelectorAll('button, a.btn, input')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1); }).map(e => e.id || e.className || e.textContent.trim().slice(0, 20)));
+  assert.deepEqual(off, [], `${what}: every control inside the screen`);
+}
+
+let K, M, inv, pid;
+
+test('setup: an officer opens a place, a manager joins by the code and adds a class and teachers', async () => {
+  K = await phone();
+  await signUp(K, `strict-k-${uniq}@example.com`, '#asV'); await screenIs(K, 'kabat');
+  await K.tap('[data-ktab="places"]'); await K.tap('#newPlace');
+  await K.fill('#placeName', 'מעון הבדיקה'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
+  const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'מעון הבדיקה').oid));
+  await K.tap('#placeNo'); await sheetGone(K);
+  M = await phone();
+  await signUp(M, `strict-m-${uniq}@example.com`); await screenIs(M, 'orgs');
+  await M.fill('#code', code); await M.tap('#codeOk'); await screenIs(M, 'setup');
+  await M.fill('#gName', 'חצב'); await M.fill('#gAge', '2–3'); await press(M, '#gAdd');
+  for (const t of ['רינה', 'שירה']) { await M.fill('#teachers', t); await press(M, '#tAdd'); }
+  await M.fill('#mph', '052-7778899');
+  await hideToast(M); await press(M, '#save'); await toastIs(M, 'נ');
+  inv = await until(() => link(M).catch(() => null), 'teacher link');
+});
+
+test('officer report number: Escape, the backdrop and "ביטול" change nothing; a bad number is refused; Enter saves', async () => {
+  await K.tap('[data-ktab="places"]');
+  const btn = `[data-tel="${pid}"]`;
+  const before = await placePhone();
+  await K.tap(btn); await sheetOpen(K);
+  assert.equal(await K.getAttribute('.sheet', 'role'), 'dialog');
+  assert.equal(await K.getAttribute('.sheet', 'aria-modal'), 'true');
+  assert.equal(await K.evaluate(() => document.activeElement?.id), 'sheetIn', 'the number field has the focus');
+  await K.fill('#sheetIn', '052-0000000'); await K.keyboard.press('Escape'); await sheetGone(K);
+  await K.tap(btn); await sheetOpen(K); await K.fill('#sheetIn', '052-0000000'); await K.mouse.click(160, 30); await sheetGone(K);
+  await K.tap(btn); await sheetOpen(K); await K.fill('#sheetIn', '052-0000000'); await K.tap('#sheetNo'); await sheetGone(K);
+  await sleep(800);
+  assert.equal(await placePhone(), before, 'dismissed three ways, the number did not change');
+  await K.tap(btn); await sheetOpen(K); await K.fill('#sheetIn', '12'); await hideToast(K); await K.tap('#sheetOk'); await toastIs(K, 'לא תקין');
+  assert.equal(await placePhone(), before);
+  await K.tap(btn); await sheetOpen(K); await K.fill('#sheetIn', '053-1234567'); await K.press('#sheetIn', 'Enter'); await sheetGone(K);
+  await until(async () => await placePhone() === '972531234567', 'Enter saved the new number');
+  await until(async () => (await M.evaluate(() => cfg?.phone || '')).endsWith('531234567'), 'the manager got the new number');
+});
+
+test('officer "new code": dismissing keeps the managers in', async () => {
+  await K.tap(`[data-drop="${pid}"]`); await sheetOpen(K); await K.tap('#sheetNo'); await sheetGone(K);
+  await sleep(1000);
+  assert.equal(await M.evaluate(() => document.body.dataset.screen) !== 'orgs', true, 'the manager is still inside');
+  assert.ok(await M.evaluate(o => fb.watchOrg ? new Promise(r => fb.watchOrg(o, r)).then(Boolean) : true, pid), 'the manager still reads her place');
+});
+
+test('manager "disconnect teachers": dismissing keeps the same teacher link', async () => {
+  await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
+  await M.waitForSelector('#rotT'); await press(M, '#rotT'); await sheetOpen(M); await M.keyboard.press('Escape'); await sheetGone(M);
+  await sleep(800);
+  assert.equal(await link(M), inv, 'same link after dismissing');
+});
+
+let T;
+test('a short return needs a second yes: "סופרים שוב" writes nothing and sends nothing; a double tap writes once', async () => {
+  T = await teacher(inv, 'רינה');
+  await fillOut(T, { grp: 'חצב', dest: 'הגינה', kids: '10' }); await screenIs(T, 'trip');
+  await until(async () => (await trips(M, pid)).some(t => t.status === 'out' && t.dest === 'הגינה'), 'trip on the board');
+  const sent = await T.evaluate(() => window.__wa.length);
+  await T.fill('#kidsBack', '8'); await T.tap('#back'); await sheetOpen(T);
+  assert.ok(plain(await T.textContent('.sheet')).includes('8 מתוך 10'), 'the sheet says how many returned');
+  await T.tap('#sheetNo'); await sheetGone(T); await sleep(1200);
+  assert.equal(await T.evaluate(() => document.body.dataset.screen), 'trip', 'still on the trip screen');
+  assert.equal(await T.evaluate(() => window.__wa.length), sent, 'no message sent');
+  assert.equal((await trips(M, pid)).find(t => t.dest === 'הגינה').status, 'out', 'nothing written');
+  await T.tap('#back'); await sheetOpen(T); await T.keyboard.press('Escape'); await sheetGone(T); await sleep(500);
+  assert.equal(await T.evaluate(() => document.body.dataset.screen), 'trip', 'Escape is also "not yet"');
+  await T.tap('#back'); await sheetOpen(T);
+  await T.evaluate(() => { const b = document.querySelector('#sheetOk'); b.click(); b.click(); });
+  await screenIs(T, 'done');
+  await until(async () => (await trips(M, pid)).find(t => t.dest === 'הגינה').status === 'back', 'the return is saved');
+  const g = (await trips(M, pid)).filter(t => t.dest === 'הגינה');
+  assert.equal(g.length, 1); assert.equal(g[0].back, 8);
+  assert.equal(await T.evaluate(() => window.__wa.length), sent + 1, 'one message for one return');
+});
+
+test('the boards put the short return on top, before a late group, and show each class once', async () => {
+  const S = await teacher(inv, 'שירה');
+  await fillOut(S, { grp: 'חצב', dest: 'הים', kids: '5', eta: '00:01' });
+  await sleep(300);
+  await M.tap('[data-tab="dash"]'); await screenIs(M, 'dash');
+  await until(async () => plain(await M.textContent('.strip')).includes('פחות ילדים'), 'manager strip leads with the short return');
+  await K.tap('[data-ktab="dash"]'); await screenIs(K, 'kabat');
+  await until(async () => plain(await K.textContent('.strip')).includes('פחות ילדים'), 'officer strip leads with the short return');
+  const tiles = await K.locator('.tile[data-u]').allTextContents();
+  assert.equal(tiles.filter(t => t.includes('חצב')).length, 1, 'the class appears once in the squares');
+  assert.equal(await K.locator(`a[href^="tel:+972527778899"]`).count() >= 1, true, 'officer can call the manager');
+  assert.equal(await K.locator(`[data-mwa="${pid}"]`).count() >= 1, true, 'officer can WhatsApp the manager');
+  await S.tap('#cancel'); await sheetOpen(S); await S.tap('#sheetNo'); await sheetGone(S); await sleep(800);
+  assert.equal(await S.evaluate(() => document.body.dataset.screen), 'trip', 'cancel dismissed keeps the trip');
+  assert.ok((await trips(M, pid)).some(t => t.dest === 'הים' && t.status === 'out'));
+  await S.tap('#cancel'); await sheetOpen(S); await S.tap('#sheetOk'); await screenIs(S, 'home');
+  await until(async () => (await trips(M, pid)).find(t => t.dest === 'הים').status === 'cancel', 'cancel saved');
+  await S.ctx.close();
+});
+
+test('sign-out asks first: dismissing keeps the account', async () => {
+  await K.tap('[data-ktab="places"]');
+  await press(K, '#out'); await sheetOpen(K); await K.tap('#sheetNo'); await sheetGone(K); await sleep(500);
+  assert.equal(await K.evaluate(() => fb.email()), `strict-k-${uniq}@example.com`);
+});
+
+test('every screen fits a 320px phone, and the sheet fits too', async () => {
+  const t = await small(inv);
+  await screenIs(t, 'pick'); await fits(t, 'teacher pick');
+  await t.locator('.name', { hasText: 'שירה' }).first().tap(); await screenIs(t, 'home'); await fits(t, 'teacher home');
+  await t.evaluate(() => { sendWhatsApp = () => {}; });
+  await fillOut(t, { grp: 'חצב', dest: 'הגן הבוטני הגדול של העיר ליד המוזיאון', kids: '12' }); await screenIs(t, 'trip'); await fits(t, 'teacher trip');
+  await t.fill('#kidsBack', '3'); await t.tap('#back'); await sheetOpen(t); await fits(t, 'short-return sheet');
+  const r = await t.evaluate(() => { const b = document.querySelector('#sheetNo').getBoundingClientRect(); return b.bottom <= innerHeight + 1; });
+  assert.ok(r, 'both sheet buttons are on the screen');
+  await t.tap('#sheetOk'); await screenIs(t, 'done'); await fits(t, 'teacher done');
+  await t.ctx.close();
+  for (const [email, as, list] of [[`strict-m-${uniq}@example.com`, '#asM', [['dash', '[data-tab="dash"]'], ['hist', '[data-tab="hist"]'], ['setup', '[data-tab="setup"]']]], [`strict-k-${uniq}@example.com`, '#asV', [['kabat', '[data-ktab="dash"]'], ['kabat', '[data-ktab="places"]'], ['kabat', '[data-ktab="rep"]']]]]) {
+    const p = await small();
+    await screenIs(p, 'welcome'); await fits(p, 'welcome'); await p.tap(as); await screenIs(p, 'login'); await fits(p, 'login');
+    await p.fill('#em', email); await p.fill('#pw', 'secret123'); await p.tap('#go');
+    await p.waitForFunction(() => !['login', 'welcome', 'loading'].includes(document.body.dataset.screen), null, { timeout: 20000 });
+    for (const [s, sel] of list) { await p.tap(sel); await screenIs(p, s); await sleep(600); await fits(p, `${email.split('-')[1]} ${sel}`); }
+    await p.ctx.close();
+  }
+});
+
+test('no page errors and no browser dialogs', () => { assert.deepEqual(errors, []); });
