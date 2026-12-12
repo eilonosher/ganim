@@ -328,7 +328,14 @@ function openSheet(html, label) {
   document.body.appendChild(sheet);
   sheet.close = () => { if (!sheet.isConnected || sheet.classList.contains('out')) return; sheet.classList.add('out'); sheet.dispatchEvent(new Event('closed')); setTimeout(() => sheet.remove(), 200); };
   sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
-  sheet.onkeydown = e => { if (e.key === 'Escape') sheet.close(); };
+  sheet.onkeydown = e => {
+    if (e.key === 'Escape') return sheet.close();
+    if (e.key !== 'Tab') return;
+    const f = [...sheet.querySelectorAll('button, a[href], input, select, textarea')].filter(x => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  };
   return sheet;
 }
 // resolves true (or the typed text) on the main button, false (or null) otherwise
