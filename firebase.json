@@ -36,7 +36,8 @@
       "tests/**",
       "backup/**",
       "docs/**",
-      "supabase/**"
+      "supabase/**",
+      "video-work/**"
     ],
     "headers": [
       {
