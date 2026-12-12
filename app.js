@@ -983,7 +983,7 @@ function bindFilters(f, draw) {
   const set = p => { Object.assign(f, p); draw(); };
   if ($('#q')) $('#q').oninput = e => set({ q: e.target.value });
   app.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => set({ s: b.dataset.fs }));
-  app.querySelectorAll('[data-kf]').forEach(b => b.onclick = () => set({ s: { out: 'out', kids: 'out', bad: 'bad', today: 'all' }[b.dataset.kf] }));
+  app.querySelectorAll('[data-kf]').forEach(b => b.onclick = () => { const s = { out: 'out', kids: 'out', bad: 'bad', today: 'all' }[b.dataset.kf]; set({ s: f.s === s ? 'all' : s }); });
   if ($('#fp')) $('#fp').onchange = e => set({ p: e.target.value });
   if ($('#fa')) $('#fa').onchange = e => set({ a: e.target.value });
   if ($('#fx')) $('#fx').onclick = () => set({ s: 'all', q: '', p: '', a: '' });
