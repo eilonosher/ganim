@@ -310,40 +310,42 @@ const outMsg = t => `🚌 *יציאה לטיול*\n${placeLines(t)}\nגננת: $
 I.x = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 I.search = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 I.home = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>';
+I.chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>';
+I.fwd = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+I.phone = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"/></svg>';
 I.link = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/></svg>';
 
 const initial = s => esc([...String(s)][0] || '?');
 const avatar = (n, cls = '') => `<span class="av ${cls}" style="--c:${color(n)}">${initial(n)}</span>`;
 
-function scene(kind) {
-  const bus = `<g class="bus"><g transform="translate(0 -4)">
-      <rect x="0" y="0" width="64" height="30" rx="8" fill="#ffd166"/><rect x="0" y="20" width="64" height="5" fill="#f4a93b"/>
-      <rect x="6" y="5" width="12" height="10" rx="2.5" fill="#cfe9ff"/><rect x="21" y="5" width="12" height="10" rx="2.5" fill="#cfe9ff"/><rect x="36" y="5" width="12" height="10" rx="2.5" fill="#cfe9ff"/>
-      <rect x="51" y="5" width="9" height="15" rx="2.5" fill="#cfe9ff"/><circle cx="15" cy="31" r="5.5" fill="#2b2d52"/><circle cx="49" cy="31" r="5.5" fill="#2b2d52"/>
-      <circle cx="15" cy="31" r="2" fill="#fff"/><circle cx="49" cy="31" r="2" fill="#fff"/></g></g>`;
-  const tree = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="-2" y="0" width="4" height="12" rx="2" fill="rgba(255,255,255,.55)"/><circle cx="0" cy="-4" r="10" fill="rgba(255,255,255,.45)"/></g>`;
-  return `<svg class="scene" viewBox="0 0 400 130" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <circle class="sun" cx="70" cy="34" r="17" fill="#ffe29a"/><circle cx="70" cy="34" r="28" fill="#ffe29a" opacity=".25"/>
-    <g class="cloud c1" fill="#fff" opacity=".7"><ellipse cx="300" cy="30" rx="22" ry="8"/><ellipse cx="288" cy="25" rx="11" ry="9"/><ellipse cx="306" cy="23" rx="9" ry="7"/></g>
-    <g class="cloud c2" fill="#fff" opacity=".45"><ellipse cx="170" cy="18" rx="16" ry="6"/><ellipse cx="162" cy="14" rx="8" ry="7"/></g>
-    <path d="M0 86 Q90 54 190 78 T400 66 V130 H0Z" fill="rgba(255,255,255,.16)"/>
-    ${tree(118, 64, .9)}${tree(342, 56, 1.1)}${tree(360, 62, .7)}
-    <path d="M0 104 Q120 82 230 100 T400 94 V130 H0Z" fill="rgba(255,255,255,.26)"/>
-    ${kind === 'trip' ? '<path d="M-10 97 H410" stroke="rgba(255,255,255,.55)" stroke-width="3" stroke-dasharray="10 12" stroke-linecap="round"/>' : ''}
-    ${kind === 'trip' || kind === 'home' ? `<g transform="translate(${kind === 'home' ? 230 : 0} ${kind === 'trip' ? 62 : 58})">${bus}</g>` : ''}
-  </svg>`;
+// one bottom sheet for every question: no browser popups
+function openSheet(html, label) {
+  document.querySelector('.sheet')?.remove();
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); if (label) sheet.setAttribute('aria-label', label);
+  sheet.innerHTML = `<div class="card"><div class="grab"></div>${html}</div>`;
+  document.body.appendChild(sheet);
+  sheet.close = () => { if (!sheet.isConnected || sheet.classList.contains('out')) return; sheet.classList.add('out'); sheet.dispatchEvent(new Event('closed')); setTimeout(() => sheet.remove(), 200); };
+  sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
+  sheet.onkeydown = e => { if (e.key === 'Escape') sheet.close(); };
+  return sheet;
 }
-
-const hero = ({ theme = 'sky', kind = 'home', sub, user, body = '' }) => `
-  <header class="hero ${theme} k-${kind}" id="hero">
-    <div class="bar">
-      <div class="logo">${I.bus}</div>
-      <div class="bt"><b>${esc(cfg?.gan || 'יוצאים לטיול')}</b><span>${esc(sub || 'דיווח יציאה וחזרה מטיול')}</span></div>
-      ${user ? avatar(user, 'sm') : ''}
-    </div>
-    <div class="htext">${body}</div>
-    ${scene(kind)}
-  </header>`;
+// resolves true (or the typed text) on the main button, false (or null) otherwise
+function ask({ title, text = '', ok = 'אישור', no = 'ביטול', danger = false, input = null }) {
+  return new Promise(res => {
+    const sheet = openSheet(`<h2 class="sh">${title}</h2>${text ? `<p class="sp">${text}</p>` : ''}
+      ${input ? inp(input.icon || I.wa, `<input id="sheetIn" ${input.attrs || ''} value="${esc(input.value || '')}" placeholder="${esc(input.ph || '')}">`) : ''}
+      <button class="btn${danger ? ' danger' : ''}" id="sheetOk">${ok}</button><button class="btn sec" id="sheetNo">${no}</button>`, title.replace(/<[^>]*>/g, ''));
+    let done = false;
+    const fin = v => { if (!done) { done = true; res(v); } };
+    sheet.addEventListener('closed', () => fin(input ? null : false));
+    sheet.querySelector('#sheetOk').onclick = () => { fin(input ? sheet.querySelector('#sheetIn').value : true); sheet.remove(); };
+    sheet.querySelector('#sheetNo').onclick = () => sheet.close();
+    const i = sheet.querySelector('#sheetIn');
+    if (i) { i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); sheet.querySelector('#sheetOk').click(); } }; i.focus(); } else sheet.querySelector('#sheetNo').focus();
+  });
+}
 
 const stepper = (id, val, label, step = 1) => `
   <div class="field"><label class="lbl" for="${id}">${label}</label>
@@ -356,6 +358,17 @@ function bindSteppers() {
 }
 const head = (icon, title, sub, tone = 'v') => `<div class="ch"><span class="chi ${tone}">${icon}</span><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
 const inp = (icon, html) => `<label class="inp"><span class="ii">${icon}</span>${html}</label>`;
+// one look for every screen: a white top bar with the title, then plain cards
+const backBtn = id => `<button type="button" class="tbk" id="${id}" aria-label="חזרה">${I.fwd}</button>`;
+const topbar = (title, sub = '', end = '', back = '') => `<header class="topbar dbt">${back}<div class="tb"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${end}</header>`;
+const pageHead = (sub, title, end = '') => topbar(title, sub, end);
+const page = (sub, title, body, text = '') => `<div class="pg">${pageHead(sub, title)}<div class="body">${text ? `<p class="psub">${text}</p>` : ''}${body}</div></div>`;
+const brand = () => `<header class="brand"><span class="logo">${I.bus}</span><b>יוצאים לטיול</b><span>דיווח יציאה וחזרה מטיולים בגן ובמעון</span></header>`;
+const opt = (attr, icon, title, sub) => `<button type="button" class="opt" ${attr}><span class="chi">${icon}</span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${I.chev}</button>`;
+const who = n => `<span class="whoami">${avatar(n, 'xs')}${esc(n)}</span>`;
+const status = (tone, badge, body) => `<section class="status ${tone}" id="hero"><span class="badge">${badge}</span>${body}</section>`;
+const live = err => `<span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span>`;
+const strip = (theme, icon, title, sub) => `<section class="strip ${theme}" role="status"><span class="si">${icon}</span><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div></section>`;
 // ---------- screens ----------
 let screen = null, mtab = 'dash', fresh = false;
 function route() {
@@ -404,38 +417,43 @@ function render(force) {
   quiet();
   window.scrollTo(0, 0);
 }
-const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['hist', I.hist, 'היסטוריה'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 const bindTabs = () => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { mtab = b.dataset.tab; render(); });
 
 function loadingScreen() {
-  app.innerHTML = `${hero({ kind: 'setup', body: '<h1>רגע…</h1><p>מתחברים</p>' })}`;
+  app.innerHTML = `<div class="pg">${topbar('יוצאים לטיול')}<div class="body"><p class="hint center">מתחברים…</p></div></div>`;
 }
 function joiningScreen() {
-  app.innerHTML = `${hero({ kind: 'setup', body: `<h1>מצטרפים למעון</h1><p>${esc(joinErr || 'רגע אחד…')}</p>` })}
-    <div class="body">${joinErr ? (store.get('pendingJ') ? `<button class="btn soft" id="again">${I.refresh}לנסות שוב</button>` : `<button class="btn soft" id="ok">${I.check}הבנתי</button>`) : ''}</div>`;
+  app.innerHTML = page('', 'מצטרפים למעון', joinErr ? (store.get('pendingJ') ? `<button class="btn soft" id="again">${I.refresh}לנסות שוב</button>` : `<button class="btn soft" id="ok">${I.check}הבנתי</button>`) : '', esc(joinErr || 'רגע אחד…'));
   if ($('#again')) $('#again').onclick = () => { joinErr = ''; render(); finishJoin().then(() => render()); };
   if ($('#ok')) $('#ok').onclick = () => { joinErr = ''; render(); };
 }
 function welcomeScreen() {
-  app.innerHTML = `
-    ${hero({ kind: 'setup', body: '<h1>ברוכים הבאים</h1><p>דיווח יציאה וחזרה מטיולים בגן ובמעון</p>' })}
-    <div class="body">
-      <button class="dashlink" id="asM"><span class="chi v">${I.home}</span><span><b>אני מנהלת</b><small>כניסה עם מייל וסיסמה, או הרשמה בפעם הראשונה</small></span><i>‹</i></button>
-      <section class="card">
-        ${head(I.link, 'אני גננת', 'לוחצים על הקישור שהמנהלת שלחה בוואטסאפ, או מדביקים אותו כאן', 'g')}
-        <div class="addrow">${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}<button type="button" class="sq" id="pasteOk" aria-label="פתיחה">${I.check}</button></div>
-      </section>
-      <button class="dashlink" id="asV"><span class="chi o">${I.radar}</span><span><b>אני קב"ט</b><small>לוח אחד לכל הגנים והמעונות ששלחו לי קישור</small></span><i>‹</i></button>
-    </div>`;
+  app.innerHTML = `<div class="pg welcome"><div class="body">${brand()}
+      <h1 class="pt">איך נכנסים?</h1>
+      <div class="opts">
+        ${opt('id="asM"', I.home, 'אני מנהלת', 'מקימה את המעון, הגנים והגננות')}
+        ${opt('id="asV"', I.radar, 'אני קב"ט', 'רואה את כל הגנים בלוח אחד')}
+        ${opt('id="asT"', I.users, 'אני גננת', 'מדווחת על יציאה וחזרה מטיול')}
+      </div>
+      <p class="priv">${I.lock}בלי שמות של ילדים: רק מספרים, יעד ושעות</p>
+    </div></div>`;
   $('#asM').onclick = () => { setRole('manager'); render(); };
   $('#asV').onclick = () => { setRole('viewer'); render(); };
-  const go = () => {
-    const v = $('#paste').value.trim(), h = v.includes('#') ? v.slice(v.indexOf('#')) : '';
-    if (!takeLink(h)) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
-    render(); finishJoin().then(() => render());
+  $('#asT').onclick = () => {
+    const sheet = openSheet(`${head(I.link, 'כניסת גננת', 'לוחצים על הקישור שהמנהלת שלחה בוואטסאפ. לא נפתח? מדביקים אותו כאן')}
+      ${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}
+      <button class="btn" id="pasteOk">כניסה</button><button class="btn sec" id="pasteNo">סגירה</button>`, 'כניסת גננת');
+    $('#pasteNo').onclick = sheet.close;
+    const go = () => {
+      const v = $('#paste').value.trim(), h = v.includes('#') ? v.slice(v.indexOf('#')) : '';
+      if (!takeLink(h)) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
+      sheet.remove(); render(); finishJoin().then(() => render());
+    };
+    $('#pasteOk').onclick = go;
+    $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+    $('#paste').focus();
   };
-  $('#pasteOk').onclick = go;
-  $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
 }
 const authMsg = e => ({
   'auth/invalid-credential': 'המייל או הסיסמה לא נכונים', 'auth/wrong-password': 'המייל או הסיסמה לא נכונים', 'auth/user-not-found': 'אין חשבון עם המייל הזה. לוחצים "הרשמה"',
@@ -446,21 +464,19 @@ function loginScreen() {
   let mode = 'in';
   const draw = () => {
     app.innerHTML = `
-      ${hero({ kind: 'setup', sub: role() === 'viewer' ? 'כניסת קב"ט' : 'כניסת מנהלת', body: `<h1>${mode === 'in' ? 'כניסה' : 'הרשמה'}</h1><p>${mode === 'in' ? 'אותו מייל וסיסמה בכל טלפון ומחשב' : 'פעם אחת. אחר כך נכנסים מכל טלפון ומחשב'}</p>` })}
+      <div class="pg">${topbar(role() === 'viewer' ? 'כניסת קב"ט' : 'כניסת מנהלת', '', '', backBtn('notM'))}
       <div class="body">
+        <div class="seg2" role="tablist">${[['in', 'כניסה'], ['up', 'הרשמה']].map(([k, l]) => `<button type="button" role="tab"${k === mode ? ' class="on" aria-selected="true"' : ' id="mode" aria-selected="false"'}>${l}</button>`).join('')}</div>
+        <p class="psub">${mode === 'in' ? 'אותו מייל וסיסמה בכל טלפון ומחשב' : 'נרשמים פעם אחת, ואחר כך נכנסים מכל טלפון ומחשב'}</p>
         ${store.get('pendingM') ? `<div class="warn soft">${I.users}<span>קיבלת הזמנה לנהל מעון. נכנסים או נרשמים, וההצטרפות תהיה לבד</span></div>` : ''}
         ${store.get('pendingV') ? `<div class="warn soft">${I.radar}<span>קיבלת קישור ללוח הטיולים. נכנסים או נרשמים, והמקום יתווסף ללוח שלך לבד</span></div>` : ''}
         <section class="card">
           <div class="field"><label class="lbl" for="em">מייל</label>${inp(I.link, '<input id="em" type="email" dir="ltr" autocomplete="email" inputmode="email" placeholder="name@example.com">')}</div>
           <div class="field"><label class="lbl" for="pw">סיסמה</label>${inp(I.lock, `<input id="pw" type="password" dir="ltr" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" placeholder="${mode === 'in' ? '' : '6 תווים לפחות'}">`)}</div>
-          <button class="btn" id="go">${I.check}${mode === 'in' ? 'כניסה' : 'הרשמה'}</button>
+          <button class="btn" id="go">${mode === 'in' ? 'כניסה' : 'הרשמה'}</button>
+          ${mode === 'in' ? '<div class="center"><button class="link" id="forgot">שכחתי סיסמה</button></div>' : ''}
         </section>
-        <div class="foot">
-          <button class="link" id="mode">${mode === 'in' ? 'פעם ראשונה? הרשמה' : 'כבר יש לי חשבון: כניסה'}</button>
-          ${mode === 'in' ? '<button class="link" id="forgot">שכחתי סיסמה</button>' : ''}
-          <button class="link" id="notM">אני גננת</button>
-        </div>
-      </div>`;
+      </div></div>`;
     const em = $('#em'), pw = $('#pw');
     em.value = draw.em || '';
     $('#mode').onclick = () => { draw.em = em.value; mode = mode === 'in' ? 'up' : 'in'; draw(); };
@@ -495,11 +511,12 @@ async function afterSignIn() {
 }
 const fmtCode = c => (c.match(/.{1,4}/g) || []).join('-');
 function orgsScreen() {
-  app.innerHTML = `${hero({ kind: 'setup', sub: fb.email(), body: '<h1>הגנים שלי</h1>' })}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
-    <section class="card">${head(I.lock, 'יש לי קוד מהקב"ט', 'מקלידים את הקוד שהקב"ט שלח, והגן נפתח אצלך', 'v')}
+  app.innerHTML = `<div class="pg">${pageHead(esc(fb.email()), 'הגנים שלי')}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
+    <h2 class="sec-t">גן חדש</h2><section class="card">${head(I.lock, 'יש לי קוד מהקב"ט', 'מקלידים את הקוד, והגן נפתח אצלך')}
       <div class="addrow">${inp(I.lock, '<input id="code" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx">')}<button type="button" class="sq" id="codeOk" aria-label="כניסה">${I.check}</button></div>
     </section>
-    <div class="foot"><button class="link" id="new">${I.plus}אין לי קוד: פתיחת גן או מעון לבד</button><button class="link" id="out">יציאה מהחשבון</button></div></div>`;
+    <button class="btn sec" id="new">${I.plus}אין לי קוד: פתיחת גן או מעון</button>
+    <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div></div></div>`;
   $('#new').onclick = () => { fresh = true; render(); };
   $('#out').onclick = signOutAll;
   const go = async () => {
@@ -516,12 +533,12 @@ function orgsScreen() {
   $('#code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   fb.myOrgs().then(list => {
     if (screen !== 'orgs') return;
-    $('#list').innerHTML = list.map((o, i) => `<button class="dashlink" data-o="${i}"><span class="chi g">${I.home}</span><span><b>${esc(o.name)}</b><small>${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות</small></span><i>‹</i></button>`).join('');
+    $('#list').innerHTML = list.length ? `<h2 class="sec-t">הגנים שלי</h2><div class="opts">${list.map((o, i) => opt(`data-o="${i}"`, I.home, esc(o.name), `${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות`)).join('')}</div>` : '';
     app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { const o = list[+b.dataset.o]; org = o; LS.set('org:' + o.oid, o); setOrg(o.oid, 'manager'); cfg = toCfg(o); mtab = 'dash'; render(); });
   }, () => { $('#list').innerHTML = '<p class="hint">אין חיבור לאינטרנט</p>'; });
 }
 async function signOutAll() {
-  if (!confirm('לצאת מהחשבון בטלפון הזה?')) return;
+  if (!await ask({ title: 'לצאת מהחשבון?', text: 'רק בטלפון הזה. אפשר להיכנס שוב עם המייל והסיסמה', ok: 'יציאה מהחשבון' })) return;
   watch.off?.(); await fb.signOut().catch(() => {});
   if (oid) store.del('org:' + oid);
   store.del('oid'); oid = ''; org = null; cfg = null; setRole(null); fresh = false; mtab = 'dash';
@@ -539,45 +556,49 @@ function setupScreen() {
   // the security officer opened this place: he sets where the reports go
   const locked = !isNew && !!org.owner && org.owner !== fb.user()?.uid;
   app.innerHTML = `
-    ${hero({ kind: 'setup', sub: isNew ? 'מעון חדש' : 'הגדרות המעון', body: `<h1>${isNew ? 'פתיחת מעון' : 'הגדרות'}</h1><p>${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי לשלוח קישור חדש'}</p>` })}
+    <div class="pg">${pageHead(isNew ? 'מעון חדש' : esc(c.name), isNew ? 'פתיחת מעון' : 'הגדרות')}
+    <p class="psub">${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי קישור חדש'}</p>
     <div class="body">
-      ${isNew ? '' : '<div id="invite"></div>'}
+      ${isNew ? '' : '<h2 class="sec-t">שיתוף</h2><div id="invite"></div>'}
+      <h2 class="sec-t">המעון והגנים</h2>
       <section class="card">
-        ${head(I.home, 'שם הגן או המעון', 'השם יופיע בכל הודעה')}
+        ${head(I.home, 'שם הגן או המעון')}
         ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.name)}" placeholder="למשל: גן החצב, או מעון השקד">`)}
       </section>
       <section class="card">
-        ${head(I.home, 'הגנים במעון', 'לא חובה. מוסיפים כל גן והגיל שלו, ואז בוחרים לכל גננת את הגן שלה', 'o')}
+        ${head(I.kid, 'הגנים במעון', 'לא חובה. שם הגן והגיל')}
         <div class="chips" id="gChips"></div>
         <div class="addrow">${inp(I.home, '<input id="gName" maxlength="40" placeholder="שם הגן, למשל: גן חצב">')}<button type="button" class="sq" id="gAdd" aria-label="הוספת גן">${I.plus}</button></div>
         ${inp(I.kid, '<input id="gAge" maxlength="20" placeholder="גיל, לא חובה. למשל: 2–3">')}
       </section>
+      <h2 class="sec-t">גננות ודיווחים</h2>
       <section class="card">
-        ${head(I.users, 'הגננות', 'גננת חדשה יכולה גם להוסיף את עצמה', 'p')}
+        ${head(I.users, 'הגננות', groups.length ? 'ליד כל גננת בוחרים את הגן שלה' : 'גננת חדשה יכולה גם להוסיף את עצמה')}
         <div class="chips" id="chips"></div>
         <div class="addrow">${inp(I.plus, '<input id="teachers" placeholder="שם של גננת">')}<button type="button" class="sq" id="tAdd" aria-label="הוספה">${I.plus}</button></div>
       </section>
       <section class="card">
-        ${head(I.wa, 'לאן נשלחות ההודעות', locked ? 'הקב"ט קובע את המספר. כשהוא משנה אותו, השינוי מגיע לכולם לבד' : 'מספר הקב"ט או המנהלת. אם משאירים ריק, הגננת בוחרת למי לשלוח', 'g')}
+        ${head(I.wa, 'לאן נשלחות ההודעות', locked ? 'הקב"ט קובע את המספר' : 'מספר הקב"ט או המנהלת. ריק: הגננת בוחרת')}
         <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch=""${locked ? ' disabled' : ''}>וואטסאפ</button><button type="button" data-ch="sms"${locked ? ' disabled' : ''}>הודעה רגילה (SMS)</button></div>
         ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(telShow(c.phone || ''))}" placeholder="${locked ? 'עוד אין מספר' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
       </section>
       <section class="card">
-        ${head(I.wa, 'הוואטסאפ שלך', 'לא חובה. כך הקב"ט יוכל לשלוח לך הודעה כשקבוצה מאחרת. כשמשנים, המספר מתעדכן אצלו לבד', 'p')}
+        ${head(I.users, 'הוואטסאפ שלך', 'לא חובה. כך הקב"ט יוכל לפנות אלייך כשקבוצה מאחרת')}
         ${inp(I.wa, `<input id="mph" inputmode="tel" dir="ltr" value="${esc(telShow((!isNew && org?.mph) || ''))}" placeholder="050-1234567">`)}
       </section>
       <section class="card">
-        ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"', 'o')}
+        ${head(I.bell, 'תזכורת לגננת', 'אחרי כמה זמן להזכיר לסמן "חזרנו"')}
         <div class="seg" id="seg">${REMIND.map(([m, t]) => `<button type="button" data-r="${m}">${t}</button>`).join('')}</div>
         <div class="hint">אם הגננת רושמת שעת חזרה משוערת, התזכורת תגיע בשעה הזו.</div>
       </section>
-      <button class="btn" id="save">${I.check}${isNew ? 'פתיחת המעון' : 'שמירה'}</button>
+      <div class="savebar"><button class="btn" id="save">${isNew ? 'פתיחת המעון' : 'שמירת השינויים'}</button></div>
+      ${!isNew && cfg?.t ? `<button class="btn sec" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
       <div class="foot">
         ${isNew && oid && org ? '<button class="link" id="cancelNew">ביטול</button>' : ''}
         ${isNew ? '' : '<button class="link" id="orgs">מעון אחר</button>'}
         <button class="link" id="out">יציאה מהחשבון (${esc(fb.email())})</button>
       </div>
-    </div>
+    </div></div>
     ${isNew ? '' : tabs('setup')}`;
   bindTabs();
   const drawChips = () => {
@@ -614,6 +635,7 @@ function setupScreen() {
   $('#teachers').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNames(); } };
   $('#teachers').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addNames(t); } });
   $('#out').onclick = signOutAll;
+  if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
   if ($('#orgs')) $('#orgs').onclick = () => { watch.off?.(); store.del('oid'); oid = ''; org = null; cfg = null; render(); };
   if ($('#cancelNew')) $('#cancelNew').onclick = () => { fresh = false; render(); };
   $('#save').onclick = async () => {
@@ -648,23 +670,23 @@ async function inviteCard() {
   let k = null;
   try { k = await fb.getKeys(oid); } catch { /* offline */ }
   if (!box?.isConnected) return;
-  if (!k) { box.innerHTML = `<section class="card">${head(I.link, 'קישור לגננות', 'אין חיבור. הקישור יופיע כשיחזור', 'g')}</section>`; return; }
+  if (!k) { box.innerHTML = `<section class="card">${head(I.link, 'קישור לגננות', 'אין חיבור. הקישור יופיע כשיחזור')}</section>`; return; }
   const tl = inviteLink(k.tk, 't'), ml = inviteLink(k.mk, 'm');
   box.innerHTML = `<section class="card">
-      ${head(I.link, 'קישור לגננות', 'שולחים פעם אחת לקבוצת הגננות. כל גננת פותחת אותו פעם אחת, ומאז מקבלת כל שינוי לבד', 'g')}
+      ${head(I.link, 'קישור לגננות', 'שולחים פעם אחת לקבוצת הגננות')}
       <button class="btn ok" id="waT">${I.wa}שליחה לגננות בוואטסאפ</button>
-      <div class="foot"><button class="link" id="cpT">${I.copy}העתקת הקישור</button><button class="link" id="rotT">${I.refresh}גננת עזבה? ניתוק כל הגננות וקישור חדש</button></div>
+      <div class="acts"><button class="link" id="cpT">${I.copy}העתקה</button><button class="link danger" id="rotT">${I.refresh}גננת עזבה? ניתוק וקישור חדש</button></div>
     </section>
     ${org.owner ? '' : `<section class="card">
-      ${head(I.radar, 'קישור לקב"ט', 'הקב"ט פותח את הקישור, נרשם, ורואה את הטיולים שלכם בלוח שלו יחד עם שאר הגנים. הוא רק צופה, בלי לשנות', 'o')}
-      <div class="foot"><button class="link" id="waV">${I.wa}שליחה לקב"ט בוואטסאפ</button><button class="link" id="cpV">${I.copy}העתקה</button></div>
+      ${head(I.radar, 'קישור לקב"ט', 'הקב"ט רואה את הטיולים בלוח שלו, בלי לשנות')}
+      <div class="acts"><button class="link" id="waV">${I.wa}שליחה בוואטסאפ</button><button class="link" id="cpV">${I.copy}העתקה</button></div>
     </section>
     <section class="card">
-      ${head(I.users, 'עוד מנהלת', 'מנהלת נוספת פותחת את הקישור, נרשמת, ורואה את אותו לוח והגדרות', 'v')}
-      <div class="foot"><button class="link" id="waM">${I.wa}שליחת הזמנה בוואטסאפ</button><button class="link" id="cpM">${I.copy}העתקה</button></div>
+      ${head(I.users, 'עוד מנהלת', 'מנהלת נוספת נרשמת ורואה את אותו לוח')}
+      <div class="acts"><button class="link" id="waM">${I.wa}שליחת הזמנה בוואטסאפ</button><button class="link" id="cpM">${I.copy}העתקה</button></div>
     </section>`}`;
   $('#rotT').onclick = async () => {
-    if (!confirm('לנתק את כל הטלפונים של הגננות? הקישור הישן יפסיק לעבוד, ושולחים לקבוצה את הקישור החדש. גננת שעזבה לא תקבל אותו')) return;
+    if (!await ask({ title: 'לנתק את כל הגננות?', text: 'הקישור הישן יפסיק לעבוד. אחר כך שולחים לקבוצה את הקישור החדש, וגננת שעזבה לא תקבל אותו', ok: 'ניתוק וקישור חדש', danger: true })) return;
     try { await fb.kickTeachers(oid); inviteCard(); toast('הגננות נותקו. עכשיו שולחים לקבוצה את הקישור החדש'); } catch { toast('אין חיבור'); }
   };
   const msgT = `שלום! זה הקישור לדיווח על טיולים ב${org.name}. פותחים פעם אחת, בוחרים את השם, ומאז האפליקציה זוכרת:\n${tl}`;
@@ -681,36 +703,28 @@ async function inviteCard() {
 }
 
 function pickScreen() {
-  app.innerHTML = `
-    ${hero({ kind: 'pick', body: `<h1>מי את?</h1><p>בוחרים פעם אחת, והאפליקציה זוכרת</p>` })}
+  app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || 'יוצאים לטיול'), 'גננת')}
     <div class="body">
+      <h1 class="pt">מי את?</h1><p class="psub">בוחרים פעם אחת, והאפליקציה זוכרת</p>
       <div class="names">
-        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)};animation-delay:${60 + i * 50}ms">${avatar(t, 'lg')}<b>${esc(t)}</b>${(cfg?.g || []).find(g => (g.t || []).includes(t)) ? `<small>${esc((cfg.g.find(g => (g.t || []).includes(t))).n)}</small>` : ''}${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
-        <button class="name add" id="add" style="animation-delay:${60 + teachers().length * 50}ms"><span class="av lg">${I.plus}</span><b>אני חדשה</b></button>
+        ${teachers().map((t, i) => `<button class="name" data-i="${i}" style="--c:${color(t)}">${avatar(t, 'lg')}<b>${esc(t)}</b>${(cfg?.g || []).find(g => (g.t || []).includes(t)) ? `<small>${esc((cfg.g.find(g => (g.t || []).includes(t))).n)}</small>` : ''}${extras().includes(t) && !(cfg?.teachers || []).includes(t) ? `<span class="del" data-del="${i}" role="button" aria-label="מחיקה">${I.x}</span>` : ''}</button>`).join('')}
+        <button class="name add" id="add"><span class="av lg">${I.plus}</span><b>אני חדשה</b></button>
       </div>
-      <div class="foot"><button class="link" id="admin">${I.gear}כניסת מנהלת</button></div>
-    </div>`;
-  app.querySelectorAll('[data-del]').forEach(x => x.onclick = e => {
+    </div></div>`;
+  app.querySelectorAll('[data-del]').forEach(x => x.onclick = async e => {
     e.stopPropagation();
     const n = teachers()[+x.dataset.del];
-    if (!confirm(`למחוק את ${n} מהרשימה?`)) return;
+    if (!await ask({ title: `למחוק את ${esc(n)} מהרשימה?`, text: 'רק מהטלפון הזה', ok: 'מחיקה', danger: true })) return;
     LS.set('extraTeachers', extras().filter(t => t !== n));
     render();
   });
   app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { setMe(teachers()[+b.dataset.i]); render(); });
   $('#add').onclick = () => {
-    const sheet = document.createElement('div');
-    sheet.className = 'sheet';
-    sheet.innerHTML = `<div class="card"><div class="grab"></div>
-      ${head(I.plus, 'הוספת השם שלך', 'השם יישמר בטלפון הזה', 'p')}
+    const sheet = openSheet(`${head(I.plus, 'הוספת השם שלך', 'השם יישמר בטלפון הזה')}
       ${inp(I.users, `<input id="newName" maxlength="${NAME_MAX}" placeholder="השם שלך" autocomplete="given-name">`)}
-      <button class="btn" id="addOk">${I.check}הוספה</button>
-      <div class="center"><button class="link" id="addNo">ביטול</button></div></div>`;
-    document.body.appendChild(sheet);
+      <button class="btn" id="addOk">הוספה</button><button class="btn sec" id="addNo">ביטול</button>`, 'הוספת השם שלך');
     $('#newName').focus();
-    const close = () => { sheet.classList.add('out'); setTimeout(() => sheet.remove(), 200); };
-    sheet.onclick = e => { if (e.target === sheet) close(); };
-    $('#addNo').onclick = close;
+    $('#addNo').onclick = sheet.close;
     const ok = () => {
       if (!sheet.isConnected) return;
       const n = cleanName($('#newName').value);
@@ -721,7 +735,6 @@ function pickScreen() {
     $('#addOk').onclick = ok;
     $('#newName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
   };
-  $('#admin').onclick = () => { setRole('manager'); render(); };
 }
 
 function homeScreen() {
@@ -732,8 +745,9 @@ function homeScreen() {
   const mine = gs.find(g => (g.t || []).includes(me()))?.n;
   let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
   app.innerHTML = `
-    ${hero({ kind: 'home', user: me(), body: `<p class="pre">${greet},</p><h1>${esc(me())}</h1>` })}
+    <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`)}
     <div class="body">
+      <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
       <section class="card">
         ${gs.length ? `<div class="field"><span class="lbl" id="grpL">איזה גן יוצא?</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
         <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" maxlength="80" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
@@ -746,8 +760,8 @@ function homeScreen() {
           <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
           ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
       </section>
-      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${standalone() ? '' : `<p class="inst">${I.home}${isIOS ? 'להוספה למסך הבית: ב-Safari לוחצים על כפתור השיתוף ואז "הוספה למסך הבית"' : 'להוספה למסך הבית: בתפריט הדפדפן (⋮) בוחרים "התקנה" או "הוספה למסך הבית"'}</p>`}<button class="link" id="switch">${I.swap}לא ${esc(me())}? החלפת גננת</button></div>
-    </div>
+      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${standalone() ? '' : `<p class="inst">${I.home}${isIOS ? 'להוספה למסך הבית: ב-Safari לוחצים על כפתור השיתוף ואז "הוספה למסך הבית"' : 'להוספה למסך הבית: בתפריט הדפדפן (⋮) בוחרים "התקנה" או "הוספה למסך הבית"'}</p>`}</div>
+    </div></div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
   $('#switch').onclick = () => { setMe(null); render(); };
@@ -808,24 +822,20 @@ const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v)
 function tripScreen() {
   const t = getTrip();
   app.innerHTML = `
-    ${hero({ theme: 'sun', kind: 'trip', user: t.by, body: `
-      <span class="pill"><span class="dot"></span>${t.grp ? esc(t.grp) + ' · ' : ''}בטיול עכשיו</span>
-      <h1 class="dest">${esc(t.dest)}</h1>
-      <div class="stats">
-        <div class="stat"><b>${t.kids}</b><span>ילדים</span></div>
-        <div class="stat"><b>${when(t.start)}</b><span>יצאתם</span></div>
-        <div class="stat"><b>${when(remindAt(t), t.start)}</b><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span></div>
-      </div>
-      <p class="since">בטיול כבר <b class="timer" id="timer">${clock(Date.now() - t.start)}</b></p>
-      <div id="late"></div>` })}
+    <div class="pg">${topbar(esc(cfg?.gan || ''), 'בטיול', who(t.by))}
     <div class="body">
+      ${status('out', `${I.bus}${t.grp ? esc(t.grp) + ' · ' : ''}בטיול עכשיו`, `
+        <h1 class="dest">${esc(t.dest)}</h1>
+        <p class="meta">${t.kids} ילדים · ${t.staff} אנשי צוות</p>
+        <div class="times"><div><span>יצאתם</span><b>${when(t.start)}</b></div><div><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span><b>${when(remindAt(t), t.start)}</b></div><div><span>בחוץ כבר</span><b class="timer" id="timer">${clock(Date.now() - t.start)}</b></div></div>
+        <div id="late"></div>`)}
       <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
       <div class="foot">
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
         <button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button>
-        <button class="link" id="cancel">ביטול הטיול</button>
+        <button class="link danger" id="cancel">ביטול הטיול</button>
       </div>
-    </div>
+    </div></div>
     <div class="dock"><button class="btn big ok" id="back"><span class="bi">${I.check}</span><span id="backL">חזרנו לגן</span></button></div>`;
   bindSteppers();
   const backLabel = () => {
@@ -856,6 +866,9 @@ function tripScreen() {
     if (String(v).trim() === '') return toast('כמה ילדים חזרו?');
     if (isNaN(back)) return toast('מספר הילדים צריך להיות מספר שלם');
     if (back > MAX_COUNT) return toast('מספר הילדים גדול מדי');
+    // a short return cannot be taken back once sent: she confirms the count first
+    if (back < t.kids && !await ask({ title: `חזרו ${back} מתוך ${t.kids} ילדים?`, text: `חסרים ${t.kids - back}. ההודעה תישלח מיד למנהלת ולקב"ט, ואי אפשר לשנות אותה אחר כך`, ok: `כן, חזרו ${back} ילדים`, no: 'רגע, סופרים שוב', danger: true })) return;
+    if (!getTrip() || getTrip().start !== t.start) return render();
     const now = Date.now();
     const warn = back !== t.kids ? `\n⚠️ *שימו לב: יצאו ${t.kids} ילדים וחזרו ${back}*` : '';
     const msg = `✅ *חזרנו מהטיול*\n${placeLines(t)}\nגננת: ${me() || t.by}\nיעד: ${t.dest}\nילדים שחזרו: ${back} מתוך ${t.kids}\nשעת חזרה: ${when(now, t.start)} (משך הטיול: ${dur(now - t.start)})` + warn;
@@ -871,27 +884,24 @@ function tripScreen() {
     if (store.get('nextJ')) finishJoin().then(() => render());
   };
   $('#resend').onclick = () => sendWhatsApp(outMsg(t));
-  $('#cancel').onclick = () => { if (confirm('לבטל את הטיול בלי לשלוח הודעה?')) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); if (store.get('nextJ')) finishJoin().then(() => render()); } };
+  $('#cancel').onclick = async () => { if (await ask({ title: 'לבטל את הטיול?', text: 'הטיול יימחק מהלוח ולא תישלח הודעה. משתמשים בזה רק אם לא יצאתם בפועל', ok: 'ביטול הטיול', no: 'השארת הטיול', danger: true }) && getTrip()?.start === t.start) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); if (store.get('nextJ')) finishJoin().then(() => render()); } };
 }
 
 function doneScreen() {
   const d = LS.get('lastDone') || {};
   const miss = d.kids != null && d.back !== d.kids;
-  const conf = Array.from({ length: 22 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 7) * 0.12}s;--h:${['#ffd166', '#fff', '#ff6b9d', '#7c6cff', '#5eead4'][i % 5]};--r:${(i * 29) % 360}deg"></i>`).join('');
-  app.innerHTML = `
-    ${hero({ theme: miss ? 'red' : 'mint', kind: 'done', user: me(), body: `
-      ${miss ? '' : `<div class="confetti">${conf}</div>`}
-      <div class="big-ic">${miss ? I.alert : I.check}</div>
-      <h1>${miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
-      <p>${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}` : (cfg?.ch === 'sms' ? 'הודעת החזרה נפתחה בהודעות' : 'הודעת החזרה נפתחה בוואטסאפ')}</p>` })}
+  const short = d.kids != null && d.back < d.kids;
+  app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || ''), 'סיום טיול', me() ? who(me()) : '')}
     <div class="body">
+      ${status(miss ? 'bad' : 'ok', miss ? `${I.alert}דורש טיפול` : `${I.check}הדיווח נשלח`, `<h1>${short ? 'חזרתם עם פחות ילדים' : miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
+        <p class="meta">${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}${short ? '. מתקשרים מיד למנהלת' : ''}` : (cfg?.ch === 'sms' ? 'הודעת החזרה נפתחה בהודעות' : 'הודעת החזרה נפתחה בוואטסאפ')}</p>`)}
       <section class="card sum">
         <div><span>יעד</span><b>${esc(d.dest || '')}</b></div>
         <div><span>ילדים</span><b>${d.back ?? ''}${d.kids != null ? ` / ${d.kids}` : ''}</b></div>
         <div><span>משך</span><b>${d.took ? dur(d.took) : ''}</b></div>
       </section>
       <div class="foot"><button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button></div>
-    </div>
+    </div></div>
     <div class="dock"><button class="btn big go" id="new"><span class="bi">${I.bus}</span>טיול חדש</button></div>`;
   $('#new').onclick = () => { LS.set('showDone', null); render(); };
   $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
@@ -906,7 +916,7 @@ const tripCard = (t, now = Date.now()) => `<article class="gc ${isLate(t, now) ?
   </article>`;
 const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
 // ---------- dashboards: numbers, filters and a colored tile for every class ----------
-const RANK = { late: 0, miss: 1, out: 2, in: 3 };
+const RANK = { miss: 0, late: 1, out: 2, in: 3 };
 const ST_TXT = { late: 'מאחרים', miss: 'חזרו עם פחות ילדים', out: 'בטיול', in: 'במעון' };
 // one unit per class of a place (or the place itself when it has none), with its open trips and today's missing-child returns
 function unitsOf(p, ts, now) {
@@ -914,7 +924,7 @@ function unitsOf(p, ts, now) {
   const mk = (n, a, mine) => {
     const out = ts.filter(t => t.status === 'out' && mine(t)).sort((x, y) => x.start - y.start);
     const miss = ts.filter(t => mine(t) && missing(t) && sameDay(t.at, now));
-    const st = out.some(t => isLate(t, now)) ? 'late' : miss.length ? 'miss' : out.length ? 'out' : 'in';
+    const st = miss.length ? 'miss' : out.some(t => isLate(t, now)) ? 'late' : out.length ? 'out' : 'in';
     return { pid: p.oid, place: p.name || '', n, a, out, miss, st, kids: out.reduce((s, t) => s + (t.kids || 0), 0) };
   };
   const list = gs.map(g => mk(g.n, g.a || '', t => t.grp === g.n));
@@ -924,7 +934,7 @@ function unitsOf(p, ts, now) {
   return list;
 }
 const unitName = u => u.n ? grpLabel(u.n, u.a) : u.place;
-const unitText = u => u.st === 'late' ? 'מאחרים לחזור' : u.st === 'miss' ? u.miss.map(t => `חזרו ${t.back} מתוך ${t.kids} ילדים`).join(', ')
+const unitText = u => u.st === 'miss' ? u.miss.map(t => `חזרו ${t.back} מתוך ${t.kids} ילדים`).join(', ') : u.st === 'late' ? 'מאחרים לחזור'
   : u.st === 'out' ? `בטיול, ${u.kids} ילדים · ${esc(u.out.map(t => t.dest).join(', '))}` : 'במעון';
 const bad = u => u.st === 'late' || u.st === 'miss';
 const FS = [['all', 'הכל'], ['bad', 'דורש טיפול'], ['out', 'בטיול'], ['in', 'במעון']];
@@ -935,8 +945,7 @@ const unitRow = (u, i) => `<div class="rr ${bad(u) ? 'bad' : ''}" id="u${i}"><sp
 const kpi = (k, v, l, ic, f, cls = '') => `<button type="button" class="kpi ${cls} ${f.s === k ? 'on' : ''}" data-kf="${k}" aria-pressed="${f.s === k}"><i>${ic}</i><span><b>${v}</b>${l}</span></button>`;
 function kpisHtml(us, ts, f, now) {
   const out = us.filter(u => u.out.length).length, kids = us.reduce((s, u) => s + u.kids, 0), b = us.filter(bad).length;
-  const today = ts.filter(t => t.status !== 'cancel' && sameDay(t.start, now)).length;
-  return `<section class="kpis">${kpi('out', out, 'כיתות בטיול', I.bus, f, out ? 'amb' : '')}${kpi('kids', kids, 'ילדים בחוץ', I.kid, f)}${kpi('bad', b, 'דורש טיפול', I.alert, f, b ? 'red' : '')}${kpi('today', today, 'טיולים היום', I.cal, f)}</section>`;
+  return `<section class="kpis">${kpi('bad', b, 'דורש טיפול', I.alert, f, b ? 'red' : '')}${kpi('out', out, 'כיתות בטיול', I.bus, f, out ? 'amb' : '')}${kpi('kids', kids, 'ילדים בחוץ', I.kid, f)}</section>`;
 }
 // search, status chips, and for many places or ages: a place and an age list
 function filterHtml(us, f, places) {
@@ -997,19 +1006,17 @@ function dashScreen() {
     const now = Date.now(), y = scrollY, ts = trips || [];
     const out = ts.filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
     const back = ts.filter(t => t.status === 'back' && sameDay(t.at)).sort((a, b) => b.at - a.at);
-    const late = out.filter(t => isLate(t, now));
+    const late = out.filter(t => isLate(t, now)), shortN = back.filter(missing).length;
     const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
-    const theme = !trips ? 'wait' : late.length ? 'red' : out.length ? 'amber' : 'green';
-    const title = !trips ? 'טוען…' : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
+    const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
+    const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
-    const sub = !trips ? '' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
-    redraw(() => app.innerHTML = `<div class="db">
-      <header class="dbt"><div><small>לוח מנהלת</small><b>${esc(cfg?.gan || 'המעון')}</b></div>
-        <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
-      <section class="bs ${theme}"><span class="bi2">${late.length ? I.alert : out.length ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
+    const sub = !trips ? '' : shortN ? 'כדאי לבדוק מיד עם הגננת' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
+    redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(err))}
+      ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
       ${trips ? `${kpisHtml(us, ts, f, now)}
-      ${us.length > 1 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
+      ${us.length > 4 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
       ${many ? filterHtml(us, f) : ''}
       <div class="cols"><div>
       <h2 class="dh2">${(cfg?.g || []).length ? 'הגנים במעון' : 'מצב'}</h2>${shown.length ? `<section class="rl" id="grpBoard">${shown.map(([u, i]) => unitRow(u, i)).join('')}</section>` : '<p class="hint" id="grpBoard">אין כיתות שמתאימות לסינון</p>'}
@@ -1017,11 +1024,9 @@ function dashScreen() {
       ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}
       </div></div>` : ''}
-      ${cfg?.t ? `<button class="btn soft" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
     </div>${tabs('dash')}`);
     bindTabs();
     bindFilters(f, draw);
-    if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
     scrollTo(0, y);
   };
   draw();
@@ -1089,10 +1094,10 @@ function kabatScreen() {
     // no all-clear until every place's trips arrived, nor once a place's live updates stopped
     const unsure = !places || err || all.some(x => !x.loaded);
     const theme = unsure && !late && !miss ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
-    const title = unsure && !late && !miss ? (err ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
-      : miss ? 'חזרו עם פחות ילדים' : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
-    const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
-      : miss ? 'קבוצה חזרה עם פחות ילדים משיצאו. כדאי לבדוק מיד' : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
+    const title = unsure && !late && !miss ? (err ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : miss ? (miss === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${miss} קבוצות חזרו עם פחות ילדים`) : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
+      : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
+    const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : miss ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
+      : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
     // with many classes, the list shows only what is out or needs attention; the squares above show the rest
     const compact = us.length > 12 && !f.p && !f.q && f.s !== 'in';
@@ -1101,7 +1106,7 @@ function kabatScreen() {
       return r(a) - r(b) || a.name.localeCompare(b.name, 'he');
     });
     const list = compact ? order.filter(p => shown.some(([u]) => u.pid === p.oid && u.st !== 'in')) : order, calm = order.length - list.length;
-    return `<section class="bs ${theme}"><span class="bi2">${late || miss ? I.alert : out ? I.bus : I.check}</span><h1>${title}</h1><p>${sub}</p></section>
+    return `${strip(theme, late || miss ? I.alert : out ? I.bus : I.check, title, sub)}
       ${!places ? '' : !places.length ? `<button class="btn soft" id="toPlaces">${I.plus}פתיחת גן או מעון חדש</button>` : `
       ${kpisHtml(us, ts, f, now)}
       <h2 class="dh2">כל הכיתות במבט אחד <small>${places.length} גנים ומעונות · ${us.length} כיתות</small></h2>
@@ -1119,12 +1124,12 @@ function kabatScreen() {
       ...u.miss.map(t => `• ${nm(t)}: חזרו ${t.back} מתוך ${t.kids} ילדים`)]);
     if (!lines.length) return '';
     mmsg[p.oid] = `שלום, כאן הקב"ט. ב${p.name}:\n${lines.join('\n')}\nאפשר לעדכן מה קורה?`;
-    return p.mph ? `<button type="button" class="btn soft" data-mwa="${p.oid}">${I.wa}וואטסאפ למנהלת</button>`
+    return p.mph ? `<div class="acts2"><a class="btn sec" href="tel:+${esc(p.mph)}">${I.phone}חיוג למנהלת</a><button type="button" class="btn ok" data-mwa="${p.oid}">${I.wa}וואטסאפ</button></div>`
       : '<p class="hint">כדי לשלוח וואטסאפ למנהלת, היא צריכה להוסיף את המספר שלה בהגדרות</p>';
   };
   const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
         <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
-      <div class="foot"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button><button class="link" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
+      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button><button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   const placesHtml = () => {
     const q = pf.q.trim().toLowerCase(), list = (places || []).filter(p => !q || p.name.toLowerCase().includes(q) || (p.groups || []).some(g => String(g?.n).toLowerCase().includes(q)))
       .sort((a, b) => (b.owner === uid) - (a.owner === uid) || a.name.localeCompare(b.name, 'he'));
@@ -1135,7 +1140,7 @@ function kabatScreen() {
   };
   const repHtml = () => {
     const list = (rep.rows || []).filter(t => t.status !== 'cancel' && (!rep.p || t.pid === rep.p)).sort((a, b) => b.start - a.start);
-    return `<div class="seg"><button type="button" id="prev">‹ חודש קודם</button><b class="mon">${esc(monthName(rep.m))}</b><button type="button" id="next"${rep.m >= monthOf(Date.now()) ? ' disabled' : ''}>חודש הבא ›</button></div>
+    return `<div class="seg monb"><button type="button" id="prev">› הקודם</button><b class="mon">${esc(monthName(rep.m))}</b><button type="button" id="next"${rep.m >= monthOf(Date.now()) ? ' disabled' : ''}>הבא ‹</button></div>
       ${(places || []).length > 1 ? `<section class="flt"><div class="sels"><select id="rp" aria-label="דוח של גן אחד"><option value="">כל הגנים והמעונות</option>${places.map(p => `<option value="${esc(p.oid)}"${rep.p === p.oid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></section>` : ''}
       ${!rep.rows ? `<p class="hint">${rep.err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
       ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : '<p class="hint">אין טיולים בחודש הזה</p>'}`}`;
@@ -1144,9 +1149,7 @@ function kabatScreen() {
     if (screen !== 'kabat') return;
     const now = Date.now(), y = scrollY, t = tab();
     if (t === 'rep' && !rep.rows && !rep.err && places && rep.m !== rep.loading) { rep.loading = rep.m; loadRep(); return; }
-    redraw(() => app.innerHTML = `<div class="db wide">
-      <header class="dbt"><div><small>לוח קב"ט</small><b>${{ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות' }[t]}</b></div>
-        <span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span></header>
+    redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות' }[t], 'לוח קב"ט', live(err))}
       ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : repHtml()}
       <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
     </div>${ktabs(t)}`);
@@ -1166,7 +1169,7 @@ function kabatScreen() {
     app.querySelectorAll('[data-mwa]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.mwa); if (p?.mph && mmsg[p.oid]) location.href = 'https://wa.me/' + p.mph + '?text=' + encodeURIComponent(mmsg[p.oid]); });
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
     app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
-      const p = places.find(q => q.oid === b.dataset.tel), v = prompt(`לאיזה מספר יישלחו הדיווחים של ${p.name}?`, p.phone ? telShow(p.phone) : '');
+      const p = places.find(q => q.oid === b.dataset.tel), v = await ask({ title: 'לאן נשלחים הדיווחים?', text: `של ${esc(p.name)}. השינוי מגיע לכל הגננות והמנהלות לבד`, ok: 'שמירת המספר', input: { value: p.phone ? telShow(p.phone) : '', ph: '050-1234567', attrs: 'inputmode="tel" dir="ltr"' } });
       if (v === null) return;
       const ph = v.trim() ? normPhone(v) : '';
       if (v.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
@@ -1174,7 +1177,7 @@ function kabatScreen() {
     });
     app.querySelectorAll('[data-drop]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.drop);
-      if (!confirm(`להוציא את כל המנהלות של ${p.name} וליצור קוד חדש? הקוד הישן יפסיק לעבוד`)) return;
+      if (!await ask({ title: 'להוציא את כל המנהלות?', text: `של ${esc(p.name)}. הקוד הישן יפסיק לעבוד, ונוצר קוד חדש לשלוח למנהלת`, ok: 'הוצאה וקוד חדש', danger: true })) return;
       try { codes[p.oid] = await fb.dropManagers(p.oid); p.admins = [uid]; draw(); toast('המנהלות הוצאו. נוצר קוד חדש'); } catch { toast('אין חיבור'); }
     });
     scrollTo(0, y);
@@ -1207,7 +1210,6 @@ function csvDownload(list, m, withPlace = false) {
   document.body.appendChild(a); a.click(); a.remove();
 }
 // a month in numbers: totals, trips per gan, the usual destinations, and which weekdays they go out
-const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 function bars(rows) {
   const max = Math.max(1, ...rows.map(r => r[1]));
   return `<section class="rl bars">${rows.map(([l, v, sub, warn]) => `<div class="br"><b title="${esc(l)}">${esc(l)}</b><i style="--w:${Math.round(v / max * 100)}%"></i><span>${sub ?? v}${warn ? ` · <em>${warn}</em>` : ''}</span></div>`).join('')}</section>`;
@@ -1216,12 +1218,10 @@ function statsHtml(list, by, byTitle, top = 0) {
   const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
   const count = (key) => { const m = new Map(); for (const t of list) { const k = key(t); if (k) { const x = m.get(k) || []; x.push(t); m.set(k, x); } } return [...m].sort((a, b) => b[1].length - a[1].length); };
   const per = count(by), dests = count(t => String(t.dest || '').trim()).slice(0, 6);
-  const wd = DAYS.map((d, i) => [d, list.filter(t => new Date(t.start).getDay() === i).length]).filter((x, i) => i < 6 || x[1]);
   return `<section class="card sum4">${stat(list.length, 'טיולים')}${stat(list.reduce((a, t) => a + (t.kids || 0), 0), 'ילדים יצאו')}${stat(list.filter(t => isLate(t)).length, 'חזרו באיחור', 'o')}${stat(list.filter(missing).length, 'חזרו עם פחות ילדים', 'r')}</section>
     ${per.length > 1 || (per.length && by(per[0][1][0]) !== list[0]?.by) ? `<h2 class="dh2">${byTitle}</h2>${bars((top ? per.slice(0, top) : per).map(([k, l]) => { const lt = l.filter(t => isLate(t)).length, ms = l.filter(missing).length;
       return [k, l.length, `${l.length} טיולים · ${l.reduce((a, t) => a + (t.kids || 0), 0)} ילדים`, [lt && `${lt} באיחור`, ms && `${ms} עם פחות ילדים`].filter(Boolean).join(', ')]; }))}${top && per.length > top ? `<div class="center"><button type="button" class="link" id="more">כל ה-${per.length}</button></div>` : ''}` : ''}
-    ${dests.length ? `<div class="cols"><div><h2 class="dh2">יעדים נפוצים</h2>${bars(dests.map(([k, l]) => [k, l.length, `${l.length} טיולים`]))}</div>
-    <div><h2 class="dh2">לפי יום בשבוע</h2>${bars(wd.map(([d, v]) => ['יום ' + d, v, `${v} טיולים`]))}</div></div>` : ''}`;
+    ${dests.length ? `<h2 class="dh2">יעדים נפוצים</h2>${bars(dests.map(([k, l]) => [k, l.length, `${l.length} טיולים`]))}` : ''}`;
 }
 function histScreen() {
   let m = histScreen.m || monthOf(Date.now()), rows = null, err = false;
@@ -1232,9 +1232,9 @@ function histScreen() {
     const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp), f.g].filter(Boolean))];
     const q = f.q.trim().toLowerCase();
     const list = all.filter(t => (!f.g || t.grp === f.g) && (!q || [t.grp, t.by, t.dest].join(' ').toLowerCase().includes(q)));
-    redraw(() => app.innerHTML = `${hero({ kind: 'setup', sub: 'היסטוריה ודוחות', body: `<h1>${esc(monthName(m))}</h1>` })}
+    redraw(() => app.innerHTML = `<div class="pg">${topbar('דוחות', esc(cfg?.gan || ''))}
       <div class="body">
-        <div class="seg"><button type="button" id="prev">‹ חודש קודם</button><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>חודש הבא ›</button></div>
+        <div class="seg monb"><button type="button" id="prev">› הקודם</button><b class="mon">${esc(monthName(m))}</b><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>הבא ‹</button></div>
         ${!rows ? `<p class="hint">${err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `
         ${all.length > 5 || gs.length > 1 || f.q || f.g ? `<section class="flt">${inp(I.search, `<input id="hq" type="search" placeholder="חיפוש: גננת או יעד" value="${esc(f.q)}" aria-label="חיפוש">`)}
           ${gs.length > 1 || f.g ? `<div class="sels"><select id="hg" aria-label="סינון לפי גן"><option value="">כל הגנים</option>${gs.map(g => `<option${f.g === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}</section>` : ''}
@@ -1242,7 +1242,7 @@ function histScreen() {
         <h2 class="dh2">כל הטיולים</h2>
         ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
         ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : ''}`}
-      </div>${tabs('hist')}`);
+      </div></div>${tabs('hist')}`);
     bindTabs();
     $('#prev').onclick = () => { m = histScreen.m = shiftMonth(m, -1); load(); };
     $('#next').onclick = () => { m = histScreen.m = shiftMonth(m, 1); load(); };

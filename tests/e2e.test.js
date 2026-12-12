@@ -142,7 +142,7 @@ test("the manager's change reaches the teachers by itself, without a new link", 
 
 test('back with fewer children: WhatsApp warning, missing-child alert, board and history', async () => {
   await T.fill('#kidsBack', '10');
-  await T.tap('#back');
+  await T.tap('#back'); await sheetOk(T);
   await until(() => T.net.sent.length >= 2, 'back message');
   const msg = plain(T.net.sent.at(-1));
   assert.ok(msg.startsWith('https://wa.me/972527654321'), msg);
@@ -171,7 +171,7 @@ test('cancel removes the trip from the board; it is not in the history', async (
   await screenIs(T, 'trip');
   await M.tap('[data-tab="dash"]');
   await until(async () => (await M.textContent('#grpBoard')).includes('בטיול, 8 ילדים'), 'רימון out');
-  await T.tap('#cancel'); await screenIs(T, 'home');
+  await T.tap('#cancel'); await sheetOk(T); await screenIs(T, 'home');
   await until(async () => !(await M.textContent('#grpBoard')).includes('בטיול'), 'cancelled trip gone');
 });
 
@@ -301,10 +301,8 @@ test('the security officer opens a place and gives its manager a code; a new cod
   assert.equal(await P.inputValue('#phone'), '0501112233');
   assert.ok(await P.locator('#phone').isDisabled());
   assert.equal(await P.evaluate(o => fb.saveOrg(o, { phone: '972500000000' }).then(() => 'wrote', e => e.code), await P.evaluate(() => oid)), 'permission-denied');
-  K.removeAllListeners('dialog'); K.once('dialog', d => d.accept('052-9998877'));
-  await K.tap(`[data-tel="${pid}"]`);
+  await K.tap(`[data-tel="${pid}"]`); await sheetOk(K, '052-9998877');
   await toastIs(K, 'המספר עודכן');
-  K.on('dialog', d => d.accept());
   await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
   await until(async () => await P.inputValue('#phone') === '0529998877', 'new number in her settings');
   // the manager adds her gans and teachers, each teacher with her own gan
@@ -340,7 +338,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   // he takes the managers out: she loses the place, and the old code no longer opens it
   await K.reload(); await screenIs(K, 'kabat');
   await until(async () => plain(await K.textContent('.db')).includes('1 מנהלות'), 'one manager on the board');
-  await K.tap(`[data-drop="${pid}"]`);
+  await K.tap(`[data-drop="${pid}"]`); await sheetOk(K);
   await toastIs(K, 'המנהלות הוצאו');
   await toastIs(P, 'אין לך יותר גישה');
   await screenIs(P, 'orgs');
@@ -359,7 +357,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
 
 test('a teacher left: the manager disconnects every teacher phone, and the new link brings back the ones who stay', async () => {
   await M.tap('[data-tab="setup"]');
-  await M.waitForSelector('#rotT'); await M.tap('#rotT');
+  await M.waitForSelector('#rotT'); await M.tap('#rotT'); await sheetOk(M);
   await toastIs(M, 'הגננות נותקו');
   await until(async () => (await T.textContent('body')).includes('הגישה לגן הוחלפה'), 'teacher disconnected');
   await shot(T, 'teacher-disconnected');
@@ -374,3 +372,11 @@ test('a teacher left: the manager disconnects every teacher phone, and the new l
 });
 
 test('no page errors', () => { assert.deepEqual(errors, []); });
+
+// the app asks in its own bottom sheet: confirm it (typing first when it asks for text); no sheet, nothing to do
+async function sheetOk(p, fill) {
+  const ok = await p.waitForSelector('#sheetOk', { timeout: 500 }).catch(() => null);
+  if (!ok) return;
+  if (fill != null) await p.fill('#sheetIn', fill);
+  await ok.tap();
+}
