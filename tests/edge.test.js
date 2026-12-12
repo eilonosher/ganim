@@ -211,7 +211,7 @@ test('the officer changes the report number while a teacher has no signal: she g
   const T = await teacher(inv, 'רות');
   await T.ctx.setOffline(true);
     await K.goto(BASE); await screenIs(K, 'kabat'); await K.tap('[data-ktab="places"]');
-  await (await K.waitForSelector(`[data-tel="${pid}"]`)).tap(); await sheetOk(K, '053-4445566'); await toastIs(K, 'המספר עודכן');
+  await K.tap(`[data-tel="${pid}"]`); await sheetOk(K, '053-4445566'); await toastIs(K, 'המספר עודכן');
   await sleep(1000);
   assert.equal(await T.evaluate(() => cfg.phone), '972521112233');
   await T.ctx.setOffline(false);

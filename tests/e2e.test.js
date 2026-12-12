@@ -326,13 +326,13 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await until(async () => plain(await K.textContent('.db')).includes('ניצן (3–4)בטיול, 15 ילדים · הגן הבוטני'), 'the officer sees which gan is out');
   // the class is late: one tap opens the officer's WhatsApp to the manager's own number, with what happened
   await P.evaluate(async o => { const [t] = (await fb.monthTrips(o, monthOf(Date.now()))).filter(t => t.status === 'out'); await fb.patchTrip(o, t.id, { r: Date.now() - 30 * 60000, at: Date.now() }); }, pid);
-  await (await K.waitForSelector(`[data-mwa="${pid}"]`)).tap();
+  await K.tap(`[data-mwa="${pid}"]`);
   await until(() => K.net.sent.some(u => u.startsWith('https://wa.me/972543332211')), 'WhatsApp to the manager');
   assert.ok(plain(K.net.sent.at(-1)).includes('ניצן (3–4) (מיכל): היו אמורים לחזור'), K.net.sent.at(-1));
   await K.goto(BASE); await screenIs(K, 'kabat');
   await R.ctx.close();
   await K.tap('[data-ktab="places"]');
-  await (await K.waitForSelector(`[data-ph="${pid}"]`)).scrollIntoViewIfNeeded(); await sleep(600); await shot(K, 'kabat-number');
+  await K.waitForSelector(`[data-ph="${pid}"]`); await K.evaluate(p => document.querySelector(`[data-ph="${p}"]`)?.scrollIntoView({ block: "center" }), pid); await sleep(600); await shot(K, 'kabat-number');
   await P.locator('#phone').scrollIntoViewIfNeeded(); await sleep(600); await shot(P, 'manager-number-locked');
   await P.waitForTimeout(900); await shot(P, 'manager-joined-by-code');
   // he takes the managers out: she loses the place, and the old code no longer opens it

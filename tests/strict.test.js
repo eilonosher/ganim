@@ -108,6 +108,10 @@ test('officer report number: Escape, the backdrop and "ביטול" change nothin
   assert.equal(await K.getAttribute('.sheet', 'role'), 'dialog');
   assert.equal(await K.getAttribute('.sheet', 'aria-modal'), 'true');
   assert.equal(await K.evaluate(() => document.activeElement?.id), 'sheetIn', 'the number field has the focus');
+  for (const k of ['Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+    await K.keyboard.press(k);
+    assert.ok(await K.evaluate(() => !!document.activeElement?.closest('.sheet')), `focus stays in the sheet after ${k}`);
+  }
   await K.fill('#sheetIn', '052-0000000'); await K.keyboard.press('Escape'); await sheetGone(K);
   await K.tap(btn); await sheetOpen(K); await K.fill('#sheetIn', '052-0000000'); await K.mouse.click(160, 30); await sheetGone(K);
   await K.tap(btn); await sheetOpen(K); await K.fill('#sheetIn', '052-0000000'); await K.tap('#sheetNo'); await sheetGone(K);
@@ -139,7 +143,8 @@ test('a short return needs a second yes: "סופרים שוב" writes nothing an
   T = await teacher(inv, 'רינה');
   await fillOut(T, { grp: 'חצב', dest: 'הגינה', kids: '10' }); await screenIs(T, 'trip');
   await until(async () => (await trips(M, pid)).some(t => t.status === 'out' && t.dest === 'הגינה'), 'trip on the board');
-  const sent = await T.evaluate(() => window.__wa.length);
+  await until(() => T.evaluate(() => window.__wa.length === 1), 'the departure message');
+  const sent = 1;
   await T.fill('#kidsBack', '8'); await T.tap('#back'); await sheetOpen(T);
   assert.ok(plain(await T.textContent('.sheet')).includes('8 מתוך 10'), 'the sheet says how many returned');
   await T.tap('#sheetNo'); await sheetGone(T); await sleep(1200);
@@ -163,6 +168,10 @@ test('the boards put the short return on top, before a late group, and show each
   await sleep(300);
   await M.tap('[data-tab="dash"]'); await screenIs(M, 'dash');
   await until(async () => plain(await M.textContent('.strip')).includes('פחות ילדים'), 'manager strip leads with the short return');
+  const rows = () => M.locator('#grpBoard .rr, #grpBoard > *').count();
+  const all = await rows();
+  await M.tap('[data-kf="out"]'); await M.tap('[data-kf="out"]');
+  await until(async () => await rows() === all && !(await M.locator('.kpi.on').count()), 'a second tap on the number brings every class back');
   await K.tap('[data-ktab="dash"]'); await screenIs(K, 'kabat');
   await until(async () => plain(await K.textContent('.strip')).includes('פחות ילדים'), 'officer strip leads with the short return');
   const tiles = await K.locator('.tile[data-u]').allTextContents();
