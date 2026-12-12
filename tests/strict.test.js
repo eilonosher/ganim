@@ -170,7 +170,12 @@ test('the boards put the short return on top, before a late group, and show each
   await until(async () => plain(await M.textContent('.strip')).includes('פחות ילדים'), 'manager strip leads with the short return');
   const rows = () => M.locator('#grpBoard .rr, #grpBoard > *').count();
   const all = await rows();
-  await M.tap('[data-kf="out"]'); await M.tap('[data-kf="out"]');
+  await M.tap('[data-kf="out"]');
+  if (await M.locator('[data-kf="kids"]').count()) {
+    await M.tap('[data-kf="kids"]'); await sleep(300);
+    assert.equal(await M.getAttribute('[data-kf="out"]', 'aria-pressed'), 'true', 'tapping "children outside" keeps the trip filter');
+  }
+  await M.tap('[data-kf="out"]');
   await until(async () => await rows() === all && !(await M.locator('.kpi.on').count()), 'a second tap on the number brings every class back');
   await K.tap('[data-ktab="dash"]'); await screenIs(K, 'kabat');
   await until(async () => plain(await K.textContent('.strip')).includes('פחות ילדים'), 'officer strip leads with the short return');
