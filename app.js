@@ -158,7 +158,7 @@ async function fbFlush() {
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
 function takeLink(h = location.hash) {
   const j = hashArg('j', h), m = hashArg('m', h), v = hashArg('v', h), [o, key] = (j || m || v).split('.');
-  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{10,64}$/.test(key)) {
+  if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{8,64}$/.test(key)) {
     if ((j || m || v) && h === location.hash) { try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
     return false;
   }
@@ -448,14 +448,30 @@ function welcomeScreen() {
   $('#asM').onclick = () => { setRole('manager'); render(); };
   $('#asV').onclick = () => { setRole('viewer'); render(); };
   $('#asT').onclick = () => {
-    const sheet = openSheet(`${head(I.link, 'כניסת גננת', 'לוחצים על הקישור שהמנהלת שלחה בוואטסאפ. לא נפתח? מדביקים אותו כאן')}
-      ${inp(I.link, '<input id="paste" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://...">')}
+    const sheet = openSheet(`${head(I.lock, 'כניסת גננת', 'מקלידים את הקוד שהמנהלת שלחה בוואטסאפ')}
+      ${inp(I.lock, '<input id="paste" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx">')}
       <button class="btn" id="pasteOk">כניסה</button><button class="btn sec" id="pasteNo">סגירה</button>`, 'כניסת גננת');
     $('#pasteNo').onclick = sheet.close;
-    const go = () => {
-      const v = $('#paste').value.trim(), h = v.includes('#') ? v.slice(v.indexOf('#')) : '';
-      if (!takeLink(h)) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
-      sheet.remove(); render(); finishJoin().then(() => render());
+    const go = async () => {
+      const v = $('#paste').value.trim();
+      // the whole link pasted still works
+      if (v.includes('#')) {
+        if (!takeLink(v.slice(v.indexOf('#')))) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
+        sheet.remove(); render(); return finishJoin().then(() => render());
+      }
+      const c = v.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (c.length !== 8) return toast('הקוד לא שלם: 8 אותיות ומספרים. בודקים בהודעה מהמנהלת');
+      $('#pasteOk').disabled = true;
+      try {
+        const f = fb || await fbReady;
+        await f.anon();
+        const o = await f.placeOfTeacherCode(c);
+        store.set('pendingJ', o + '.' + c); store.set('joinLink', appLink() + '#j=' + o + '.' + c);
+        sheet.remove(); render(); finishJoin().then(() => render());
+      } catch (e) {
+        $('#pasteOk').disabled = false;
+        toast(e?.code === 'not-found' || e?.code === 'permission-denied' ? 'הקוד לא נכון. בודקים שוב, או מבקשים מהמנהלת קוד חדש' : 'אין חיבור לאינטרנט');
+      }
     };
     $('#pasteOk').onclick = go;
     $('#paste').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
@@ -678,9 +694,12 @@ async function inviteCard() {
   try { k = await fb.getKeys(oid); } catch { /* offline */ }
   if (!box?.isConnected) return;
   if (!k) { box.innerHTML = `<section class="card">${head(I.link, 'קישור לגננות', 'אין חיבור. הקישור יופיע כשיחזור')}</section>`; return; }
+  const tc = await fb.teacherCodeOf(oid, k).catch(() => '');
+  if (!box?.isConnected) return;
   const tl = inviteLink(k.tk, 't'), ml = inviteLink(k.mk, 'm');
   box.innerHTML = `<section class="card">
-      ${head(I.link, 'קישור לגננות', 'שולחים פעם אחת לקבוצת הגננות')}
+      ${head(I.link, 'כניסה לגננות', 'שולחים פעם אחת לקבוצת הגננות: קישור וקוד קצר')}
+      ${tc ? `<p class="center">קוד לגננות: <b dir="ltr" id="tCode" style="font-size:1.3em;letter-spacing:.08em">${fmtCode(tc)}</b></p>` : ''}
       <button class="btn ok" id="waT">${I.wa}שליחה לגננות בוואטסאפ</button>
       <div class="acts"><button class="link" id="cpT">${I.copy}העתקה</button><button class="link danger" id="rotT">${I.refresh}גננת עזבה? ניתוק וקישור חדש</button></div>
     </section>
@@ -696,7 +715,7 @@ async function inviteCard() {
     if (!await ask({ title: 'לנתק את כל הגננות?', text: 'הקישור הישן יפסיק לעבוד. אחר כך שולחים לקבוצה את הקישור החדש, וגננת שעזבה לא תקבל אותו', ok: 'ניתוק וקישור חדש', danger: true })) return;
     try { await fb.kickTeachers(oid); inviteCard(); toast('הגננות נותקו. עכשיו שולחים לקבוצה את הקישור החדש'); } catch { toast('אין חיבור'); }
   };
-  const msgT = `שלום! זה הקישור לדיווח על טיולים ב${org.name}. פותחים פעם אחת, בוחרים את השם, ומאז האפליקציה זוכרת:\n${tl}`;
+  const msgT = `שלום! זה הקישור לדיווח על טיולים ב${org.name}. פותחים פעם אחת, בוחרים את השם, ומאז האפליקציה זוכרת:\n${tl}${tc ? `\n\nהקישור לא נפתח? נכנסים ל-${appLink()} , לוחצים "אני גננת" ומקלידים את הקוד: ${fmtCode(tc)}` : ''}`;
   $('#waT').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(msgT); };
   $('#cpT').onclick = () => copyText(tl, 'הקישור הועתק');
   // a place the security officer opened: he already sees it, and only he lets managers in
@@ -1271,7 +1290,7 @@ render();
 fbReady.then(async () => {
   await finishJoin();
   watch(); fbFlush(); flushAlerts();
-  if (!['home', 'trip'].includes(screen) || route() !== screen) render();
+  if (!['home', 'trip', 'welcome'].includes(screen) || route() !== screen) render();
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });

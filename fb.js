@@ -33,12 +33,17 @@ const d = (...p) => F.doc(db, 'orgs', ...p);
 // a manager code is short enough to type: no 0/o, 1/l/i
 const code = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 const codeDoc = c => F.doc(db, 'codes', c);
+// a teacher code is shorter still: a teacher types it once instead of opening the long link
+const tcode = () => code().slice(0, 8);
+const tcodeDoc = c => F.doc(db, 'tcodes', c);
 // owned: opened by a security officer (קב"ט), who stays its admin and viewer
 export async function createOrg(o, owned = false) {
   const oid = rid(16), now = Date.now(), mk = code(), me = user().uid;
   await F.setDoc(d(oid), { ...o, admins: [me], ...(owned ? { owner: me, viewers: [me] } : {}), nt: 'gan' + rid(24), createdAt: now, u: now });
-  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk, vk: rid(24) });
+  const tc = tcode();
+  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk, vk: rid(24), tc });
   await F.setDoc(codeDoc(mk), { oid });
+  await F.setDoc(tcodeDoc(tc), { oid });
   return oid;
 }
 export const saveOrg = (oid, o) => F.updateDoc(d(oid), { ...o, u: Date.now() });
@@ -60,9 +65,26 @@ export async function joinCode(c) {
   await join(oid, c, 'manager');
   return { oid, ...(await F.getDoc(d(oid))).data() };
 }
-// a teacher left: every teacher's phone is disconnected, and the new link goes to the ones who stay
+// places opened before teacher codes get one the first time a manager opens the settings
+export async function teacherCodeOf(oid, k) {
+  if (k.tc) return k.tc;
+  const tc = tcode();
+  await F.updateDoc(d(oid, 'keys', 'k'), { tc });
+  await F.setDoc(tcodeDoc(tc), { oid });
+  return tc;
+}
+// a teacher types the code the manager sent; joining checks it against the place's current code
+export async function placeOfTeacherCode(c) {
+  const s = await F.getDoc(tcodeDoc(c));
+  if (!s.exists()) throw Object.assign(new Error('no such code'), { code: 'not-found' });
+  return s.data().oid;
+}
+// a teacher left: every teacher's phone is disconnected, and the new link and code go to the ones who stay
 export async function kickTeachers(oid) {
-  await newKey(oid, 'tk');
+  const old = (await getKeys(oid))?.tc, tc = tcode();
+  await F.updateDoc(d(oid, 'keys', 'k'), { tk: rid(24), tc });
+  await F.setDoc(tcodeDoc(tc), { oid });
+  if (old) await F.deleteDoc(tcodeDoc(old)).catch(() => {});
   const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
   await Promise.all(q.docs.map(x => F.deleteDoc(x.ref)));
   // open phones learn it from their watch on the place

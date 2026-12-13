@@ -164,7 +164,8 @@ test('a short return needs a second yes: "סופרים שוב" writes nothing an
 
 test('the boards put the short return on top, before a late group, and show each class once', async () => {
   const S = await teacher(inv, 'שירה');
-  await fillOut(S, { grp: 'חצב', dest: 'הים', kids: '5', eta: '00:01' });
+  const eta = await S.evaluate(() => new Date(Date.now() + 3 * 3600000).toTimeString().slice(0, 5));
+  await fillOut(S, { grp: 'חצב', dest: 'הים', kids: '5', eta });
   await sleep(300);
   await M.tap('[data-tab="dash"]'); await screenIs(M, 'dash');
   await until(async () => plain(await M.textContent('.strip')).includes('פחות ילדים'), 'manager strip leads with the short return');
@@ -189,6 +190,31 @@ test('the boards put the short return on top, before a late group, and show each
   await S.tap('#cancel'); await sheetOpen(S); await S.tap('#sheetOk'); await screenIs(S, 'home');
   await until(async () => (await trips(M, pid)).find(t => t.dest === 'הים').status === 'cancel', 'cancel saved');
   await S.ctx.close();
+});
+
+test('a teacher can join with the short code instead of the long link; a wrong code and a code from before a disconnect are refused', async () => {
+  await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
+  const code = plain(await (await M.waitForSelector('#tCode', { timeout: 15000 })).textContent()).trim();
+  assert.match(code, /^[a-z0-9]{4}-[a-z0-9]{4}$/, 'a code of 8, shown in two halves');
+  const typed = async (p, v) => {
+    await screenIs(p, 'welcome'); await p.tap('#asT'); await p.waitForSelector('#paste');
+    await p.fill('#paste', v); await hideToast(p); await p.tap('#pasteOk');
+  };
+  const T = await phone();
+  await typed(T, 'abc'); await toastIs(T, 'לא שלם');
+  await T.fill('#paste', 'zzzz-zzzz'); await hideToast(T); await T.tap('#pasteOk'); await toastIs(T, 'הקוד לא נכון');
+  await T.fill('#paste', ' ' + code.toUpperCase() + ' '); await hideToast(T);
+  await screenIs(T, 'pick');
+  await T.locator('.name', { hasText: 'רינה' }).first().tap(); await screenIs(T, 'home');
+  await T.reload(); await screenIs(T, 'home');
+  await T.ctx.close();
+  await M.evaluate(() => fb.kickTeachers(oid));
+  inv = await until(() => link(M).catch(() => null), 'the new teacher link');
+  const T2 = await phone();
+  await typed(T2, code); await toastIs(T2, 'הקוד לא נכון');
+  await T2.ctx.close();
+  await M.tap('[data-tab="dash"]'); await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
+  await until(async () => { const n = await M.$('#tCode'); return n && plain(await n.textContent()).trim() !== code; }, 'a new code after the disconnect');
 });
 
 test('sign-out asks first: dismissing keeps the account', async () => {
