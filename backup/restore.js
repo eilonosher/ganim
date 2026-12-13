@@ -22,8 +22,9 @@ const doc = (path, { id, ...data }) => ({ update: { name: `${DB}/documents/${pat
   for (const { keys, members, trips, ...o } of b.orgs.filter(o => !only || o.id === only)) {
     writes.push(doc(`orgs/${o.id}`, o));
     if (keys) writes.push(doc(`orgs/${o.id}/keys/k`, keys));
-    // the manager code lookup is rebuilt from the keys
+    // the manager and teacher code lookups are rebuilt from the keys
     if (keys?.mk) writes.push(doc(`codes/${keys.mk}`, { oid: o.id }));
+    if (keys?.tc) writes.push(doc(`tcodes/${keys.tc}`, { oid: o.id }));
     for (const m of members) writes.push(doc(`orgs/${o.id}/members/${m.id}`, m));
     for (const t of trips) writes.push(doc(`orgs/${o.id}/trips/${t.id}`, t));
   }
