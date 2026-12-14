@@ -1324,7 +1324,7 @@ function monthCharts(list, m) {
       <div class="ccx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div>
       <div class="lgd"><span><i class="tile" style="background:var(--brand)"></i>טיולים</span><span><i class="tile late"></i>באיחור או עם פחות ילדים</span></div>
     </section>
-    <section class="card sum4">${stat(ratio, 'ילדים לכל איש צוות')}${stat(avg, 'משך טיול ממוצע')}${stat(new Set(list.map(t => t.by)).size, 'גננות שדיווחו')}${stat(new Set(list.map(t => String(t.dest || '').trim()).filter(Boolean)).size, 'יעדים שונים')}</section>
+    <section class="card sum4">${stat(ratio, 'ילדים לכל איש צוות')}${stat(avg, 'משך טיול ממוצע')}${stat(new Set(list.map(t => `${t.pid || ''}|${t.by}`)).size, 'גננות שדיווחו')}${stat(new Set(list.map(t => String(t.dest || '').trim()).filter(Boolean)).size, 'יעדים שונים')}</section>
     <h2 class="dh2">לפי יום בשבוע</h2>${bars(WD.map((l, i) => [l, wd.get(i) || 0, `${wd.get(i) || 0} טיולים`]).filter(r => r[1] || r[0] !== 'שבת'))}
     <h2 class="dh2">סיכום החודש</h2>`;
 }
