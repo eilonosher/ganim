@@ -1302,7 +1302,7 @@ function liveRings(us, places) {
 const WD = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 function monthCharts(list, m) {
   if (!list.length) return '';
-  const ms = list.filter(missing).length, lt = list.filter(t => !missing(t) && isLate(t)).length, ok = list.length - ms - lt;
+  const ms = list.filter(missing).length, lt = list.filter(t => !missing(t) && isLate(t)).length, op = list.filter(t => t.status === 'out' && !isLate(t)).length, ok = list.length - ms - lt - op;
   const part = h => h < 10 ? 'עד 10:00' : h < 13 ? '10:00–13:00' : 'אחרי 13:00';
   const [y, mo] = m.split('-').map(Number), nd = new Date(y, mo, 0).getDate();
   const days = Array.from({ length: nd }, (_, i) => { const l = list.filter(t => new Date(t.start).getDate() === i + 1); return { n: l.length, p: l.filter(t => missing(t) || isLate(t)).length }; });
@@ -1314,7 +1314,7 @@ function monthCharts(list, m) {
   const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
   return `<h2 class="dh2">תמונת החודש</h2>
     <section class="rings">
-      ${ring('עמידה בזמנים', [['בזמן ובמלואם', ok, C3.in], ['באיחור', lt, C3.out], ['חזרו עם פחות ילדים', ms, C3.bad]], Math.round(ok / list.length * 100) + '%', 'בלי בעיה')}
+      ${ring('עמידה בזמנים', [['בזמן ובמלואם', ok, C3.in], ['באיחור', lt, C3.out], ['חזרו עם פחות ילדים', ms, C3.bad], ...(op ? [['עדיין בטיול', op, PAL[5]]] : [])], Math.round(ok / list.length * 100) + '%', 'בלי בעיה')}
       ${ring('טיולים לפי גיל', topSegs(tally(list, t => ltr(t.age) || 'בלי גיל')), list.length, 'טיולים')}
       ${ring('שעת היציאה', topSegs(tally(list, t => part(new Date(t.start).getHours()))), list.length, 'טיולים')}
     </section>
