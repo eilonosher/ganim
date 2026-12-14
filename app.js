@@ -405,7 +405,8 @@ const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 // Android's Chrome hands over its own install prompt for one tap; Safari has none, so there the button shows the taps
 let installAsk = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; });
+// only phones get the button on every screen; elsewhere the browser keeps showing its own install offer
+addEventListener('beforeinstallprompt', e => { if (isIOS || /Android/i.test(navigator.userAgent)) e.preventDefault(); installAsk = e; });
 addEventListener('appinstalled', () => { installAsk = null; document.querySelectorAll('#inst').forEach(b => b.remove()); });
 const installBtn = () => !standalone() && (installAsk || isIOS || /Android/i.test(navigator.userAgent)) ? `<button type="button" class="link" id="inst">${I.home}שמירה במסך הבית, כמו אפליקציה</button>` : '';
 async function install() {
