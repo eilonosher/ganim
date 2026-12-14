@@ -240,6 +240,12 @@ test('every teacher has her own code: she comes in as herself, reports only as h
   await sleep(1500);
   assert.equal(await S.evaluate(() => document.body.dataset.screen), 'home', 'Shira is still in');
   assert.equal(await S.evaluate(() => new Promise((ok, no) => fb.watchOrg(oid, ok, no)).then(() => 'read', e => e.code)), 'read', 'Shira still reads her place');
+  // a teacher taken off the list and saved loses her code even when the manager leaves the settings right away
+  await M.fill('#teachers', 'טל'); await press(M, '#tAdd'); await hideToast(M); await press(M, '#save'); await toastIs(M, 'נשמר');
+  await M.waitForSelector('[data-tcode="טל"]');
+  await press(M, '#chips [aria-label="הסרת טל"]'); await hideToast(M); await press(M, '#save'); await M.tap('[data-tab="dash"]');
+  await until(async () => !Object.values(await M.evaluate(() => fb.getKeys(oid).then(k => k.pc))).includes('טל'), 'her code is gone');
+  await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
   const N2 = await phone();
   await typed(N2, noga); await toastIs(N2, 'הקוד לא נכון');
   await N.ctx.close(); await N2.ctx.close(); await S.ctx.close();

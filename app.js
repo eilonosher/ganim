@@ -716,11 +716,13 @@ function setupScreen() {
         fresh = false; setOrg(o, 'manager'); mtab = 'setup';
         render(); toast('המעון נפתח. עכשיו שולחים לכל גננת את הקוד שלה');
       } else {
-        const w = fb.saveOrg(oid, data);
+        const place = oid, w = fb.saveOrg(place, data);
         org = { ...org, ...data, u: Date.now() }; cfg = toCfg(org); LS.set('org:' + oid, org);
         toast(navigator.onLine ? 'נשמר. הגננות יקבלו את השינוי לבד' : 'נשמר בטלפון. יישלח כשיחזור החיבור');
         $('#save').disabled = false;
         await w;
+        // codes follow the saved list even if she has left the settings by now: a teacher taken out loses her code here
+        await fb.teacherCodes(place, data.teachers).catch(() => {});
         inviteCard();
       }
     } catch { $('#save').disabled = false; toast('לא נשמר. לבדוק את החיבור ולנסות שוב'); }
