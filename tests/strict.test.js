@@ -230,6 +230,25 @@ test('sign-out asks first: dismissing keeps the account', async () => {
   assert.equal(await K.evaluate(() => fb.email()), `strict-k-${uniq}@example.com`);
 });
 
+test('the officer charts with nothing to show: zeros, no NaN, and no month charts without trips', async () => {
+  const E = await phone();
+  await signUp(E, `strict-e-${uniq}@example.com`, '#asV'); await screenIs(E, 'kabat');
+  await E.tap('[data-ktab="dash"]'); await E.waitForSelector('#toPlaces');
+  assert.equal(await E.locator('.ring').count(), 0, 'no charts before there is a place');
+  assert.equal(/NaN|undefined/.test(await E.textContent('main')), false, 'no NaN on the empty board');
+  await E.tap('[data-ktab="places"]'); await E.tap('#newPlace');
+  await E.fill('#placeName', 'מעון ריק'); await E.fill('#placePhone', '050-1112244'); await E.tap('#placeOk');
+  await E.waitForSelector('#placeCode'); await E.tap('#placeNo'); await sheetGone(E);
+  await E.tap('[data-ktab="rep"]');
+  await until(() => E.evaluate(() => !/טוען/.test(document.querySelector('main').textContent)), 'report loads');
+  assert.equal(await E.locator('.cc').count(), 0, 'no day chart for an empty month');
+  assert.equal(/NaN|undefined/.test(await E.textContent('main')), false, 'no NaN on the empty report');
+  await E.tap('[data-ktab="dash"]');
+  const one = await until(async () => { const l = await E.locator('.ring').evaluateAll(fs => fs.map(f => f.getAttribute('aria-label'))); return l.length ? l : null; }, 'rings with one place');
+  assert.ok(one.every(l => !/NaN|undefined/.test(l)) && !one.some(l => l.startsWith('הגנים והמעונות')), 'one place: no places ring, no NaN: ' + one);
+  assert.equal(await overflow(E), 0, 'no sideways scroll');
+  await E.ctx.close();
+});
 test('every screen fits a 320px phone, and the sheet fits too', async () => {
   const t = await small(inv);
   await screenIs(t, 'pick'); await fits(t, 'teacher pick');
