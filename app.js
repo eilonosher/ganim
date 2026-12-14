@@ -309,6 +309,7 @@ const outMsg = t => `🚌 *יציאה לטיול*\n${placeLines(t)}\nגננת: $
 
 I.x = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 I.search = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+I.share = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 11v9h14v-9"/></svg>';
 I.home = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>';
 I.chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>';
 I.fwd = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
@@ -402,6 +403,35 @@ function route() {
 }
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Android's Chrome hands over its own install prompt for one tap; Safari has none, so there the button shows the taps
+let installAsk = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; });
+addEventListener('appinstalled', () => { installAsk = null; document.querySelectorAll('#inst').forEach(b => b.remove()); });
+const installBtn = () => !standalone() && (installAsk || isIOS || /Android/i.test(navigator.userAgent)) ? `<button type="button" class="link" id="inst">${I.home}שמירה במסך הבית, כמו אפליקציה</button>` : '';
+async function install() {
+  const e = installAsk;
+  if (e) {
+    installAsk = null;
+    try {
+      await e.prompt();
+      if ((await e.userChoice)?.outcome === 'accepted') { document.querySelectorAll('#inst').forEach(b => b.remove()); toast('נשמר במסך הבית'); }
+      return;
+    } catch { /* no prompt after all: the taps below */ }
+  }
+  const dots = '<b dir="ltr">⋮</b>';
+  const sheet = openSheet(`${head(I.home, 'שמירה במסך הבית', 'ואז האפליקציה נפתחת מהאייקון, כמו כל אפליקציה')}
+    <ol class="steps">${isIOS
+      ? `<li><span>לוחצים על כפתור השיתוף ${I.share} בתחתית המסך. לא רואים אותו? לוחצים קודם על <b>•••</b></span></li>
+        <li><span>בוחרים <b>"הוספה למסך הבית"</b>, ואז <b>"הוספה"</b></span></li>
+        <li><span>פותחים מהאייקון החדש. בפעם הראשונה נכנסים בו שוב</span></li>`
+      : `<li><span>לוחצים על ${dots} בפינה העליונה של הדפדפן</span></li>
+        <li><span>בוחרים <b>"הוספה למסך הבית"</b> או <b>"התקנת אפליקציה"</b></span></li>
+        <li><span>האתר נפתח בתוך וואטסאפ? קודם ${dots} ואז <b>"פתיחה ב-Chrome"</b></span></li>`}</ol>
+    <button class="btn" id="instOk">הבנתי</button>`, 'שמירה במסך הבית');
+  sheet.querySelector('#instOk').onclick = sheet.close;
+  sheet.querySelector('#instOk').focus();
+}
+document.addEventListener('click', e => { if (e.target.closest?.('#inst')) install(); });
 function iosManifest() {
   // iOS gives the home-screen app separate storage, so a teacher's home-screen app must start from her invite link
   const l = document.querySelector('link[rel=manifest]'), start = role() === 'teacher' && store.get('joinLink');
@@ -443,6 +473,7 @@ function welcomeScreen() {
         ${opt('id="asV"', I.radar, 'אני קב"ט', 'רואה את כל הגנים בלוח אחד')}
         ${opt('id="asT"', I.users, 'אני גננת', 'מדווחת על יציאה וחזרה מטיול')}
       </div>
+      ${installBtn() ? `<div class="center">${installBtn()}</div>` : ''}
       <p class="priv">${I.lock}בלי שמות של ילדים: רק מספרים, יעד ושעות</p>
     </div></div>`;
   $('#asM').onclick = () => { setRole('manager'); render(); };
@@ -617,6 +648,7 @@ function setupScreen() {
       <div class="savebar"><button class="btn" id="save">${isNew ? 'פתיחת המעון' : 'שמירת השינויים'}</button></div>
       ${!isNew && cfg?.t ? `<button class="btn sec" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
       <div class="foot">
+        ${installBtn()}
         ${isNew && oid && org ? '<button class="link" id="cancelNew">ביטול</button>' : ''}
         ${isNew ? '' : '<button class="link" id="orgs">מעון אחר</button>'}
         <button class="link" id="out">יציאה מהחשבון (${esc(fb.email())})</button>
@@ -786,7 +818,7 @@ function homeScreen() {
           <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
           ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
       </section>
-      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${standalone() ? '' : `<p class="inst">${I.home}${isIOS ? 'להוספה למסך הבית: ב-Safari לוחצים על כפתור השיתוף ואז "הוספה למסך הבית"' : 'להוספה למסך הבית: בתפריט הדפדפן (⋮) בוחרים "התקנה" או "הוספה למסך הבית"'}</p>`}</div>
+      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${installBtn()}</div>
     </div></div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
@@ -1177,7 +1209,7 @@ function kabatScreen() {
     if (t === 'rep' && !rep.rows && !rep.err && places && rep.m !== rep.loading) { rep.loading = rep.m; loadRep(); return; }
     redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות' }[t], 'לוח קב"ט', live(err))}
       ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : repHtml()}
-      <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div>
+      <div class="foot">${installBtn()}<button class="link" id="out">יציאה מהחשבון</button></div>
     </div>${ktabs(t)}`);
     $('#out').onclick = signOutAll;
     app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); if (b.dataset.ktab === 'rep') Object.assign(rep, { rows: null, err: false, loading: null }); scrollTo(0, 0); draw(); });

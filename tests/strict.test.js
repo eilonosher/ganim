@@ -203,7 +203,7 @@ test('a teacher can join with the short code instead of the long link; a wrong c
   const T = await phone();
   await typed(T, 'abc'); await toastIs(T, 'לא שלם');
   await T.fill('#paste', 'zzzz-zzzz'); await hideToast(T); await T.tap('#pasteOk'); await toastIs(T, 'הקוד לא נכון');
-  await T.fill('#paste', ' ' + code.toUpperCase() + ' '); await hideToast(T);
+  await T.fill('#paste', ' ' + code.toUpperCase() + ' '); await hideToast(T); await T.tap('#pasteOk');
   await screenIs(T, 'pick');
   await T.locator('.name', { hasText: 'רינה' }).first().tap(); await screenIs(T, 'home');
   await T.reload(); await screenIs(T, 'home');
@@ -242,6 +242,51 @@ test('every screen fits a 320px phone, and the sheet fits too', async () => {
     for (const [s, sel] of list) { await p.tap(sel); await screenIs(p, s); await sleep(600); await fits(p, `${email.split('-')[1]} ${sel}`); }
     await p.ctx.close();
   }
+});
+
+test('"save to the home screen": one tap opens Android\'s own install prompt; on iPhone it shows the taps; never once installed', async () => {
+  const fake = () => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => { window.__prompted = (window.__prompted || 0) + 1; return Promise.resolve(); }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); };
+  const ctxOf = async (dev, init) => {
+    const ctx = await browser.newContext({ ...dev, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    if (init) await ctx.addInitScript(init);
+    const p = await ctx.newPage();
+    p.on('dialog', d => { errors.push('browser dialog: ' + d.message()); d.dismiss(); });
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(BASE); await screenIs(p, 'welcome');
+    return Object.assign(p, { ctx });
+  };
+  // Android: the browser's prompt, one tap, and the button goes once it is installed
+  const a = await ctxOf(devices['Pixel 7']);
+  await a.evaluate(fake);
+  await a.tap('#inst');
+  await until(() => a.evaluate(() => window.__prompted === 1), 'the install prompt was shown');
+  await toastIs(a, 'נשמר במסך הבית');
+  assert.equal(await a.locator('#inst').count(), 0, 'no button after installing');
+  assert.equal(await a.locator('.sheet').count(), 0, 'no instructions when the browser prompt was shown');
+  await a.ctx.close();
+  // Android without a prompt (inside WhatsApp, or dismissed before): the taps, and closing changes nothing
+  const b = await ctxOf(devices['Pixel 7']);
+  await b.tap('#inst'); await b.waitForSelector('.sheet #instOk');
+  assert.match(plain(await b.locator('.sheet').textContent()), /הוספה למסך הבית.*פתיחה ב-Chrome/s);
+  await b.keyboard.press('Escape'); await sheetGone(b);
+  await screenIs(b, 'welcome');
+  await b.ctx.close();
+  // iPhone: Safari has no prompt, so the share button and "הוספה למסך הבית"; also on the teacher's screen
+  const i = await phone();
+  await screenIs(i, 'welcome'); await i.tap('#inst'); await i.waitForSelector('.sheet #instOk');
+  assert.match(plain(await i.locator('.sheet').textContent()), /כפתור השיתוף.*הוספה למסך הבית/s);
+  await i.tap('#instOk'); await sheetGone(i);
+  await i.ctx.close();
+  const t = await teacher(inv, 'רינה');
+  assert.equal(await t.locator('#inst').count(), 1, 'the teacher sees it on her home screen');
+  await t.ctx.close();
+  // opened from the home screen icon, or on a computer: no button
+  const s = await ctxOf(devices['iPhone 13'], () => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  assert.equal(await s.locator('#inst').count(), 0, 'not inside the installed app');
+  await s.ctx.close();
+  const d = await ctxOf({ viewport: { width: 1280, height: 800 } });
+  assert.equal(await d.locator('#inst').count(), 0, 'not on a computer without an install prompt');
+  await d.ctx.close();
 });
 
 test('no page errors and no browser dialogs', () => { assert.deepEqual(errors, []); });

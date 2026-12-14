@@ -146,8 +146,6 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .warn svg{font-size:20px}
 .warn.soft{color:var(--brand-ink);background:var(--brand-soft);border-color:#c7d2fe;margin:0 0 12px}
 .warn.ok{color:var(--ok);background:var(--ok-soft);border-color:var(--ok-line)}
-.inst{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.45;color:var(--muted);padding:6px 4px;text-align:start}
-.inst svg{flex:none;font-size:18px;margin-top:2px}
 #miss{color:var(--bad);font-weight:700;margin-top:8px}
 #miss:empty{display:none}
 
