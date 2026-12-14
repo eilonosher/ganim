@@ -184,6 +184,13 @@ test('the boards put the short return on top, before a late group, and show each
   assert.equal(tiles.filter(t => t.includes('חצב')).length, 1, 'the class appears once in the squares');
   assert.equal(await K.locator(`a[href^="tel:+972527778899"]`).count() >= 1, true, 'officer can call the manager');
   assert.equal(await K.locator(`[data-mwa="${pid}"]`).count() >= 1, true, 'officer can WhatsApp the manager');
+  const rings = await K.locator('.ring').evaluateAll(fs => fs.map(f => f.getAttribute('aria-label').replace(/[\u2066-\u2069]/g, '')));
+  assert.ok(rings.some(r => r.startsWith('הכיתות עכשיו:') && /דורש טיפול [1-9]/.test(r)), 'the class ring counts the class that needs attention: ' + rings);
+  assert.ok(rings.some(r => r.startsWith('ילדים בחוץ לפי גיל:')), 'a ring of the children outside');
+  await K.tap('[data-ktab="rep"]'); await K.waitForSelector('.cc', { timeout: 20000 });
+  const month = await K.locator('.ring').evaluateAll(fs => fs.map(f => f.getAttribute('aria-label')));
+  assert.ok(month.some(r => r.startsWith('עמידה בזמנים:') && /חזרו עם פחות ילדים [1-9]/.test(r)), 'the month ring counts the short return: ' + month);
+  await K.tap('[data-ktab="dash"]');
   await S.tap('#cancel'); await sheetOpen(S); await S.tap('#sheetNo'); await sheetGone(S); await sleep(800);
   assert.equal(await S.evaluate(() => document.body.dataset.screen), 'trip', 'cancel dismissed keeps the trip');
   assert.ok((await trips(M, pid)).some(t => t.dest === 'הים' && t.status === 'out'));

@@ -1168,6 +1168,7 @@ function kabatScreen() {
     return `${strip(theme, late || miss ? I.alert : out ? I.bus : I.check, title, sub)}
       ${!places ? '' : !places.length ? `<button class="btn soft" id="toPlaces">${I.plus}פתיחת גן או מעון חדש</button>` : `
       ${kpisHtml(us, ts, f, now)}
+      ${liveRings(us, places)}
       <h2 class="dh2">כל הכיתות במבט אחד <small>${places.length} גנים ומעונות · ${us.length} כיתות</small></h2>
       ${tilesHtml(us, f, true)}
       ${filterHtml(us, f, places)}
@@ -1201,7 +1202,7 @@ function kabatScreen() {
     const list = (rep.rows || []).filter(t => t.status !== 'cancel' && (!rep.p || t.pid === rep.p)).sort((a, b) => b.start - a.start);
     return `<div class="seg monb"><button type="button" id="prev">› הקודם</button><b class="mon">${esc(monthName(rep.m))}</b><button type="button" id="next"${rep.m >= monthOf(Date.now()) ? ' disabled' : ''}>הבא ‹</button></div>
       ${(places || []).length > 1 ? `<section class="flt"><div class="sels"><select id="rp" aria-label="דוח של גן אחד"><option value="">כל הגנים והמעונות</option>${places.map(p => `<option value="${esc(p.oid)}"${rep.p === p.oid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></section>` : ''}
-      ${!rep.rows ? `<p class="hint">${rep.err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
+      ${!rep.rows ? `<p class="hint">${rep.err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `${monthCharts(list, rep.m)}${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
       ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : '<p class="hint">אין טיולים בחודש הזה</p>'}`}`;
   };
   const draw = () => {
@@ -1272,6 +1273,60 @@ function csvDownload(list, m, withPlace = false) {
 function bars(rows) {
   const max = Math.max(1, ...rows.map(r => r[1]));
   return `<section class="rl bars">${rows.map(([l, v, sub, warn]) => `<div class="br"><b title="${esc(l)}">${esc(l)}</b><i style="--w:${Math.round(v / max * 100)}%"></i><span>${sub ?? v}${warn ? ` · <em>${warn}</em>` : ''}</span></div>`).join('')}</section>`;
+}
+// the officer's charts: a ring per breakdown, a column per day of the month
+const C3 = { in: 'var(--ok)', out: 'var(--warn)', bad: 'var(--bad)' }, PAL = ['#4338ca', '#0e7490', '#7c3aed', '#db2777', '#65a30d', '#94a3b8'];
+function ring(title, segs, big, small) {
+  const on = segs.filter(s => s[1] > 0), tot = on.reduce((a, s) => a + s[1], 0), C = 2 * Math.PI * 40, gap = on.length > 1 ? 1.2 : 0;
+  let off = 0;
+  const arcs = on.map(([, v, c]) => { const len = v / tot * C, a = `<circle r="40" cx="50" cy="50" style="stroke:${c}" stroke-dasharray="${Math.max(0.1, len - gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`; off += len; return a; }).join('');
+  return `<figure class="ring" role="img" aria-label="${esc(title)}: ${segs.map(([l, v]) => `${esc(l)} ${v}`).join(', ')}">
+    <div class="rw"><svg viewBox="0 0 100 100" aria-hidden="true"><circle r="40" cx="50" cy="50" class="rt"/><g transform="rotate(-90 50 50)">${arcs}</g></svg><span><b>${big}</b><small>${small}</small></span></div>
+    <figcaption><b>${esc(title)}</b>${segs.map(([l, v, c]) => `<span><i style="background:${c}"></i>${esc(l)}<em>${v}</em></span>`).join('')}</figcaption></figure>`;
+}
+// the biggest five, and the rest together
+const topSegs = m => { const all = [...m].sort((a, b) => b[1] - a[1]), top = all.slice(0, all.length > 6 ? 5 : 6); if (all.length > top.length) top.push(['אחר', all.slice(top.length).reduce((a, x) => a + x[1], 0)]); return top.map(([l, v], i) => [l, v, PAL[i]]); };
+const ltr = a => a ? `\u2066${a}\u2069` : '';
+const tally = (list, key, val = () => 1) => { const m = new Map(); for (const t of list) { const k = key(t); m.set(k, (m.get(k) || 0) + val(t)); } return m; };
+function liveRings(us, places) {
+  const n = s => us.filter(u => s === 'bad' ? bad(u) : u.st === s).length;
+  const pst = p => { const m = us.filter(u => u.pid === p.oid); return m.some(bad) ? 'bad' : m.some(u => u.out.length) ? 'out' : 'in'; };
+  const pn = s => places.filter(p => pst(p) === s).length;
+  const outs = us.flatMap(u => u.out.map(t => ({ ...t, ua: u.a }))), kids = outs.reduce((a, t) => a + (t.kids || 0), 0);
+  return `<section class="rings">
+    ${ring('הכיתות עכשיו', [['במעון', n('in'), C3.in], ['בטיול', n('out'), C3.out], ['דורש טיפול', n('bad'), C3.bad]], us.length, 'כיתות')}
+    ${places.length > 1 ? ring('הגנים והמעונות', [['כולם בפנים', pn('in'), C3.in], ['יש קבוצה בטיול', pn('out'), C3.out], ['דורש טיפול', pn('bad'), C3.bad]], places.length, 'גנים ומעונות') : ''}
+    ${ring('ילדים בחוץ לפי גיל', kids ? topSegs(tally(outs, t => ltr(t.age || t.ua) || 'בלי גיל', t => t.kids || 0)) : [['אין ילדים בחוץ', 0, 'var(--line)']], kids, 'ילדים בחוץ')}
+  </section>`;
+}
+const WD = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+function monthCharts(list, m) {
+  if (!list.length) return '';
+  const ms = list.filter(missing).length, lt = list.filter(t => !missing(t) && isLate(t)).length, ok = list.length - ms - lt;
+  const part = h => h < 10 ? 'עד 10:00' : h < 13 ? '10:00–13:00' : 'אחרי 13:00';
+  const [y, mo] = m.split('-').map(Number), nd = new Date(y, mo, 0).getDate();
+  const days = Array.from({ length: nd }, (_, i) => { const l = list.filter(t => new Date(t.start).getDate() === i + 1); return { n: l.length, p: l.filter(t => missing(t) || isLate(t)).length }; });
+  const max = Math.max(1, ...days.map(d => d.n));
+  const staffed = list.filter(t => t.staff > 0), back = list.filter(t => t.status === 'back' && t.at > t.start);
+  const ratio = staffed.length ? (staffed.reduce((a, t) => a + (t.kids || 0), 0) / staffed.reduce((a, t) => a + t.staff, 0)).toFixed(1) : '–';
+  const avg = back.length ? dur(back.reduce((a, t) => a + t.at - t.start, 0) / back.length) : '–';
+  const wd = tally(list, t => new Date(t.start).getDay());
+  const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
+  return `<h2 class="dh2">תמונת החודש</h2>
+    <section class="rings">
+      ${ring('עמידה בזמנים', [['בזמן ובמלואם', ok, C3.in], ['באיחור', lt, C3.out], ['חזרו עם פחות ילדים', ms, C3.bad]], Math.round(ok / list.length * 100) + '%', 'בלי בעיה')}
+      ${ring('טיולים לפי גיל', topSegs(tally(list, t => ltr(t.age) || 'בלי גיל')), list.length, 'טיולים')}
+      ${ring('שעת היציאה', topSegs(tally(list, t => part(new Date(t.start).getHours()))), list.length, 'טיולים')}
+    </section>
+    <h2 class="dh2">טיולים לפי יום בחודש</h2>
+    <section class="card cc" role="img" aria-label="טיולים לפי יום בחודש: ${days.map((d, i) => d.n ? `${i + 1} בחודש ${d.n}` : '').filter(Boolean).join(', ')}">
+      <div class="ccb">${days.map((d, i) => `<i class="${d.n ? '' : 'z'}" style="--h:${Math.round(d.n / max * 100)}%;--p:${d.n ? Math.round(d.p / d.n * 100) : 0}%" title="${i + 1}: ${d.n} טיולים${d.p ? `, ${d.p} עם בעיה` : ''}"></i>`).join('')}</div>
+      <div class="ccx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div>
+      <div class="lgd"><span><i class="tile" style="background:var(--brand)"></i>טיולים</span><span><i class="tile late"></i>באיחור או עם פחות ילדים</span></div>
+    </section>
+    <section class="card sum4">${stat(ratio, 'ילדים לכל איש צוות')}${stat(avg, 'משך טיול ממוצע')}${stat(new Set(list.map(t => t.by)).size, 'גננות שדיווחו')}${stat(new Set(list.map(t => String(t.dest || '').trim()).filter(Boolean)).size, 'יעדים שונים')}</section>
+    <h2 class="dh2">לפי יום בשבוע</h2>${bars(WD.map((l, i) => [l, wd.get(i) || 0, `${wd.get(i) || 0} טיולים`]).filter(r => r[1] || r[0] !== 'שבת'))}
+    <h2 class="dh2">סיכום החודש</h2>`;
 }
 function statsHtml(list, by, byTitle, top = 0) {
   const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
