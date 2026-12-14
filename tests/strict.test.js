@@ -131,11 +131,14 @@ test('officer "new code": dismissing keeps the managers in', async () => {
   assert.ok(await M.evaluate(o => fb.watchOrg ? new Promise(r => fb.watchOrg(o, r)).then(Boolean) : true, pid), 'the manager still reads her place');
 });
 
-test('manager "disconnect teachers": dismissing keeps the same teacher link', async () => {
+test('manager "take a teacher out": dismissing keeps her and her code', async () => {
   await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
-  await M.waitForSelector('#rotT'); await press(M, '#rotT'); await sheetOpen(M); await M.keyboard.press('Escape'); await sheetGone(M);
+  await M.waitForSelector('#tcodes [data-tx]');
+  const before = await M.evaluate(() => fb.getKeys(oid).then(k => k.pc));
+  await press(M, '#tcodes [data-tx]'); await sheetOpen(M); await M.keyboard.press('Escape'); await sheetGone(M);
   await sleep(800);
-  assert.equal(await link(M), inv, 'same link after dismissing');
+  assert.deepEqual(await M.evaluate(() => fb.getKeys(oid).then(k => k.pc)), before, 'same codes after dismissing');
+  assert.equal(await M.locator('#tcodes .tcr').count(), 2, 'both teachers still listed');
 });
 
 let T;
@@ -199,29 +202,47 @@ test('the boards put the short return on top, before a late group, and show each
   await S.ctx.close();
 });
 
-test('a teacher can join with the short code instead of the long link; a wrong code and a code from before a disconnect are refused', async () => {
+test('every teacher has her own code: she comes in as herself, reports only as herself, and taking her out leaves the others in', async () => {
   await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
-  const code = plain(await (await M.waitForSelector('#tCode', { timeout: 15000 })).textContent()).trim();
-  assert.match(code, /^[a-z0-9]{4}-[a-z0-9]{4}$/, 'a code of 8, shown in two halves');
+  await M.fill('#teachers', 'נגה'); await press(M, '#tAdd'); await hideToast(M); await press(M, '#save'); await toastIs(M, 'נשמר');
+  const codeOf = async n => plain(await (await M.waitForSelector(`[data-tcode="${n}"]`, { timeout: 15000 })).textContent()).trim();
+  const noga = await codeOf('נגה'), shira = await codeOf('שירה');
+  assert.match(noga, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/, 'a code of 8, shown in two halves');
+  assert.notEqual(noga, shira, 'a different code for each teacher');
   const typed = async (p, v) => {
     await screenIs(p, 'welcome'); await p.tap('#asT'); await p.waitForSelector('#paste');
     await p.fill('#paste', v); await hideToast(p); await p.tap('#pasteOk');
   };
-  const T = await phone();
-  await typed(T, 'abc'); await toastIs(T, 'לא שלם');
-  await T.fill('#paste', 'zzzz-zzzz'); await hideToast(T); await T.tap('#pasteOk'); await toastIs(T, 'הקוד לא נכון');
-  await T.fill('#paste', ' ' + code.toUpperCase() + ' '); await hideToast(T); await T.tap('#pasteOk');
-  await screenIs(T, 'pick');
-  await T.locator('.name', { hasText: 'רינה' }).first().tap(); await screenIs(T, 'home');
-  await T.reload(); await screenIs(T, 'home');
-  await T.ctx.close();
-  await M.evaluate(() => fb.kickTeachers(oid));
-  inv = await until(() => link(M).catch(() => null), 'the new teacher link');
-  const T2 = await phone();
-  await typed(T2, code); await toastIs(T2, 'הקוד לא נכון');
-  await T2.ctx.close();
-  await M.tap('[data-tab="dash"]'); await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
-  await until(async () => { const n = await M.$('#tCode'); return n && plain(await n.textContent()).trim() !== code; }, 'a new code after the disconnect');
+  const N = await phone();
+  await typed(N, 'abc'); await toastIs(N, 'לא שלם');
+  await N.fill('#paste', 'zzzz-zzzz'); await hideToast(N); await N.tap('#pasteOk'); await toastIs(N, 'הקוד לא נכון');
+  await N.fill('#paste', ' ' + noga.toUpperCase() + ' '); await hideToast(N); await N.tap('#pasteOk');
+  // no picking a name: the code is hers
+  await screenIs(N, 'home');
+  assert.equal(plain(await N.textContent('.pt')), 'נגה');
+  assert.equal(await N.locator('#switch').count(), 0, 'she cannot switch to another name');
+  await N.reload(); await screenIs(N, 'home');
+  const S = await phone(await M.evaluate(c => inviteLink(c, 't'), shira.replace('-', '').toLowerCase()));
+  await screenIs(S, 'home');
+  assert.equal(plain(await S.textContent('.pt')), 'שירה');
+  // the database itself refuses a report under another teacher's name
+  const place = await M.evaluate(() => oid);
+  const put = (p, by) => p.evaluate(([by, o]) => fb.putTrip(o, newTripId(), { by, grp: '', age: '', dest: 'בדיקה', kids: 3, staff: 1, start: Date.now(), eta: null, r: Date.now() + 3600000, status: 'out', back: null, at: Date.now(), month: monthOf(Date.now()), uid: fb.user().uid }).then(() => 'ok', e => e.code), [by, place]);
+  assert.equal(await put(S, 'רינה'), 'permission-denied', 'no report as someone else');
+  // the manager takes Noga out: only her phone is disconnected and only her code stops
+  await M.waitForSelector('[data-tcode="נגה"]');
+  const i = await M.evaluate(() => [...document.querySelectorAll('#tcodes [data-tcode]')].findIndex(x => x.dataset.tcode === 'נגה'));
+  await press(M, `#tcodes [data-tx="${i}"]`); await sheetOpen(M); await hideToast(M); await M.tap('#sheetOk');
+  await toastIs(M, 'נגה הוצאה');
+  await until(async () => plain(await N.textContent('body')).includes('הקוד שלך כבר לא פעיל'), 'her phone is disconnected');
+  assert.equal(await put(N, 'נגה'), 'permission-denied', 'she can no longer report');
+  assert.equal(await codeOf('שירה'), shira, 'the others keep their codes');
+  await sleep(1500);
+  assert.equal(await S.evaluate(() => document.body.dataset.screen), 'home', 'Shira is still in');
+  assert.equal(await S.evaluate(() => new Promise((ok, no) => fb.watchOrg(oid, ok, no)).then(() => 'read', e => e.code)), 'read', 'Shira still reads her place');
+  const N2 = await phone();
+  await typed(N2, noga); await toastIs(N2, 'הקוד לא נכון');
+  await N.ctx.close(); await N2.ctx.close(); await S.ctx.close();
 });
 
 test('sign-out asks first: dismissing keeps the account', async () => {

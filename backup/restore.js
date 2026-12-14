@@ -25,6 +25,7 @@ const doc = (path, { id, ...data }) => ({ update: { name: `${DB}/documents/${pat
     // the manager and teacher code lookups are rebuilt from the keys
     if (keys?.mk) writes.push(doc(`codes/${keys.mk}`, { oid: o.id }));
     if (keys?.tc) writes.push(doc(`tcodes/${keys.tc}`, { oid: o.id }));
+    for (const [c, n] of Object.entries(keys?.pc || {})) writes.push(doc(`tcodes/${c}`, { oid: o.id, n }));
     for (const m of members) writes.push(doc(`orgs/${o.id}/members/${m.id}`, m));
     for (const t of trips) writes.push(doc(`orgs/${o.id}/trips/${t.id}`, t));
   }

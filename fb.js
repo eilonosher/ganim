@@ -40,10 +40,8 @@ const tcodeDoc = c => F.doc(db, 'tcodes', c);
 export async function createOrg(o, owned = false) {
   const oid = rid(16), now = Date.now(), mk = code(), me = user().uid;
   await F.setDoc(d(oid), { ...o, admins: [me], ...(owned ? { owner: me, viewers: [me] } : {}), nt: 'gan' + rid(24), createdAt: now, u: now });
-  const tc = tcode();
-  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk, vk: rid(24), tc });
+  await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk, vk: rid(24), pc: {} });
   await F.setDoc(codeDoc(mk), { oid });
-  await F.setDoc(tcodeDoc(tc), { oid });
   return oid;
 }
 export const saveOrg = (oid, o) => F.updateDoc(d(oid), { ...o, u: Date.now() });
@@ -65,29 +63,45 @@ export async function joinCode(c) {
   await join(oid, c, 'manager');
   return { oid, ...(await F.getDoc(d(oid))).data() };
 }
-// places opened before teacher codes get one the first time a manager opens the settings
-export async function teacherCodeOf(oid, k) {
-  if (k.tc) return k.tc;
-  const tc = tcode();
-  await F.updateDoc(d(oid, 'keys', 'k'), { tc });
-  await F.setDoc(tcodeDoc(tc), { oid });
-  return tc;
+// every teacher has a code of her own (keys.pc: code -> name), so taking one teacher out never touches the others.
+// Teachers added get a code, and the code of a name no longer listed stops working and its phones are disconnected.
+export async function teacherCodes(oid, names) {
+  const pc = { ...((await getKeys(oid))?.pc || {}) }, of = new Map(Object.entries(pc).map(([c, n]) => [n, c]));
+  const gone = Object.keys(pc).filter(c => !names.includes(pc[c])), made = names.filter(n => !of.has(n)).map(n => [tcode(), n]);
+  if (gone.length || made.length) {
+    for (const c of gone) delete pc[c];
+    for (const [c, n] of made) { pc[c] = n; of.set(n, c); }
+    await F.updateDoc(d(oid, 'keys', 'k'), { pc });
+    await Promise.all(made.map(([c, n]) => F.setDoc(tcodeDoc(c), { oid, n })));
+    await Promise.all(gone.map(async c => {
+      await F.deleteDoc(tcodeDoc(c)).catch(() => {});
+      const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('key', '==', c)));
+      await Promise.all(q.docs.map(x => F.deleteDoc(x.ref)));
+    }));
+    // open phones learn it from their watch on the place
+    if (gone.length) await F.updateDoc(d(oid), { u: Date.now() });
+  }
+  return names.map(n => [n, of.get(n)]);
 }
-// a teacher types the code the manager sent; joining checks it against the place's current code
+// a teacher types the code the manager sent: { oid, n } (n: whose code it is; none for the old shared code)
 export async function placeOfTeacherCode(c) {
   const s = await F.getDoc(tcodeDoc(c));
   if (!s.exists()) throw Object.assign(new Error('no such code'), { code: 'not-found' });
-  return s.data().oid;
+  return s.data();
 }
-// a teacher left: every teacher's phone is disconnected, and the new link and code go to the ones who stay
+export const teacherOfCode = async (oid, c) => { const s = await F.getDoc(tcodeDoc(c)); return s.exists() && s.data().oid === oid ? s.data().n || '' : ''; };
+// phones still in by the old shared link or code, from before every teacher had a code of her own
+export async function sharedPhones(oid) {
+  const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
+  return q.docs.filter(x => !('n' in x.data())).length;
+}
+// the old shared link and code stop working, and the phones that came in with them are disconnected
 export async function kickTeachers(oid) {
-  const old = (await getKeys(oid))?.tc, tc = tcode();
-  await F.updateDoc(d(oid, 'keys', 'k'), { tk: rid(24), tc });
-  await F.setDoc(tcodeDoc(tc), { oid });
+  const old = (await getKeys(oid))?.tc;
+  await F.updateDoc(d(oid, 'keys', 'k'), { tk: rid(24), tc: F.deleteField() });
   if (old) await F.deleteDoc(tcodeDoc(old)).catch(() => {});
   const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
-  await Promise.all(q.docs.map(x => F.deleteDoc(x.ref)));
-  // open phones learn it from their watch on the place
+  await Promise.all(q.docs.filter(x => !('n' in x.data())).map(x => F.deleteDoc(x.ref)));
   await F.updateDoc(d(oid), { u: Date.now() });
 }
 // the owner takes every other manager out: a new code, and admins back to the owner alone
@@ -111,12 +125,12 @@ export async function viewOrgs() {
   const q = await F.getDocs(F.query(F.collection(db, 'orgs'), F.where('viewers', 'array-contains', user().uid)));
   return q.docs.map(x => ({ oid: x.id, ...x.data() }));
 }
-export async function join(oid, key, role) {
+export async function join(oid, key, role, n = '') {
   const ref = d(oid, 'members', user().uid);
   const s = await F.getDoc(ref).catch(() => null);
-  if (!(s?.exists() && s.data().key === key && s.data().role === role)) {
+  if (!(s?.exists() && s.data().key === key && s.data().role === role && (s.data().n || '') === n)) {
     if (s?.exists()) await F.deleteDoc(ref);
-    await F.setDoc(ref, { role, key, at: Date.now() });
+    await F.setDoc(ref, { role, key, at: Date.now(), ...(n ? { n } : {}) });
   }
   const list = { manager: 'admins', viewer: 'viewers' }[role];
   if (list) {

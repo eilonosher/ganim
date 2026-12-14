@@ -119,7 +119,7 @@ function watch() {
     // the manager disconnected the teachers' phones, or the security officer took this manager out
     if (e?.code !== 'permission-denied' || oid !== mine) return;
     store.del('oid'); LS.set('org:' + mine, null); oid = ''; org = null; cfg = null; mtab = 'dash';
-    if (role() === 'teacher') { setRole(null); joinErr = 'הגישה לגן הוחלפה. צריך לפתוח את הקישור החדש שהמנהלת שלחה'; }
+    if (role() === 'teacher') { setRole(null); joinErr = store.get('myCode') ? 'הקוד שלך כבר לא פעיל. אם זו טעות, מבקשים מהמנהלת לשלוח אותו שוב' : 'הגישה לגן הוחלפה. צריך לפתוח את הקישור החדש שהמנהלת שלחה'; store.del('myCode'); }
     else toast('אין לך יותר גישה למקום הזה');
     render();
   });
@@ -190,9 +190,12 @@ async function finishJoin() {
     if (oid && o !== oid && getTrip()) { store.set('nextJ', pj); store.del('pendingJ'); toast('יש טיול פתוח. קודם מסמנים שחזרתם, ואז הקישור החדש ייפתח'); }
     else try {
       await f.anon();
-      await f.join(o, key, 'teacher');
+      const n = key.length === 8 ? await f.teacherOfCode(o, key) : '';
+      await f.join(o, key, 'teacher', n);
       store.del('pendingJ');
       if (o !== oid) { setMe(null); LS.set('extraTeachers', []); }
+      // her own code: she is that teacher, no picking a name
+      if (n) { setMe(n); store.set('myCode', n); } else store.del('myCode');
       setOrg(o, 'teacher');
       // reports denied while she was disconnected go out now
       fbFlush();
@@ -497,7 +500,7 @@ function welcomeScreen() {
       try {
         const f = fb || await fbReady;
         await f.anon();
-        const o = await f.placeOfTeacherCode(c);
+        const { oid: o } = await f.placeOfTeacherCode(c);
         store.set('pendingJ', o + '.' + c); store.set('joinLink', appLink() + '#j=' + o + '.' + c);
         sheet.remove(); render(); finishJoin().then(() => render());
       } catch (e) {
@@ -565,6 +568,8 @@ async function afterSignIn() {
   render();
 }
 const fmtCode = c => (c.match(/.{1,4}/g) || []).join('-');
+// a teacher's code is read aloud and typed on a phone: capitals are easier to tell apart
+const tcFmt = c => fmtCode(c).toUpperCase();
 function orgsScreen() {
   app.innerHTML = `<div class="pg">${pageHead(esc(fb.email()), 'הגנים שלי')}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
     <h2 class="sec-t">גן חדש</h2><section class="card">${head(I.lock, 'יש לי קוד מהקב"ט', 'מקלידים את הקוד, והגן נפתח אצלך')}
@@ -709,13 +714,14 @@ function setupScreen() {
       if (isNew) {
         const o = await fb.createOrg(data);
         fresh = false; setOrg(o, 'manager'); mtab = 'setup';
-        render(); toast('המעון נפתח. עכשיו שולחים לגננות את הקישור');
+        render(); toast('המעון נפתח. עכשיו שולחים לכל גננת את הקוד שלה');
       } else {
         const w = fb.saveOrg(oid, data);
         org = { ...org, ...data, u: Date.now() }; cfg = toCfg(org); LS.set('org:' + oid, org);
         toast(navigator.onLine ? 'נשמר. הגננות יקבלו את השינוי לבד' : 'נשמר בטלפון. יישלח כשיחזור החיבור');
         $('#save').disabled = false;
         await w;
+        inviteCard();
       }
     } catch { $('#save').disabled = false; toast('לא נשמר. לבדוק את החיבור ולנסות שוב'); }
   };
@@ -727,15 +733,17 @@ async function inviteCard() {
   try { k = await fb.getKeys(oid); } catch { /* offline */ }
   if (!box?.isConnected) return;
   if (!k) { box.innerHTML = `<section class="card">${head(I.link, 'קישור לגננות', 'אין חיבור. הקישור יופיע כשיחזור')}</section>`; return; }
-  const tc = await fb.teacherCodeOf(oid, k).catch(() => '');
+  const [codes, shared] = await Promise.all([fb.teacherCodes(oid, org.teachers || []).catch(() => null), fb.sharedPhones(oid).catch(() => 0)]);
   if (!box?.isConnected) return;
-  const tl = inviteLink(k.tk, 't'), ml = inviteLink(k.mk, 'm');
+  const ml = inviteLink(k.mk, 'm');
   box.innerHTML = `<section class="card">
-      ${head(I.link, 'כניסה לגננות', 'שולחים פעם אחת לקבוצת הגננות: קישור וקוד קצר')}
-      ${tc ? `<p class="center">קוד לגננות: <b dir="ltr" id="tCode" style="font-size:1.3em;letter-spacing:.08em">${fmtCode(tc)}</b></p>` : ''}
-      <button class="btn ok" id="waT">${I.wa}שליחה לגננות בוואטסאפ</button>
-      <div class="acts"><button class="link" id="cpT">${I.copy}העתקה</button><button class="link danger" id="rotT">${I.refresh}גננת עזבה? ניתוק וקישור חדש</button></div>
+      ${head(I.link, 'קוד אישי לכל גננת', 'שולחים לכל גננת את הקוד שלה. גננת שעזבה מוציאים, והשאר ממשיכות כרגיל')}
+      <div class="tcl" id="tcodes">${!codes ? '<span class="empty">אין חיבור. הקודים יופיעו כשיחזור</span>' : codes.length ? codes.map(([n, c], i) => `<div class="tcr">${avatar(n, 'xs')}<span class="tw"><b>${esc(n)}</b><code dir="ltr" data-tcode="${esc(n)}">${tcFmt(c)}</code></span><button type="button" class="sq ok" data-tw="${i}" aria-label="שליחה ל${esc(n)} בוואטסאפ">${I.wa}</button><button type="button" class="sq danger" data-tx="${i}" aria-label="הוצאה של ${esc(n)}">${I.x}</button></div>`).join('') : '<span class="empty">מוסיפים גננות למטה, וכל אחת מקבלת קוד</span>'}</div>
     </section>
+    ${shared || k.tc ? `<section class="card">
+      ${head(I.lock, 'הקישור המשותף הישן', shared ? `${shared} ${shared === 1 ? 'טלפון עוד מחובר' : 'טלפונים עוד מחוברים'} בקישור או בקוד המשותף. אחרי שכל גננת קיבלה את הקוד שלה, סוגרים אותו` : 'אחרי שכל גננת קיבלה את הקוד שלה, סוגרים אותו')}
+      <div class="acts"><button class="link danger" id="rotT">${I.lock}סגירת הקישור המשותף</button></div>
+    </section>` : ''}
     ${org.owner ? '' : `<section class="card">
       ${head(I.radar, 'קישור לקב"ט', 'הקב"ט רואה את הטיולים בלוח שלו, בלי לשנות')}
       <div class="acts"><button class="link" id="waV">${I.wa}שליחה בוואטסאפ</button><button class="link" id="cpV">${I.copy}העתקה</button></div>
@@ -744,13 +752,23 @@ async function inviteCard() {
       ${head(I.users, 'עוד מנהלת', 'מנהלת נוספת נרשמת ורואה את אותו לוח')}
       <div class="acts"><button class="link" id="waM">${I.wa}שליחת הזמנה בוואטסאפ</button><button class="link" id="cpM">${I.copy}העתקה</button></div>
     </section>`}`;
-  $('#rotT').onclick = async () => {
-    if (!await ask({ title: 'לנתק את כל הגננות?', text: 'הקישור הישן יפסיק לעבוד. אחר כך שולחים לקבוצה את הקישור החדש, וגננת שעזבה לא תקבל אותו', ok: 'ניתוק וקישור חדש', danger: true })) return;
-    try { await fb.kickTeachers(oid); inviteCard(); toast('הגננות נותקו. עכשיו שולחים לקבוצה את הקישור החדש'); } catch { toast('אין חיבור'); }
+  if ($('#rotT')) $('#rotT').onclick = async () => {
+    if (!await ask({ title: 'לסגור את הקישור המשותף?', text: 'הטלפונים שנכנסו בו יתנתקו. כל גננת נכנסת שוב עם הקוד האישי שלה', ok: 'סגירה', danger: true })) return;
+    try { await fb.kickTeachers(oid); inviteCard(); toast('הקישור המשותף נסגר'); } catch { toast('אין חיבור'); }
   };
-  const msgT = `שלום! זה הקישור לדיווח על טיולים ב${org.name}. פותחים פעם אחת, בוחרים את השם, ומאז האפליקציה זוכרת:\n${tl}${tc ? `\n\nהקישור לא נפתח? נכנסים ל-${appLink()} , לוחצים "אני גננת" ומקלידים את הקוד: ${fmtCode(tc)}` : ''}`;
-  $('#waT').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(msgT); };
-  $('#cpT').onclick = () => copyText(tl, 'הקישור הועתק');
+  const msgT = (n, c) => `שלום ${n}! זה הקישור האישי שלך לדיווח על טיולים ב${org.name}. פותחים פעם אחת, ומאז האפליקציה זוכרת:\n${inviteLink(c, 't')}\n\nהקישור לא נפתח? נכנסים ל-${appLink()} , לוחצים "אני גננת" ומקלידים את הקוד שלך: ${tcFmt(c)}`;
+  app.querySelectorAll('[data-tw]').forEach(b => b.onclick = () => { const [n, c] = codes[+b.dataset.tw]; location.href = 'https://wa.me/?text=' + encodeURIComponent(msgT(n, c)); });
+  app.querySelectorAll('[data-tx]').forEach(b => b.onclick = async () => {
+    const [n] = codes[+b.dataset.tx];
+    if (!await ask({ title: `להוציא את ${esc(n)}?`, text: 'הקוד שלה יפסיק לעבוד והטלפון שלה יתנתק. שאר הגננות ממשיכות כרגיל, בלי קוד חדש', ok: 'הוצאה', danger: true })) return;
+    const teachers = (org.teachers || []).filter(t => t !== n), groups = (org.groups || []).map(g => ({ ...g, t: (g.t || []).filter(t => t !== n) }));
+    try {
+      await fb.saveOrg(oid, { teachers, groups });
+      org = { ...org, teachers, groups, u: Date.now() }; cfg = toCfg(org); LS.set('org:' + oid, org);
+      await fb.teacherCodes(oid, teachers);
+      render(); toast(`${n} הוצאה. שאר הגננות ממשיכות כרגיל`);
+    } catch { toast('אין חיבור'); }
+  });
   // a place the security officer opened: he already sees it, and only he lets managers in
   if (org.owner) return;
   $('#waM').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`הזמנה לנהל את ${org.name} באפליקציית הטיולים:\n${ml}`); };
@@ -804,7 +822,7 @@ function homeScreen() {
   const mine = gs.find(g => (g.t || []).includes(me()))?.n;
   let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
   app.innerHTML = `
-    <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`)}
+    <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`)}
     <div class="body">
       <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
       <section class="card">
@@ -823,7 +841,7 @@ function homeScreen() {
     </div></div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
-  $('#switch').onclick = () => { setMe(null); render(); };
+  if ($('#switch')) $('#switch').onclick = () => { setMe(null); render(); };
   if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
   const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
   app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; pick($('#grps'), b); });

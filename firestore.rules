@@ -5,6 +5,8 @@ rules_version = '2';
 // A security officer (קב"ט) signs in, joins with the viewer key and adds himself to viewers: he reads the board, never writes.
 // He may also open a place himself (owner): he stays its admin and viewer, and a new manager code with admins = [owner] takes its managers out.
 // codes/{code} maps a manager code to its place, so a manager can join by typing it; tcodes/{code} does the same for a teacher code.
+// Every teacher has a code of her own (keys.pc: code -> name): she reports only under that name, and her code alone is taken out when she leaves.
+// The older shared teacher link (tk) and code (tc) still let phones in, until the manager closes them.
 // Every document holds exactly its listed fields, so nothing else (e.g. children's names) can be stored.
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -15,8 +17,12 @@ service cloud.firestore {
     function admin(oid) { return account() && request.auth.uid in orgDoc(oid).admins; }
     // a manager taken out of admins keeps reading only until the manager code changes
     function member(oid) { return signed() && exists(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid))
-      && (get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role != 'manager' || request.auth.uid in orgDoc(oid).admins || get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.key == keys(oid).mk); }
-    function writer(oid) { return admin(oid) || (signed() && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role == 'teacher'); }
+      && (get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role != 'manager' || request.auth.uid in orgDoc(oid).admins || get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.key == keys(oid).mk)
+      && codeOk(oid, get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data); }
+    function mem(oid) { return get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data; }
+    // a teacher in by her own code stays in while that code is hers
+    function codeOk(oid, m) { return !('n' in m) || m.key in keys(oid).get('pc', {}); }
+    function writer(oid) { return admin(oid) || (signed() && mem(oid).role == 'teacher' && codeOk(oid, mem(oid))); }
     function str(v, a, b) { return v is string && v.size() >= a && v.size() <= b; }
     function num(v, a, b) { return v is int && v >= a && v <= b; }
     function ms(v) { return v is int && v > 1577836800000 && v < 4102444800000; }
@@ -74,7 +80,8 @@ service cloud.firestore {
             && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role == 'viewer' && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.key == keys(oid).get('vk', '')));
       match /keys/{k} {
         allow get: if k == 'k' && admin(oid);
-        allow create, update: if k == 'k' && admin(oid) && request.resource.data.keys().hasOnly(['tk', 'mk', 'vk', 'tc'])
+        allow create, update: if k == 'k' && admin(oid) && request.resource.data.keys().hasOnly(['tk', 'mk', 'vk', 'tc', 'pc'])
+          && (!('pc' in request.resource.data) || (request.resource.data.pc is map && request.resource.data.pc.size() <= 100))
           && str(request.resource.data.get('tc', 'notcnotc'), 8, 64) && request.resource.data.get('tc', 'a').matches('[a-z0-9]+')
           && (!('tc' in request.resource.data) || !(request.resource.data.tc in [request.resource.data.tk, request.resource.data.mk, request.resource.data.get('vk', '')]))
           && str(request.resource.data.tk, 20, 64) && str(request.resource.data.mk, 10, 64) && str(request.resource.data.get('vk', 'novknovknovknovknovknovk'), 20, 64)
@@ -85,9 +92,11 @@ service cloud.firestore {
         allow get: if signed() && (uid == request.auth.uid || admin(oid));
         allow list: if admin(oid);
         allow create: if signed() && uid == request.auth.uid
-          && request.resource.data.keys().hasOnly(['role', 'key', 'at']) && ms(request.resource.data.at)
-          && ((request.resource.data.role == 'teacher' && (request.resource.data.key in [keys(oid).tk, keys(oid).mk]
+          && request.resource.data.keys().hasOnly(['role', 'key', 'at', 'n']) && ms(request.resource.data.at)
+          && ((request.resource.data.role == 'teacher' && !('n' in request.resource.data) && (request.resource.data.key in [keys(oid).tk, keys(oid).mk]
               || (keys(oid).get('tc', '') != '' && request.resource.data.key == keys(oid).get('tc', ''))))
+            || (request.resource.data.role == 'teacher' && request.resource.data.key in keys(oid).get('pc', {})
+              && request.resource.data.get('n', '') == keys(oid).pc[request.resource.data.key])
             || (request.resource.data.role == 'manager' && account() && request.resource.data.key == keys(oid).mk)
             || (request.resource.data.role == 'viewer' && account() && keys(oid).get('vk', '') != '' && request.resource.data.key == keys(oid).get('vk', '')));
         allow delete: if signed() && (uid == request.auth.uid || admin(oid));
@@ -95,7 +104,8 @@ service cloud.firestore {
       match /trips/{tid} {
         allow read: if admin(oid) || member(oid);
         allow create: if writer(oid) && tid.matches('[a-z0-9]{8,40}') && okTrip(request.resource.data)
-          && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'out' && request.resource.data.back == null;
+          && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'out' && request.resource.data.back == null
+          && (admin(oid) || mem(oid).get('n', request.resource.data.by) == request.resource.data.by);
         allow update: if writer(oid) && okTrip(request.resource.data)
           && (resource.data.uid == request.auth.uid || admin(oid))
           && request.resource.data.uid == resource.data.uid && request.resource.data.start == resource.data.start
@@ -114,8 +124,10 @@ service cloud.firestore {
     // a teacher has no account: any signed-in phone may look up one code it knows, never list them
     match /tcodes/{c} {
       allow get: if signed();
-      allow create: if account() && request.resource.data.keys().hasOnly(['oid']) && request.resource.data.oid is string
-        && admin(request.resource.data.oid) && keys(request.resource.data.oid).get('tc', '') == c;
+      allow create: if account() && request.resource.data.keys().hasOnly(['oid', 'n']) && request.resource.data.oid is string
+        && admin(request.resource.data.oid)
+        && ((keys(request.resource.data.oid).get('tc', '') == c && !('n' in request.resource.data))
+          || (c in keys(request.resource.data.oid).get('pc', {}) && request.resource.data.get('n', '') == keys(request.resource.data.oid).pc[c]));
       allow delete: if account() && admin(resource.data.oid);
     }
   }

@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const { chromium, devices } = require('playwright-core');
 
 const ROOT = path.join(__dirname, '..');
-const PORT = 6000 + Math.floor(Math.random() * 800);
+// 6100-6499: clear of the ports Chrome refuses (6000, 6566, 6665-6669, 6697)
+const PORT = 6100 + Math.floor(Math.random() * 400);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
 const SHOTS = process.env.SHOTS;
@@ -57,7 +58,7 @@ async function openDaycare(p, { name, groups = [], teachers, phone = '' }) {
   if (phone) await p.fill('#phone', phone);
   await p.tap('#save');
   await toastIs(p, 'המעון נפתח');
-  await p.waitForSelector('#waT');
+  await p.waitForSelector('#tcodes [data-tw]');
 }
 const link = (p, who = 't') => p.evaluate(w => fb.getKeys(oid).then(k => inviteLink(w === 't' ? k.tk : k.mk, w)), who);
 async function goOut(p, { grp, dest = 'הספרייה', kids = 12, staff = 2 }) {
@@ -80,8 +81,9 @@ test('manager signs up, opens a daycare with gardens and ages, gets one link for
   inv = await link(M);
   oid1 = await M.evaluate(() => oid);
   assert.match(inv, /#j=[a-z0-9]+\.[a-z0-9]{24}$/);
-  await M.tap('#waT');
-  await until(() => M.net.sent.some(u => u.includes(inv)), 'invite sent on WhatsApp');
+  // each teacher gets her own link and code
+  await M.tap('[data-tw]');
+  await until(() => M.net.sent.some(u => u.includes('שלום רינה') && u.includes('#j=' + oid1 + '.')), 'her own invite sent on WhatsApp');
   await M.goBack(); await M.waitForSelector('.tabs');
 });
 
@@ -295,7 +297,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await screenIs(P, 'setup');
   assert.equal(await P.inputValue('#gan'), 'גן הרימון');
   // the officer already sees the place, and only he lets managers in
-  await P.waitForSelector('#waT');
+  await P.waitForSelector('#tcodes');
   assert.equal(await P.locator('#waV, #waM').count(), 0);
   // the officer sets the number: the manager sees it, cannot change it, and his change reaches her by itself
   assert.equal(await P.inputValue('#phone'), '0501112233');
@@ -358,7 +360,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
 test('a teacher left: the manager disconnects every teacher phone, and the new link brings back the ones who stay', async () => {
   await M.tap('[data-tab="setup"]');
   await M.waitForSelector('#rotT'); await M.tap('#rotT'); await sheetOk(M);
-  await toastIs(M, 'הגננות נותקו');
+  await toastIs(M, 'הקישור המשותף נסגר');
   await until(async () => (await T.textContent('body')).includes('הגישה לגן הוחלפה'), 'teacher disconnected');
   await shot(T, 'teacher-disconnected');
   const open = await M.evaluate(() => fb.monthTrips(oid, monthOf(Date.now())).then(l => l.find(t => t.status === 'out' && t.dest === 'הבריכה').id));

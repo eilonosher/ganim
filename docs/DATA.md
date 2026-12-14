@@ -25,8 +25,9 @@ Nothing else changes.
 
 - `orgs/{id}`: `name`, `phone`, `mph` (the manager's WhatsApp, for the officer), `ch` (`''` WhatsApp, `'sms'`), `remind` (minutes), `groups` (`[{n, a}]`: garden, age),
   `teachers` (names), `admins` (manager user ids), `nt` (ntfy alert channel), `createdAt`, `u` (ms).
-- `orgs/{id}/keys/k`: `tk`, `mk`.
-- `orgs/{id}/members/{uid}`: `role`, `key`, `at`.
+- `orgs/{id}/keys/k`: `mk` (manager code), `vk` (officer link), `pc` (each teacher's own code → her name); `tk`, `tc`: the older shared teacher link and code, until the manager closes them.
+- `orgs/{id}/members/{uid}`: `role`, `key`, `at`, `n` (a teacher in by her own code: the only name she may report under).
+- `tcodes/{code}`: `oid`, `n`: a teacher typing her code finds her place. `codes/{code}`: `oid`, the same for a manager code.
 - `orgs/{id}/trips/{tripId}`: `by`, `grp`, `age`, `dest`, `kids`, `staff`, `start`, `eta`, `r` (return due), `status`
   (`out` → `back` | `cancel`, final), `back` (children back), `at`, `month`, `uid` (who reported).
 

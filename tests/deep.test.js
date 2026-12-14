@@ -146,6 +146,14 @@ test('every role tries what it must not do, and can still do its own job', { tim
   await check(T, 'teacher returns', 'ok', ([o, id]) => fb.patchTrip(o, id, { status: 'back', back: 5, at: Date.now() }), P, tid);
   await check(T, 'teacher changes the count after the return', NO, ([o, id]) => fb.patchTrip(o, id, { back: 6, at: Date.now() }), P, tid);
   await check(T, 'teacher reopens a closed trip', NO, ([o, id]) => fb.patchTrip(o, id, { status: 'out', back: null, at: Date.now() }), P, tid);
+  // each teacher's own code lets in only her, only under her name, only into her place
+  const pc = await O.evaluate(o => fb.teacherCodes(o, ['רינה', 'דנה']).then(Object.fromEntries), P);
+  await check(S, 'stranger joins with a made-up personal code', NO, o => fb.join(o, 'abcdefgh', 'teacher', 'רינה'), P);
+  await check(S, 'stranger joins with Rina\'s code under another name', NO, ([o, c]) => fb.join(o, c, 'teacher', 'דנה'), P, pc['רינה']);
+  await check(S, 'stranger joins with Rina\'s code and no name', NO, ([o, c]) => fb.join(o, c, 'teacher'), P, pc['רינה']);
+  await check(S, 'stranger maps a made-up code to the place', NO, o => __F.setDoc(__doc('tcodes', 'qqqqqqqq'), { oid: o, n: 'רינה' }), P);
+  await check(T, 'teacher writes herself a personal code', NO, o => __F.updateDoc(__doc('orgs', o, 'keys', 'k'), { pc: { zzzzzzzz: 'פורצת' } }), P);
+  await check(T, 'teacher deletes Dana\'s code', NO, c => __F.deleteDoc(__doc('tcodes', c)), pc['דנה']);
 
   // a stranger with an account, and a phone that never signed in
   await check(S, 'stranger reads the place', NO, o => __F.getDoc(__doc('orgs', o)), P);
