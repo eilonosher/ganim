@@ -1319,7 +1319,7 @@ function monthCharts(list, m) {
       ${ring('שעת היציאה', topSegs(tally(list, t => part(new Date(t.start).getHours()))), list.length, 'טיולים')}
     </section>
     <h2 class="dh2">טיולים לפי יום בחודש</h2>
-    <section class="card cc" role="img" aria-label="טיולים לפי יום בחודש: ${days.map((d, i) => d.n ? `${i + 1} בחודש ${d.n}` : '').filter(Boolean).join(', ')}">
+    <section class="card cc" role="img" aria-label="טיולים לפי יום בחודש: ${days.map((d, i) => d.n ? `${i + 1} בחודש ${d.n}${d.p ? ` (${d.p} עם בעיה)` : ''}` : '').filter(Boolean).join(', ')}">
       <div class="ccb">${days.map((d, i) => `<i class="${d.n ? '' : 'z'}" style="--h:${Math.round(d.n / max * 100)}%;--p:${d.n ? Math.round(d.p / d.n * 100) : 0}%" title="${i + 1}: ${d.n} טיולים${d.p ? `, ${d.p} עם בעיה` : ''}"></i>`).join('')}</div>
       <div class="ccx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div>
       <div class="lgd"><span><i class="tile" style="background:var(--brand)"></i>טיולים</span><span><i class="tile late"></i>באיחור או עם פחות ילדים</span></div>
