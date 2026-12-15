@@ -205,7 +205,7 @@ async function finishJoin() {
       const n = key.length === 8 ? await f.teacherOfCode(o, key) : '';
       await f.join(o, key, 'teacher', n);
       store.del('pendingJ');
-      if (o !== oid) { setMe(null); LS.set('extraTeachers', []); }
+      if (o !== oid) { setMe(null); LS.set('extraTeachers', []); LS.set('lastDone', null); LS.set('showDone', null); }
       // her own code: she is that teacher, no picking a name
       if (n) { setMe(n); store.set('myCode', n); } else store.del('myCode');
       setOrg(o, 'teacher');
