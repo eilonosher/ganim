@@ -112,13 +112,17 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   await T.goto(inv).catch(() => {}); // reopening the link keeps her name and daycare
   await screenIs(T, 'home');
   await goOut(T, { grp: 'חצב', dest: 'הספרייה', kids: 12 });
+  await screenIs(T, 'trip');
+  // filling in is the whole report: the board has it, and no WhatsApp opened
+  await M.tap('[data-tab="dash"]');
+  await until(async () => plain(await M.textContent('#grpBoard')).includes('בטיול, 12 ילדים · הספרייה'), 'board shows חצב out');
+  assert.equal(T.net.sent.length, 0, 'no WhatsApp opens by itself');
+  // a message is optional: one tap, straight to the report number when it is the only one
+  await T.tap('#resend');
   await until(() => T.net.sent.length, 'WhatsApp opened');
   const msg = plain(T.net.sent[0]);
   for (const s of ['מעון: מעון השקד', 'גן: חצב (2–3)', 'גננת: רינה', 'יעד: הספרייה', 'ילדים: 12']) assert.ok(msg.includes(s), s + ' in ' + msg);
   assert.ok(msg.startsWith('https://wa.me/972501234567'));
-  // the board has the trip while she is still in WhatsApp, not only once she comes back to the app
-  await M.tap('[data-tab="dash"]');
-  await until(async () => plain(await M.textContent('#grpBoard')).includes('בטיול, 12 ילדים · הספרייה'), 'board shows חצב out');
   await T.goBack(); await screenIs(T, 'trip');
   await shot(T, 'teacher-trip');
   assert.ok(plain(await M.textContent('#grpBoard')).includes('רימון (4–5)במעון'));
@@ -145,6 +149,10 @@ test("the manager's change reaches the teachers by itself, without a new link", 
 test('back with fewer children: WhatsApp warning, missing-child alert, board and history', async () => {
   await T.fill('#kidsBack', '10');
   await T.tap('#back'); await sheetOk(T);
+  await screenIs(T, 'done');
+  await sleep(800);
+  assert.equal(T.net.sent.length, 1, 'the return opens no WhatsApp by itself');
+  await T.tap('#resend');
   await until(() => T.net.sent.length >= 2, 'back message');
   const msg = plain(T.net.sent.at(-1));
   assert.ok(msg.startsWith('https://wa.me/972527654321'), msg);
@@ -321,9 +329,19 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await R.locator('.name', { hasText: 'מיכל' }).tap(); await screenIs(R, 'home');
   assert.equal(await R.getAttribute('[data-grp="ניצן"]', 'aria-pressed'), 'true');
   await goOut(R, { dest: 'הגן הבוטני', kids: 15 });
+  await screenIs(R, 'trip');
+  // with both numbers she chooses who gets the optional message: the officer or the manager
+  await R.tap('#resend'); await R.waitForSelector('.sheet [data-to="k"]');
+  assert.ok(plain(await R.textContent('.sheet')).includes('לקב"ט') && plain(await R.textContent('.sheet')).includes('למנהלת'));
+  await R.tap('.sheet [data-to="k"]');
   await until(() => R.net.sent.length, 'WhatsApp opened');
   const m = plain(R.net.sent[0]);
   assert.ok(m.startsWith('https://wa.me/972529998877') && m.includes('גן: ניצן (3–4)'), m);
+  await R.goBack(); await screenIs(R, 'trip');
+  await R.tap('#resend'); await R.tap('.sheet [data-to="m"]');
+  await until(() => R.net.sent.length >= 2, 'WhatsApp to the manager opened');
+  assert.ok(R.net.sent[1].startsWith('https://wa.me/972543332211') && plain(R.net.sent[1]).includes('גן: ניצן (3–4)'), R.net.sent[1]);
+  await R.goBack(); await screenIs(R, 'trip');
   await K.tap('[data-ktab="dash"]');
   await until(async () => plain(await K.textContent('.db')).includes('ניצן (3–4)בטיול, 15 ילדים · הגן הבוטני'), 'the officer sees which gan is out');
   // the class is late: one tap opens the officer's WhatsApp to the manager's own number, with what happened

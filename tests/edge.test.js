@@ -170,6 +170,7 @@ test('two teachers of the same class out at once, a new teacher adds herself, a 
   // return values: empty, more than went out, none
   await A.fill('#kidsBack', ''); await hideToast(A); await A.tap('#back'); await sheetOk(A); await toastIs(A, 'כמה ילדים חזרו?');
   await A.fill('#kidsBack', '11'); await A.tap('#back'); await sheetOk(A); await screenIs(A, 'done');
+  await A.tap('#resend');
   await until(() => A.evaluate(() => (window.__wa.at(-1) || '').includes('יצאו 10 ילדים וחזרו 11')), 'the return message warns about one child too many');
   await B.fill('#kidsBack', '0'); await B.tap('#back'); await sheetOk(B); await screenIs(B, 'done');
   await until(async () => plain(await M.textContent('.db')).includes('חזרו 0 מתוך 7'), 'back with no children is an alert');

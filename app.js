@@ -68,10 +68,21 @@ const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Mat
 const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
-function sendWhatsApp(text) {
-  const phone = normPhone(cfg?.phone);
-  if (cfg?.ch === 'sms') { location.href = 'sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, '')); return; }
+function sendWhatsApp(text, to) {
+  const phone = to || normPhone(cfg?.phone);
+  if (cfg?.ch === 'sms' && !to) { location.href = 'sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, '')); return; }
   location.href = (phoneOk(phone) ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+}
+// the report is already on the boards: a message is only for a teacher who wants one, to the manager or to the report number
+function pickWhatsApp(text) {
+  const mp = normPhone(cfg?.mph), ph = normPhone(cfg?.phone);
+  const to = [...(phoneOk(mp) ? [['m', 'למנהלת', mp]] : []), ...(phoneOk(ph) && ph !== mp ? [['k', cfg.kabat ? 'לקב"ט' : 'למספר הדיווחים', '']] : [])];
+  if (to.length < 2) return sendWhatsApp(text, to[0]?.[2]);
+  const sheet = openSheet(`<h2 class="sh">למי לשלוח הודעה?</h2><p class="sp">הדיווח כבר מופיע בלוח. ההודעה היא רק תוספת</p>
+    ${to.map(([k, l]) => `<button class="btn ok" data-to="${k}">${I.wa}${l}</button>`).join('')}<button class="btn sec" id="sheetNo">לא עכשיו</button>`, 'למי לשלוח הודעה?');
+  sheet.querySelector('#sheetNo').onclick = () => sheet.close();
+  sheet.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { const t = to.find(x => x[0] === b.dataset.to); sheet.remove(); sendWhatsApp(text, t[2]); });
+  sheet.querySelector('[data-to]').focus();
 }
 function copyText(text, okMsg) {
   const fallback = () => {
@@ -90,7 +101,7 @@ fbReady.catch(() => {});
 let oid = store.get('oid') || '';
 const role = () => store.get('role') || '';
 const setRole = r => r ? store.set('role', r) : store.del('role');
-const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
+const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', mph: o.mph || '', kabat: !!o.owner, ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
 let org = oid ? LS.get('org:' + oid) : null;
 let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
@@ -137,7 +148,7 @@ function report(k, t, extra = {}) {
   LS.set('fbq', [...(LS.get('fbq') || []), { oid, tid: t.id, n: at + Math.random(), ...item }].slice(-50));
   return fbFlush();
 }
-// WhatsApp takes the page away: first give the database a moment to have the report, so the board shows it now
+// give the database a moment to have the report before the phone moves on to another place
 const settle = (...ps) => Promise.race([Promise.allSettled(ps), new Promise(r => setTimeout(r, 3000))]);
 const sent = new Set();
 async function fbFlush() {
@@ -885,11 +896,9 @@ function homeScreen() {
     LS.set('dests', [dest, ...dests().filter(d => d !== dest)].slice(0, 4));
     LS.set('trip', t);
     LS.set('showDone', null);
-    const saved = report('out', t);
+    report('out', t);
     scheduleAlerts(t);
     render();
-    await settle(saved);
-    sendWhatsApp(outMsg(t));
   };
 }
 
@@ -911,7 +920,7 @@ function tripScreen() {
       <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
       <div class="foot">
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
-        <button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button>
+        <button class="link" id="resend">${I.wa}שליחת הודעה ב${cfg?.ch === 'sms' ? 'SMS' : 'וואטסאפ'} (לא חובה)</button>
         <button class="link danger" id="cancel">ביטול הטיול</button>
       </div>
     </div></div>
@@ -946,7 +955,7 @@ function tripScreen() {
     if (isNaN(back)) return toast('מספר הילדים צריך להיות מספר שלם');
     if (back > MAX_COUNT) return toast('מספר הילדים גדול מדי');
     // a short return cannot be taken back once sent: she confirms the count first
-    if (back < t.kids && !await ask({ title: `חזרו ${back} מתוך ${t.kids} ילדים?`, text: `חסרים ${t.kids - back}. ההודעה תישלח מיד למנהלת ולקב"ט, ואי אפשר לשנות אותה אחר כך`, ok: `כן, חזרו ${back} ילדים`, no: 'רגע, סופרים שוב', danger: true })) return;
+    if (back < t.kids && !await ask({ title: `חזרו ${back} מתוך ${t.kids} ילדים?`, text: `חסרים ${t.kids - back}. הדיווח יופיע מיד באדום בלוח של המנהלת והקב"ט, ואי אפשר לשנות אותו אחר כך`, ok: `כן, חזרו ${back} ילדים`, no: 'רגע, סופרים שוב', danger: true })) return;
     if (!getTrip() || getTrip().start !== t.start) return render();
     const now = Date.now();
     const warn = back !== t.kids ? `\n⚠️ *שימו לב: יצאו ${t.kids} ילדים וחזרו ${back}*` : '';
@@ -959,10 +968,9 @@ function tripScreen() {
     if (back < t.kids) alertNow(`${t.grp ? t.grp + ': ' : ''}קבוצה חזרה עם פחות ילדים`, 'הפרטים באפליקציה. כדאי לבדוק מיד');
     render();
     await settle(saved);
-    sendWhatsApp(msg);
     if (store.get('nextJ')) finishJoin().then(() => render());
   };
-  $('#resend').onclick = () => sendWhatsApp(outMsg(t));
+  $('#resend').onclick = () => pickWhatsApp(outMsg(t));
   $('#cancel').onclick = async () => { if (await ask({ title: 'לבטל את הטיול?', text: 'הטיול יימחק מהלוח ולא תישלח הודעה. משתמשים בזה רק אם לא יצאתם בפועל', ok: 'ביטול הטיול', no: 'השארת הטיול', danger: true }) && getTrip()?.start === t.start) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); if (store.get('nextJ')) finishJoin().then(() => render()); } };
 }
 
@@ -973,17 +981,17 @@ function doneScreen() {
   app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || ''), 'סיום טיול', me() ? who(me()) : '')}
     <div class="body">
       ${status(miss ? 'bad' : 'ok', miss ? `${I.alert}דורש טיפול` : `${I.check}הדיווח נשלח`, `<h1>${short ? 'חזרתם עם פחות ילדים' : miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
-        <p class="meta">${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}${short ? '. מתקשרים מיד למנהלת' : ''}` : (cfg?.ch === 'sms' ? 'הודעת החזרה נפתחה בהודעות' : 'הודעת החזרה נפתחה בוואטסאפ')}</p>`)}
+        <p class="meta">${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}${short ? '. מתקשרים מיד למנהלת' : ''}` : 'החזרה כבר מופיעה בלוח של המנהלת והקב"ט'}</p>`)}
       <section class="card sum">
         <div><span>יעד</span><b>${esc(d.dest || '')}</b></div>
         <div><span>ילדים</span><b>${d.back ?? ''}${d.kids != null ? ` / ${d.kids}` : ''}</b></div>
         <div><span>משך</span><b>${d.took ? dur(d.took) : ''}</b></div>
       </section>
-      <div class="foot"><button class="link" id="resend">${I.wa}ההודעה לא נשלחה? שליחה שוב</button></div>
+      <div class="foot"><button class="link" id="resend">${I.wa}שליחת הודעה ב${cfg?.ch === 'sms' ? 'SMS' : 'וואטסאפ'} (לא חובה)</button></div>
     </div></div>
     <div class="dock"><button class="btn big go" id="new"><span class="bi">${I.bus}</span>טיול חדש</button></div>`;
   $('#new').onclick = () => { LS.set('showDone', null); render(); };
-  $('#resend').onclick = () => d.msg && sendWhatsApp(d.msg);
+  $('#resend').onclick = () => d.msg && pickWhatsApp(d.msg);
 }
 
 const isLate = (t, now = Date.now()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + GRACE;

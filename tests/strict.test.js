@@ -56,7 +56,7 @@ async function teacher(inv, name) {
   const t = await phone(inv);
   await screenIs(t, 'pick');
   await t.locator('.name', { hasText: name }).first().tap(); await screenIs(t, 'home');
-  await t.evaluate(() => { window.__wa = []; sendWhatsApp = m => window.__wa.push(m); });
+  await t.evaluate(() => { window.__wa = []; sendWhatsApp = (m, to) => window.__wa.push({ m, to }); });
   return t;
 }
 
@@ -142,12 +142,13 @@ test('manager "take a teacher out": dismissing keeps her and her code', async ()
 });
 
 let T;
-test('a short return needs a second yes: "סופרים שוב" writes nothing and sends nothing; a double tap writes once', async () => {
+test('a short return needs a second yes: "סופרים שוב" writes nothing; a double tap writes once; nothing is sent by itself', async () => {
   T = await teacher(inv, 'רינה');
   await fillOut(T, { grp: 'חצב', dest: 'הגינה', kids: '10' }); await screenIs(T, 'trip');
   await until(async () => (await trips(M, pid)).some(t => t.status === 'out' && t.dest === 'הגינה'), 'trip on the board');
-  await until(() => T.evaluate(() => window.__wa.length === 1), 'the departure message');
-  const sent = 1;
+  await sleep(800);
+  const sent = 0;
+  assert.equal(await T.evaluate(() => window.__wa.length), sent, 'going out opens no message');
   await T.fill('#kidsBack', '8'); await T.tap('#back'); await sheetOpen(T);
   assert.ok(plain(await T.textContent('.sheet')).includes('8 מתוך 10'), 'the sheet says how many returned');
   await T.tap('#sheetNo'); await sheetGone(T); await sleep(1200);
@@ -162,7 +163,22 @@ test('a short return needs a second yes: "סופרים שוב" writes nothing an
   await until(async () => (await trips(M, pid)).find(t => t.dest === 'הגינה').status === 'back', 'the return is saved');
   const g = (await trips(M, pid)).filter(t => t.dest === 'הגינה');
   assert.equal(g.length, 1); assert.equal(g[0].back, 8);
-  assert.equal(await T.evaluate(() => window.__wa.length), sent + 1, 'one message for one return');
+  assert.equal(await T.evaluate(() => window.__wa.length), sent, 'the return opens no message either');
+});
+
+test('the optional message: she picks the manager or the officer, or lets it go', async () => {
+  await T.tap('#resend'); await T.waitForSelector('.sheet [data-to="m"]');
+  const txt = plain(await T.textContent('.sheet'));
+  assert.ok(txt.includes('למנהלת') && txt.includes('לקב"ט') && txt.includes('הדיווח כבר מופיע בלוח'), txt);
+  await T.tap('.sheet #sheetNo'); await sheetGone(T);
+  assert.equal(await T.evaluate(() => window.__wa.length), 0, '"לא עכשיו" sends nothing');
+  await T.tap('#resend'); await T.tap('.sheet [data-to="m"]'); await sheetGone(T);
+  await T.tap('#resend'); await T.tap('.sheet [data-to="k"]'); await sheetGone(T);
+  const w = await T.evaluate(() => window.__wa);
+  assert.equal(w.length, 2);
+  assert.equal(w[0].to, '972527778899', 'to the manager');
+  assert.ok(!w[1].to, 'to the report number');
+  assert.ok(w[0].m.includes('8 מתוך 10'), w[0].m);
 });
 
 test('the boards put the short return on top, before a late group, and show each class once', async () => {
