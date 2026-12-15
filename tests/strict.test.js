@@ -179,6 +179,17 @@ test('the optional message: she picks the manager or the officer, or lets it go'
   assert.equal(w[0].to, '972527778899', 'to the manager');
   assert.ok(!w[1].to, 'to the report number');
   assert.ok(w[0].m.includes('8 מתוך 10'), w[0].m);
+  // one number for both: no choice, it goes by the report route (SMS stays SMS)
+  const keep = await T.evaluate(() => { const k = { phone: cfg.phone, ch: cfg.ch }; cfg.phone = cfg.mph; cfg.ch = 'sms'; return k; });
+  await T.tap('#resend'); await sleep(400);
+  assert.equal(await T.locator('.sheet').count(), 0, 'no choice for one number');
+  assert.ok(!(await T.evaluate(() => window.__wa.at(-1).to)), 'by the report route');
+  // no report number: the manager, or a contact she picks
+  await T.evaluate(() => { cfg.phone = ''; cfg.ch = ''; });
+  await T.tap('#resend'); await T.waitForSelector('.sheet [data-to="k"]');
+  assert.ok(plain(await T.textContent('.sheet')).includes('לאיש קשר שאבחר'));
+  await T.tap('.sheet #sheetNo'); await sheetGone(T);
+  await T.evaluate(k => Object.assign(cfg, k), keep);
 });
 
 test('the boards put the short return on top, before a late group, and show each class once', async () => {

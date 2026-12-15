@@ -76,8 +76,9 @@ function sendWhatsApp(text, to) {
 // the report is already on the boards: a message is only for a teacher who wants one, to the manager or to the report number
 function pickWhatsApp(text) {
   const mp = normPhone(cfg?.mph), ph = normPhone(cfg?.phone);
-  const to = [...(phoneOk(mp) ? [['m', 'למנהלת', mp]] : []), ...(phoneOk(ph) && ph !== mp ? [['k', cfg.kabat ? 'לקב"ט' : 'למספר הדיווחים', '']] : [])];
-  if (to.length < 2) return sendWhatsApp(text, to[0]?.[2]);
+  // the report number goes through sendWhatsApp's own route (SMS when chosen); none set: she picks a contact
+  const to = [...(phoneOk(mp) && mp !== ph ? [['m', 'למנהלת', mp]] : []), ['k', !phoneOk(ph) ? 'לאיש קשר שאבחר' : cfg.kabat ? 'לקב"ט' : 'למספר הדיווחים', '']];
+  if (to.length < 2) return sendWhatsApp(text);
   const sheet = openSheet(`<h2 class="sh">למי לשלוח הודעה?</h2><p class="sp">הדיווח כבר מופיע בלוח. ההודעה היא רק תוספת</p>
     ${to.map(([k, l]) => `<button class="btn ok" data-to="${k}">${I.wa}${l}</button>`).join('')}<button class="btn sec" id="sheetNo">לא עכשיו</button>`, 'למי לשלוח הודעה?');
   sheet.querySelector('#sheetNo').onclick = () => sheet.close();
