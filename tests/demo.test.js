@@ -99,7 +99,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   await F('k').locator('#asV').click();
   assert.ok(await until(async () => await screenOf('k') === 'login'));
   await F('k').locator('#em').fill('me@moatza.org.il'); await F('k').locator('#pw').fill('secret12');
-  await F('k').locator('#go').click();
+  await F('k').locator('#pw').press('Enter');
   assert.ok(await until(async () => await screenOf('k') === 'kabat' && !(await p.locator('#gNext').isDisabled())), 'signed in as the officer, the step is done');
 
   // the rest by the helper button and the next button, as a clicker would

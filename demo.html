@@ -328,11 +328,17 @@ function tapped(w, e) {
   const sel = a.tap.startsWith('^') ? `.col[data-w="${w}"] ${a.tap.slice(1)}` : a.tap;
   if (e.target.closest?.(sel)) { G.hit = true; tick(); }
 }
+// Enter in the step's last field submits like its button
+function entered(w, e) {
+  const a = act();
+  if (!a?.tap || !a.fill || a.w !== w || !e.target.matches?.(Object.keys(a.fill).join(',')) || pending(a).length) return;
+  G.hit = true; setTimeout(tick, 0);
+}
 document.addEventListener('click', e => { const col = e.target.closest?.('.col'); if (col) tapped(col.dataset.w, e); }, true);
 const hook = (f, w) => f.addEventListener('load', () => {
   const d = f.contentDocument; if (!d) return;
   d.addEventListener('click', e => tapped(w, e), true);
-  d.addEventListener('keydown', e => { if (e.key === 'PageDown') { e.preventDefault(); key(e.key); } });
+  d.addEventListener('keydown', e => { if (e.key === 'PageDown') { e.preventDefault(); key(e.key); } else if (e.key === 'Enter') entered(w, e); }, true);
 });
 for (const w of ['k', 'm', 't']) hook(frame(w), w);
 hook($('#wd iframe'), 'w');
