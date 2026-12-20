@@ -334,7 +334,7 @@ function tapped(w, e) {
 // a click on the marked field fills it, so nobody types in front of the room
 function pressed(w, e) {
   const a = act();
-  if (!a?.fill || a.w !== w || G.busy) return;
+  if (!document.body.classList.contains('guided') || !a?.fill || a.w !== w || G.busy) return;
   if (pending(a).some(([sel]) => e.target.closest?.(sel))) { e.preventDefault(); doIt(); }
 }
 // Enter in a step's field counts as its button only where the app submits on Enter
