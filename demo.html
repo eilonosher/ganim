@@ -10,8 +10,8 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden}
-body{font-family:Rubik,Arial,sans-serif;background:linear-gradient(180deg,#eef0fb,#e4e7f6);color:#111827}
-header{height:64px;display:flex;align-items:center;gap:14px;padding:0 22px;background:#fff;box-shadow:0 1px 0 #e5e7eb}
+body{display:flex;flex-direction:column;font-family:Rubik,Arial,sans-serif;background:linear-gradient(180deg,#eef0fb,#e4e7f6);color:#111827}
+header{min-height:64px;flex-wrap:wrap;display:flex;align-items:center;gap:8px 14px;padding:8px 22px;background:#fff;box-shadow:0 1px 0 #e5e7eb}
 header h1{font-size:22px;margin:0;font-weight:800;color:#3730a3;white-space:nowrap}
 header p{margin:0;font-size:14px;color:#6b7280;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:12px;padding:10px 16px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
@@ -19,7 +19,7 @@ header button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius
 #wide{background:#e0e7ff;color:#3730a3}
 #reset{background:#3730a3;color:#fff}
 header button:hover{filter:brightness(.95)}
-#stage{position:absolute;top:64px;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:flex-start}
+#stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start}
 #row{display:flex;gap:56px;transform-origin:top center;padding-top:14px}
 .col{display:flex;flex-direction:column;align-items:center;gap:10px;position:relative}
 .lbl{font-size:22px;font-weight:800;padding:5px 20px;border-radius:999px;background:#3730a3;color:#fff}
@@ -29,6 +29,7 @@ header button:hover{filter:brightness(.95)}
 .fake{position:absolute;inset:0;background:rgba(17,24,39,.55);display:flex;align-items:flex-end;z-index:5;animation:f .15s}
 .fake[hidden]{display:none}
 @keyframes f{from{opacity:0}}
+@media (max-width:900px){header{padding:8px 12px}header p{display:none}header h1{font-size:18px;flex:1 1 100%}header button{font-size:14px;padding:8px 12px}}
 .wa{width:100%;background:#efeae2;border-radius:22px 22px 0 0;overflow:hidden}
 .wa header{all:unset;display:flex;align-items:center;gap:10px;background:#075e54;color:#fff;padding:14px 16px}
 .wa header i{width:38px;height:38px;border-radius:50%;background:#25d366;display:grid;place-items:center;font-style:normal;font-size:20px}
@@ -121,7 +122,7 @@ $('#wide').onclick = () => {
 };
 function fit() {
   const r = $('#row'), w = r.scrollWidth + 30, h = r.scrollHeight + 24;
-  const s = Math.min(1.25, (innerWidth - 30) / w, (innerHeight - 64 - 10) / h);
+  const s = Math.min(1.25, (innerWidth - 30) / w, (innerHeight - $('header').offsetHeight - 10) / h);
   r.style.transform = `scale(${s})`;
 }
 addEventListener('resize', fit); fit();
