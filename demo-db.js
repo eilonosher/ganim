@@ -38,21 +38,29 @@ function history(p, groups, teachers, i, now) {
   });
   return put;
 }
-export function reset() {
+// guided: everyone signed out and no place yet, the presenter builds it all; the council comes in later by addCouncil()
+export function reset(guided = false) {
   for (const s of db.subs) s.dead = true;
   db.subs.clear(); db.orgs = {}; db.codes = {}; db.tcodes = {};
-  db.auth = { k: USERS.k, m: USERS.m, t: USERS.t };
+  db.auth = guided ? {} : { k: USERS.k, m: USERS.m, t: USERS.t };
   const now = Date.now();
-  // the place the presenter plays with: Dana manages it, Rina reports from it
-  const groups = [{ n: 'חצב', a: '2–3' }, { n: 'רימון', a: '4–5' }, { n: 'תאנה', a: '5–6' }], teachers = ['רינה', 'מיכל', 'נועה'];
-  const p = place(MAIN, { name: 'מעון השקד', phone: KPHONE, mph: MPHONE, groups, teachers, admins: [USERS.m.uid] }, now);
-  for (const n of teachers) { const c = code(8); p.keys.pc[c] = n; db.tcodes[c] = { oid: MAIN, n }; if (n === 'רינה') p.members[USERS.t.uid] = { role: 'teacher', key: c, at: now, n }; }
-  p.members[USERS.m.uid] = { role: 'manager', key: p.keys.mk, at: now };
-  const put = history(p, groups, teachers, 0, now);
-  put({ by: 'נועה', grp: 'תאנה', age: '5–6', dest: 'חוות החיות', kids: 18, staff: 3, start: now - 40 * 60000, r: now + 80 * 60000, status: 'out', at: now - 40 * 60000 });
-  // the rest of the council
+  if (!guided) {
+    // the place the presenter plays with: Dana manages it, Rina reports from it
+    const groups = [{ n: 'חצב', a: '2–3' }, { n: 'רימון', a: '4–5' }, { n: 'תאנה', a: '5–6' }], teachers = ['רינה', 'מיכל', 'נועה'];
+    const p = place(MAIN, { name: 'מעון השקד', phone: KPHONE, mph: MPHONE, groups, teachers, admins: [USERS.m.uid] }, now);
+    for (const n of teachers) { const c = code(8); p.keys.pc[c] = n; db.tcodes[c] = { oid: MAIN, n }; if (n === 'רינה') p.members[USERS.t.uid] = { role: 'teacher', key: c, at: now, n }; }
+    p.members[USERS.m.uid] = { role: 'manager', key: p.keys.mk, at: now };
+    const put = history(p, groups, teachers, 0, now);
+    put({ by: 'נועה', grp: 'תאנה', age: '5–6', dest: 'חוות החיות', kids: 18, staff: 3, start: now - 40 * 60000, r: now + 80 * 60000, status: 'out', at: now - 40 * 60000 });
+    addCouncil(now);
+  }
+  return db;
+}
+// the rest of the council: 29 places the officer opened, with a month of trips
+export function addCouncil(now = Date.now()) {
   NAMES.forEach((nm, j) => {
     const i = j + 1, oid = 'demoplace' + String(i).padStart(8, '0');
+    if (db.orgs[oid]) return;
     const gs = CLS.slice(0, 3 + (i % 2)).map(([n, a]) => ({ n, a })), ts = gs.map((g, k) => TN[(i + k) % TN.length]);
     const q = place(oid, { name: (i % 3 ? 'גן ' : 'מעון ') + nm, phone: KPHONE, mph: '9725' + String(20000000 + i * 1234567).slice(0, 8), groups: gs, teachers: ts }, now);
     const put = history(q, gs, ts, i, now);
@@ -64,11 +72,11 @@ export function reset() {
     });
     if (i === 7) { const s = now - 150 * 60000; put({ by: ts[0], grp: gs[0].n, age: gs[0].a, dest: 'הגן הבוטני', kids: 14, staff: 2, start: s, r: s + 7200000, status: 'back', back: 13, at: now - 25 * 60000 }); }
   });
-  return db;
 }
 // the newest open trip of the main place is made late, as if two hours went by
-export function makeLate() {
-  const p = db.orgs[MAIN], now = Date.now();
+export function makeLate(oid = MAIN) {
+  const p = db.orgs[oid], now = Date.now();
+  if (!p) return {};
   let [id, t] = Object.entries(p.trips).filter(([, t]) => t.status === 'out').sort((a, b) => b[1].start - a[1].start)[0] || [];
   if (!t) { id = tripId(); t = p.trips[id] = { by: 'מיכל', grp: 'רימון', age: '4–5', dest: 'פארק השכונה', kids: 16, staff: 2, eta: null, uid: 'demo-x', back: null, status: 'out', month: monthOf(now) }; }
   Object.assign(t, { start: now - 135 * 60000, eta: null, r: now - 15 * 60000, at: now - 135 * 60000 });

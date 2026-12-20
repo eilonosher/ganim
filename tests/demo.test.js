@@ -27,7 +27,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   ctx.on('request', r => { if (!r.url().startsWith(BASE) && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) out.push(r.url()); });
   const p = await ctx.newPage();
   p.on('pageerror', e => errors.push(e.message));
-  await p.goto(BASE + 'demo.html');
+  await p.goto(BASE + 'demo.html?free=1');
   const F = w => p.frameLocator(`.col[data-w="${w}"] iframe`);
   const screenOf = w => F(w).locator('body').getAttribute('data-screen');
   const text = w => F(w).locator('#app').innerText();
@@ -69,6 +69,59 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   await p.click('#reset');
   assert.ok(await until(async () => await screenOf('t') === 'home' && await screenOf('k') === 'kabat' && !(await text('k')).includes('בריכת הדגים')), 'reset starts over');
 
+  assert.deepEqual(out, [], 'no request leaves the page');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('guided demo: the presenter signs in as the officer and walks the whole story, nothing leaves the page', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' });
+  const out = [], errors = [];
+  ctx.on('request', r => { if (!r.url().startsWith(BASE) && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) out.push(r.url()); });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => errors.push(e.message));
+  p.on('dialog', d => d.accept());
+  await p.goto(BASE + 'demo.html');
+  const F = w => p.frameLocator(`.col[data-w="${w}"] iframe`);
+  const screenOf = w => F(w).locator('body').getAttribute('data-screen');
+  const text = w => F(w).locator('#app').innerText();
+  const until = async (fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await fn().catch(() => false)) return true; return false; };
+  const title = () => p.locator('#gTitle').innerText();
+  const stepNo = async () => +(await p.locator('#gStep').innerText()).match(/\d+/)[0];
+
+  assert.ok(await until(async () => await screenOf('k') === 'welcome' && await screenOf('m') === 'welcome' && await screenOf('t') === 'welcome'), 'every phone starts signed out');
+  assert.equal(await p.locator('#gNext').isDisabled(), false, 'the opening is a talk step');
+  await p.click('#gNext');
+  assert.match(await title(), /נכנסים כקב"ט/);
+  assert.ok(await p.locator('#gNext').isDisabled(), 'next waits for her tap');
+  assert.ok(await until(async () => await p.locator('#ring').isVisible()), 'the ring shows where to tap');
+  // her own taps move the guide on
+  await F('k').locator('#asV').click();
+  assert.ok(await until(async () => await screenOf('k') === 'login'));
+  await F('k').locator('#em').fill('me@moatza.org.il'); await F('k').locator('#pw').fill('secret12');
+  await F('k').locator('#go').click();
+  assert.ok(await until(async () => await screenOf('k') === 'kabat' && !(await p.locator('#gNext').isDisabled())), 'signed in as the officer, the step is done');
+
+  // the rest by the helper button and the next button, as a clicker would
+  const seen = new Set();
+  for (const end = Date.now() + 150000; Date.now() < end;) {
+    const n = await stepNo(); seen.add(n);
+    if (/שליטה, בלי לתפעל/.test(await title())) break;
+    if (!(await p.locator('#gNext').isDisabled())) await p.click('#gNext');
+    else if (await p.locator('#gDo').isVisible()) await p.click('#gDo');
+    await sleep(500);
+    if (n === 13 && await stepNo() === 14) {
+      assert.ok((await text('k')).includes('גן הפסלים') && (await text('m')).includes('גן הפסלים'), 'the report reached both boards');
+      assert.equal(await p.locator('.fake:not([hidden])').count(), 0, 'no message opened by itself');
+    }
+  }
+  assert.match(await title(), /שליטה, בלי לתפעל/, 'reached the end, last at ' + await stepNo());
+  assert.equal(seen.size, await stepNo() - 1);
+  assert.ok((await p.frameLocator('#wd iframe').locator('#app').innerText()).length > 100);
+  assert.equal(await screenOf('t'), 'done');
+
+  await p.click('#gNext');
+  assert.ok(await until(async () => await screenOf('k') === 'kabat' && await screenOf('t') === 'home'), 'the end opens the free demo');
   assert.deepEqual(out, [], 'no request leaves the page');
   assert.deepEqual(errors, []);
   await ctx.close();
