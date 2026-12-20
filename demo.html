@@ -291,7 +291,7 @@ function draw() {
 // a field or a button the presenter should use now
 function target() {
   const a = act();
-  if (!a) return null;
+  if (!a || G.busy) return null;
   if (a.bar) return { el: $('#gAct'), top: true };
   const p = pending(a);
   const el = p.length ? find(a.w, p[0][0]) : a.tap ? find(a.w, a.tap) : null;
@@ -327,7 +327,7 @@ setInterval(tick, 150);
 // a tap on the right control, on the right phone, moves the guide on
 function tapped(w, e) {
   const a = act();
-  if (!a?.tap || a.w !== w || pending(a).length) return;
+  if (!a?.tap || a.w !== w || G.busy || pending(a).length) return;
   const sel = a.tap.startsWith('^') ? `.col[data-w="${w}"] ${a.tap.slice(1)}` : a.tap;
   if (e.target.closest?.(sel)) { G.hit = true; tick(); }
 }
