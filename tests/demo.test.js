@@ -86,51 +86,53 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   const screenOf = w => F(w).locator('body').getAttribute('data-screen');
   const text = w => F(w).locator('#app').innerText();
   const until = async (fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await fn().catch(() => false)) return true; return false; };
-  const title = () => p.locator('#gTitle').innerText();
-  const stepNo = async () => +(await p.locator('#gStep').innerText()).match(/\d+/)[0];
+  const title = () => p.locator('#gTitle').textContent();
+  const hint = () => p.locator('#gHint').textContent();
 
   assert.ok(await until(async () => await screenOf('k') === 'welcome' && await screenOf('m') === 'welcome' && await screenOf('t') === 'welcome'), 'every phone starts signed out');
-  assert.equal(await p.locator('#gNext').isDisabled(), false, 'the opening is a talk step');
-  await p.click('#gNext');
-  assert.match(await title(), /נכנסים כקב"ט/);
-  assert.ok(await p.locator('#gNext').isDisabled(), 'next waits for her tap');
+  assert.equal(await p.locator('#guide').isVisible(), false, 'no bar at the bottom');
+  assert.match(await title(), /נכנסים כקב"ט/, 'it opens on the first tap');
   assert.ok(await until(async () => await p.locator('#ring').isVisible()), 'the ring shows where to tap');
-  // her own taps move the guide on
+  // her own taps and typing move the guide on, Enter too
   await F('k').locator('#asV').click();
   assert.ok(await until(async () => await screenOf('k') === 'login'));
   await F('k').locator('#em').fill('me@moatza.org.il'); await F('k').locator('#pw').fill('secret12');
   await F('k').locator('#pw').press('Enter');
-  assert.ok(await until(async () => await screenOf('k') === 'kabat' && !(await p.locator('#gNext').isDisabled())), 'signed in as the officer, the step is done');
+  assert.ok(await until(async () => await screenOf('k') === 'kabat' && /הקב"ט פותח מעון/.test(await title())), 'signed in as the officer, the next part starts by itself');
 
-  // the rest by the helper button and the next button, as a clicker would
-  const seen = new Set();
-  let enterTried = false;
+  // the rest only by mouse clicks on the ring: a click on a field fills it, a click on a button presses it
+  const titles = new Set();
+  let enterTried = false, boards = false;
   for (const end = Date.now() + 150000; Date.now() < end;) {
-    const n = await stepNo(); seen.add(n);
-    if (/שליטה, בלי לתפעל/.test(await title())) break;
-    if (!enterTried && /חזרו פחות ילדים/.test(await title()) && await screenOf('t') === 'trip') {
+    const t = await title(); titles.add(t);
+    if (/שליטה, בלי לתפעל/.test(t)) break;
+    if (!enterTried && /חזרו פחות ילדים/.test(t) && await screenOf('t') === 'trip') {
       enterTried = true;
-      const hint = await p.locator('#gHint').innerText();
+      const h = await hint();
       await F('t').locator('#kidsBack').fill('11'); await F('t').locator('#kidsBack').press('Enter');
       await sleep(400);
-      assert.equal(await p.locator('#gHint').innerText(), hint, 'Enter in the count does not count as "חזרנו"');
+      assert.equal(await hint(), h, 'Enter in the count does not count as "חזרנו"');
     }
-    if (!(await p.locator('#gNext').isDisabled())) await p.click('#gNext');
-    else if (await p.locator('#gDo').isVisible()) await p.click('#gDo');
-    await sleep(500);
-    if (n === 13 && await stepNo() === 14) {
+    if (!boards && /הלוחות התעדכנו מיד/.test(t)) {
+      boards = true;
       assert.ok((await text('k')).includes('גן הפסלים') && (await text('m')).includes('גן הפסלים'), 'the report reached both boards');
       assert.equal(await p.locator('.fake:not([hidden])').count(), 0, 'no message opened by itself');
     }
+    if (!(await until(() => p.locator('#ring').isVisible(), 3000))) continue;
+    await sleep(350);
+    const b = await p.locator('#ring').boundingBox();
+    if (b) await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await sleep(600);
   }
-  assert.match(await title(), /שליטה, בלי לתפעל/, 'reached the end, last at ' + await stepNo());
-  assert.ok(enterTried);
-  assert.equal(seen.size, await stepNo() - 1);
+  assert.match(await title(), /שליטה, בלי לתפעל/, 'reached the end, last at ' + await title());
+  assert.ok(enterTried && boards);
+  assert.ok(titles.size >= 22, 'every part was shown: ' + titles.size);
+  assert.ok(await until(async () => !(await p.locator('#ring').isVisible())), 'nothing left to tap');
   assert.ok((await p.frameLocator('#wd iframe').locator('#app').innerText()).length > 100);
   assert.equal(await screenOf('t'), 'done');
 
-  await p.click('#gNext');
-  assert.ok(await until(async () => await screenOf('k') === 'kabat' && await screenOf('t') === 'home'), 'the end opens the free demo');
+  await p.click('#toFree');
+  assert.ok(await until(async () => await screenOf('k') === 'kabat' && await screenOf('t') === 'home'), 'the free demo is one tap away');
   assert.deepEqual(out, [], 'no request leaves the page');
   assert.deepEqual(errors, []);
   await ctx.close();

@@ -18,6 +18,7 @@ header button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius
 #late{background:#fee2e2;color:#b91c1c}
 #wide{background:#e0e7ff;color:#3730a3}
 #reset{background:#3730a3;color:#fff}
+header button[hidden]{display:none}
 header button:hover{filter:brightness(.95)}
 #stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start}
 #row{display:flex;gap:56px;transform-origin:top center;padding-top:14px}
@@ -45,7 +46,6 @@ body.wide #row{display:none}body.wide #wd{display:block}
 #msg.on{opacity:1}
 
 #guide{display:none;flex:0 0 auto;align-items:center;gap:14px 22px;padding:12px 22px 14px;background:#111827;color:#fff;box-shadow:0 -6px 20px rgba(17,24,39,.18);flex-wrap:wrap}
-body.guided #guide{display:flex}
 #guide .gi{flex:1 1 420px;min-width:0}
 #gStep{font-size:13px;font-weight:600;color:#a5b4fc;letter-spacing:.02em}
 #gTitle{margin:2px 0 2px;font-size:26px;font-weight:800;line-height:1.25}
@@ -54,7 +54,7 @@ body.guided #guide{display:flex}
 #gHint{font-size:17px;font-weight:600;color:#fde68a;max-width:440px}
 #gHint.ok{color:#86efac}
 #guide button{font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:11px 18px;cursor:pointer;white-space:nowrap}
-#gAct{background:#f59e0b;color:#111827}
+header #gAct{background:#f59e0b;color:#111827;font-weight:800}
 #gDo{background:#374151;color:#e5e7eb;font-weight:600!important}
 #gNext{background:#6366f1;color:#fff}
 #gNext:disabled{background:#374151;color:#6b7280;cursor:default}
@@ -75,11 +75,12 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
 <header>
   <h1>יוצאים לטיול · הדגמה חיה</h1>
   <p class="f-only">לוחצים על מה שרוצים, בכל סדר. הנתונים בדויים, ושום הודעה לא נשלחת</p>
-  <p class="g-only">הדגמה מודרכת: את לוחצת, והמערכת מראה איפה. הנתונים בדויים, ושום הודעה לא נשלחת</p>
+  <p class="g-only">לוחצים על מה שמסומן בכתום, וההדגמה ממשיכה. הנתונים בדויים, ושום הודעה לא נשלחת</p>
   <button id="late" class="f-only" title="הקבוצה האחרונה שיצאה עוברת את שעת החזרה">⏰ הדמיית איחור</button>
   <button id="wide" class="f-only">לוח מועצה במסך רחב</button>
   <button id="reset" class="f-only">↺ איפוס</button>
   <button id="toGuide" class="f-only">הדגמה מודרכת</button>
+  <button id="gAct" hidden></button>
   <button id="toFree" class="g-only">מצב חופשי</button>
   <button id="restart" class="g-only">↺ התחלה מחדש</button>
 </header>
@@ -93,7 +94,7 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
 </div>
 <div id="guide" aria-live="polite">
   <div class="gi"><span id="gStep"></span><h2 id="gTitle"></h2><p id="gSay"></p></div>
-  <div class="gdo"><span id="gHint"></span><button id="gAct" hidden></button><button id="gDo" title="המערכת עושה את הפעולה הזו במקומך">עשו בשבילי</button><button id="gNext">הבא ←</button></div>
+  <div class="gdo"><span id="gHint"></span><button id="gDo" title="המערכת עושה את הפעולה הזו במקומך">עשו בשבילי</button><button id="gNext">הבא ←</button></div>
 </div>
 <div id="ring"></div>
 <div id="msg" role="status"></div>
@@ -144,6 +145,7 @@ function start() {
   document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
   document.body.classList.remove('wide'); $('#wd iframe').src = 'about:blank'; $('#wide').textContent = 'לוח מועצה במסך רחב';
   for (const w of ['k', 'm', 't']) load(frame(w), w);
+  $('#gAct').hidden = true;
   if (guided) go(0);
   setTimeout(fit, 50);
 }
@@ -193,7 +195,6 @@ const council = () => {
 };
 const back = w => ({ w, tap: '^.fake button', h: 'רואים את ההודעה, ולוחצים "חזרה לאפליקציה"' });
 const CH = [
-  { t: 'שליטה מלאה על כל יציאה לטיול', s: 'היום הקב"ט לא יודע מי יצא לטיול ומתי חזר. עכשיו אני הקב"ט, ואראה לכם את כל הדרך מההתחלה', who: ['k', 'm', 't'], acts: [] },
   { t: 'נכנסים כקב"ט', s: 'הקב"ט נכנס עם מייל וסיסמה, כמו בכל אפליקציה', who: ['k'], acts: [
     { w: 'k', tap: '#asV', h: 'לוחצים "אני קב"ט"' },
     { w: 'k', fill: { '#em': 'kabat@moatza.org.il', '#pw': 'kabat2026' }, tap: '#go', h: 'מקלידים מייל וסיסמה, ולוחצים "כניסה"', ok: () => scr('k') === 'kabat' }] },
@@ -238,7 +239,6 @@ const CH = [
   { t: 'חזרו פחות ילדים', s: 'הגננת צריכה לאשר את המספר, כדי שלא יסמנו בטעות שחסר ילד', who: ['t'], acts: [
     { w: 't', fresh: true, fill: { '#kidsBack': '11' }, tap: '#back', h: 'כותבים שחזרו 11 ילדים, ולוחצים "חזרנו"' },
     { w: 't', tap: '.sheet #sheetOk', h: 'מאשרים את המספר', ok: () => scr('t') === 'done' }] },
-  { t: 'התראה אדומה בראש הלוח', s: 'חזרו 11 מתוך 12. מה שדורש טיפול תמיד מופיע ראשון', who: ['k', 'm'], acts: [] },
   { t: 'הקב"ט קובע לאן מגיעים הדיווחים', s: 'הוא משנה את המספר, והשינוי מגיע לבד למנהלת ולגננות', who: ['k'], acts: [
     { w: 'k', tap: '[data-ktab="places"]', h: 'לוחצים למטה "גנים וקודים"' },
     { w: 'k', tap: '[data-tel]', h: 'לוחצים "שינוי המספר"' },
@@ -315,7 +315,10 @@ function tick() {
   if (a) {
     for (const sel of Object.keys(a.fill || {})) { const el = find(a.w, sel); if (el && !(sel in G.init)) G.init[sel] = el.tagName === 'SELECT' ? '' : el.value; }
     const filled = !pending(a).length, done = a.tap ? G.hit : a.bar ? G.hit : filled;
-    if (done && (!a.ok || a.ok()) && !G.busy) { G.a++; G.hit = false; G.init = {}; G.seen = null; draw(); }
+    if (done && (!a.ok || a.ok()) && !G.busy) {
+      G.a++; G.hit = false; G.init = {}; G.seen = null; draw();
+      if (!act() && !CH[G.c].end) { G.busy = true; const c = G.c; setTimeout(() => { if (G.c === c) go(c + 1); }, 700); }
+    }
     else if (!G.busy) $('#gDo').textContent = pending(a).length ? 'הקלדה בשבילי' : 'לחיצה בשבילי';
   }
   ring();
@@ -328,6 +331,12 @@ function tapped(w, e) {
   const sel = a.tap.startsWith('^') ? `.col[data-w="${w}"] ${a.tap.slice(1)}` : a.tap;
   if (e.target.closest?.(sel)) { G.hit = true; tick(); }
 }
+// a click on the marked field fills it, so nobody types in front of the room
+function pressed(w, e) {
+  const a = act();
+  if (!a?.fill || a.w !== w || G.busy) return;
+  if (pending(a).some(([sel]) => e.target.closest?.(sel))) { e.preventDefault(); doIt(); }
+}
 // Enter in a step's field counts as its button only where the app submits on Enter
 function entered(w, e) {
   const a = act();
@@ -338,6 +347,7 @@ document.addEventListener('click', e => { const col = e.target.closest?.('.col')
 const hook = (f, w) => f.addEventListener('load', () => {
   const d = f.contentDocument; if (!d) return;
   d.addEventListener('click', e => tapped(w, e), true);
+  d.addEventListener('mousedown', e => pressed(w, e), true);
   d.addEventListener('keydown', e => { if (e.key === 'PageDown') { e.preventDefault(); key(e.key); } else if (e.key === 'Enter') entered(w, e); }, true);
 });
 for (const w of ['k', 'm', 't']) hook(frame(w), w);
