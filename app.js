@@ -245,7 +245,7 @@ function icsFile(t) {
 let notifTimer;
 function scheduleNotif(t) {
   clearTimeout(notifTimer);
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  if (DEMO || !('Notification' in window) || Notification.permission !== 'granted') return;
   const ms = remindAt(t) - Date.now();
   if (ms <= 0 || ms > 2 ** 31 - 1) return;
   notifTimer = setTimeout(() => {
