@@ -28,10 +28,13 @@ const color = s => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLO
 
 // ---------- local state (falls back to memory when storage is blocked or full) ----------
 const mem = {};
+// the live demo (demo.html): three phones on one page, each with its own storage, and a made-up database
+const DEMO = (() => { try { const d = new URLSearchParams(location.search).get('demo'); return /^[kmt]$/.test(d) && window.top !== window && top.ganimDemo ? d : ''; } catch { return ''; } })();
+const NS = DEMO ? 'demo-' + DEMO + ':' : '';
 const store = {
-  get(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
-  set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch { /* blocked or full */ } },
-  del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } },
+  get(k) { try { const v = localStorage.getItem(NS + k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(NS + k, v); } catch { /* blocked or full */ } },
+  del(k) { delete mem[k]; try { localStorage.removeItem(NS + k); } catch { /* blocked */ } },
 };
 const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
 
@@ -67,11 +70,14 @@ const when = (d, ref) => sameDay(d, ref) ? hhmm(d) : new Date(d).toLocaleDateStr
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} שע' ${m % 60} דק'` : `${m} דק'`; };
 const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
 
+// in the demo nothing leaves the page: WhatsApp, calls and other apps are only shown
+const go = u => DEMO ? top.ganimDemo.open(u, DEMO) : (location.href = u);
+if (DEMO) document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a && !a.download && (a.target === '_blank' || !a.href.startsWith(location.origin))) { e.preventDefault(); go(a.href); } }, true);
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
 function sendWhatsApp(text, to) {
   const phone = to || normPhone(cfg?.phone);
-  if (cfg?.ch === 'sms' && !to) { location.href = 'sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, '')); return; }
-  location.href = (phoneOk(phone) ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+  if (cfg?.ch === 'sms' && !to) { go('sms:' + (phoneOk(phone) ? '+' + phone : '') + '?&body=' + encodeURIComponent(text.replace(/\*/g, ''))); return; }
+  go((phoneOk(phone) ? `https://wa.me/${phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text));
 }
 // the report is already on the boards: a message is only for a teacher who wants one, to the manager or to the report number
 function pickWhatsApp(text) {
@@ -97,7 +103,7 @@ function copyText(text, okMsg) {
 const RECHECK = 15000;
 // ---------- the daycare's settings and trips live in the database (fb.js); the phone keeps a copy for weak signal ----------
 let fb = null;
-const fbReady = import('./fb.js').then(async m => { await m.init(); fb = m; return m; });
+const fbReady = import(DEMO ? './fb-demo.js' : './fb.js').then(async m => { await m.init(); fb = m; return m; });
 fbReady.catch(() => {});
 let oid = store.get('oid') || '';
 const role = () => store.get('role') || '';
@@ -272,6 +278,7 @@ function scheduleAlerts(t) {
 const cancelAlerts = t => queueAlerts([{ tp: alertTopic(t.by), sid: 't' + tripId(t), del: 1 }, { tp: alertTopic(), sid: 'm' + tripId(t), del: 1 }]);
 const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: appLink() }]);
 async function flushAlerts() {
+  if (DEMO) return;
   if (flushAlerts.busy) return;
   flushAlerts.busy = true;
   clearTimeout(flushAlerts.t);
@@ -423,7 +430,7 @@ let installAsk = null;
 // only phones get the button on every screen; elsewhere the browser keeps showing its own install offer
 addEventListener('beforeinstallprompt', e => { if (isIOS || /Android/i.test(navigator.userAgent)) e.preventDefault(); installAsk = e; });
 addEventListener('appinstalled', () => { installAsk = null; document.querySelectorAll('#inst').forEach(b => b.remove()); });
-const installBtn = () => !standalone() && (installAsk || isIOS || /Android/i.test(navigator.userAgent)) ? `<button type="button" class="link" id="inst">${I.home}שמירה במסך הבית, כמו אפליקציה</button>` : '';
+const installBtn = () => !DEMO && !standalone() && (installAsk || isIOS || /Android/i.test(navigator.userAgent)) ? `<button type="button" class="link" id="inst">${I.home}שמירה במסך הבית, כמו אפליקציה</button>` : '';
 async function install() {
   const e = installAsk;
   if (e) {
@@ -771,7 +778,7 @@ async function inviteCard() {
     try { await fb.kickTeachers(oid); inviteCard(); toast('הקישור המשותף נסגר'); } catch { toast('אין חיבור'); }
   };
   const msgT = (n, c) => `שלום ${n}! זה הקישור האישי שלך לדיווח על טיולים ב${org.name}. פותחים פעם אחת, ומאז האפליקציה זוכרת:\n${inviteLink(c, 't')}\n\nהקישור לא נפתח? נכנסים ל-${appLink()} , לוחצים "אני גננת" ומקלידים את הקוד שלך: ${tcFmt(c)}`;
-  app.querySelectorAll('[data-tw]').forEach(b => b.onclick = () => { const [n, c] = codes[+b.dataset.tw]; location.href = 'https://wa.me/?text=' + encodeURIComponent(msgT(n, c)); });
+  app.querySelectorAll('[data-tw]').forEach(b => b.onclick = () => { const [n, c] = codes[+b.dataset.tw]; go('https://wa.me/?text=' + encodeURIComponent(msgT(n, c))); });
   app.querySelectorAll('[data-tx]').forEach(b => b.onclick = async () => {
     const [n] = codes[+b.dataset.tx];
     if (!await ask({ title: `להוציא את ${esc(n)}?`, text: 'הקוד שלה יפסיק לעבוד והטלפון שלה יתנתק. שאר הגננות ממשיכות כרגיל, בלי קוד חדש', ok: 'הוצאה', danger: true })) return;
@@ -785,11 +792,11 @@ async function inviteCard() {
   });
   // a place the security officer opened: he already sees it, and only he lets managers in
   if (org.owner) return;
-  $('#waM').onclick = () => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`הזמנה לנהל את ${org.name} באפליקציית הטיולים:\n${ml}`); };
+  $('#waM').onclick = () => { go('https://wa.me/?text=' + encodeURIComponent(`הזמנה לנהל את ${org.name} באפליקציית הטיולים:\n${ml}`)); };
   $('#cpM').onclick = () => copyText(ml, 'ההזמנה הועתקה');
   // places opened before the security officer's link have no viewer key yet: it is made on first use
   const vl = async () => { if (!k.vk) { await fb.newKey(oid, 'vk'); k = await fb.getKeys(oid); } return inviteLink(k.vk, 'v'); };
-  $('#waV').onclick = async () => { try { const l = await vl(); location.href = 'https://wa.me/?text=' + encodeURIComponent(`קישור ללוח הטיולים של ${org.name}. פותחים, נרשמים פעם אחת, ורואים מי בטיול ומי מאחר:\n${l}`); } catch { toast('אין חיבור'); } };
+  $('#waV').onclick = async () => { try { const l = await vl(); go('https://wa.me/?text=' + encodeURIComponent(`קישור ללוח הטיולים של ${org.name}. פותחים, נרשמים פעם אחת, ורואים מי בטיול ומי מאחר:\n${l}`)); } catch { toast('אין חיבור'); } };
   $('#cpV').onclick = async () => { try { copyText(await vl(), 'הקישור הועתק'); } catch { toast('אין חיבור'); } };
 }
 
@@ -947,7 +954,7 @@ function tripScreen() {
   scheduleNotif(t);
   $('#cal').onclick = () => {
     icsFile(t); toast('פותחים את הקובץ ומאשרים הוספה ליומן');
-    if ('Notification' in window && Notification.permission === 'default') Promise.resolve(Notification.requestPermission()).then(() => scheduleNotif(t)).catch(() => {});
+    if (!DEMO && 'Notification' in window && Notification.permission === 'default') Promise.resolve(Notification.requestPermission()).then(() => scheduleNotif(t)).catch(() => {});
   };
   $('#back').onclick = async () => {
     if (!getTrip() || getTrip().start !== t.start) return render();
@@ -1124,7 +1131,7 @@ function dashScreen() {
 }
 
 // the security officer (קב"ט): every place he opened or got a link to, on one live board, with its numbers, filters and reports
-const sendCode = (name, c) => { location.href = 'https://wa.me/?text=' + encodeURIComponent(`שלום! פתחתי את ${name} באפליקציית הטיולים.\nנכנסים ל-${appLink()} , לוחצים "אני מנהלת", נרשמים עם מייל וסיסמה ומקלידים את הקוד:\n${fmtCode(c)}`); };
+const sendCode = (name, c) => { go('https://wa.me/?text=' + encodeURIComponent(`שלום! פתחתי את ${name} באפליקציית הטיולים.\nנכנסים ל-${appLink()} , לוחצים "אני מנהלת", נרשמים עם מייל וסיסמה ומקלידים את הקוד:\n${fmtCode(c)}`)); };
 function placeSheet() {
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
@@ -1255,7 +1262,7 @@ function kabatScreen() {
       if ($('#more')) $('#more').onclick = () => { rep.all = true; draw(); };
       if ($('#csv')) $('#csv').onclick = () => csvDownload((rep.rows || []).filter(x => x.status !== 'cancel' && (!rep.p || x.pid === rep.p)).sort((a, b) => a.start - b.start), rep.m, true);
     }
-    app.querySelectorAll('[data-mwa]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.mwa); if (p?.mph && mmsg[p.oid]) location.href = 'https://wa.me/' + p.mph + '?text=' + encodeURIComponent(mmsg[p.oid]); });
+    app.querySelectorAll('[data-mwa]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.mwa); if (p?.mph && mmsg[p.oid]) go('https://wa.me/' + p.mph + '?text=' + encodeURIComponent(mmsg[p.oid])); });
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
     app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.tel), v = await ask({ title: 'לאן נשלחים הדיווחים?', text: `של ${esc(p.name)}. השינוי מגיע לכל הגננות והמנהלות לבד`, ok: 'שמירת המספר', input: { value: p.phone ? telShow(p.phone) : '', ph: '050-1234567', attrs: 'inputmode="tel" dir="ltr"' } });
@@ -1412,4 +1419,4 @@ fbReady.then(async () => {
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); } });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

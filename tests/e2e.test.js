@@ -128,10 +128,11 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   assert.ok(plain(await M.textContent('#grpBoard')).includes('רימון (4–5)במעון'));
   await shot(M, 'board-out');
   // the late alert to the manager is scheduled on ntfy for after the return time
-  const alerts = T.net.ntfy.filter(r => r.method === 'POST').map(r => JSON.parse(r.body));
-  assert.ok(alerts.some(a => a.title === 'חצב: קבוצה עוד לא חזרה מהטיול' && a.delay), JSON.stringify(alerts));
+  const posted = () => T.net.ntfy.filter(r => r.method === 'POST').map(r => JSON.parse(r.body));
+  await until(() => posted().some(a => a.title === 'חצב: קבוצה עוד לא חזרה מהטיול' && a.delay), 'manager alert scheduled: ' + JSON.stringify(posted()));
+  const alerts = posted();
   // alerts go through a public relay: no teacher's name, destination or number of children
-  assert.ok(alerts.every(a => !/רינה|הספרייה|12/.test(a.title + a.message)), JSON.stringify(alerts));
+  assert.ok(alerts.every(a => !/רינה|הספרייה|12/.test((a.title + a.message).replace(/\d{1,2}:\d{2}/g, ''))), JSON.stringify(alerts));
 });
 
 test("the manager's change reaches the teachers by itself, without a new link", async () => {

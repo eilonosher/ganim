@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>יוצאים לטיול · הדגמה חיה</title>
+<link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+body{font-family:Rubik,Arial,sans-serif;background:linear-gradient(180deg,#eef0fb,#e4e7f6);color:#111827}
+header{height:64px;display:flex;align-items:center;gap:14px;padding:0 22px;background:#fff;box-shadow:0 1px 0 #e5e7eb}
+header h1{font-size:22px;margin:0;font-weight:800;color:#3730a3;white-space:nowrap}
+header p{margin:0;font-size:14px;color:#6b7280;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:12px;padding:10px 16px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
+#late{background:#fee2e2;color:#b91c1c}
+#wide{background:#e0e7ff;color:#3730a3}
+#reset{background:#3730a3;color:#fff}
+header button:hover{filter:brightness(.95)}
+#stage{position:absolute;top:64px;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:flex-start}
+#row{display:flex;gap:56px;transform-origin:top center;padding-top:14px}
+.col{display:flex;flex-direction:column;align-items:center;gap:10px;position:relative}
+.lbl{font-size:22px;font-weight:800;padding:5px 20px;border-radius:999px;background:#3730a3;color:#fff}
+.lbl small{font-weight:500;opacity:.8;font-size:15px;margin-inline-start:6px}
+.ph{position:relative;width:390px;height:760px;border-radius:34px;overflow:hidden;background:#fff;box-shadow:0 0 0 10px #1f2937,0 22px 44px rgba(17,24,39,.25)}
+.ph iframe{width:100%;height:100%;border:0;display:block}
+.fake{position:absolute;inset:0;background:rgba(17,24,39,.55);display:flex;align-items:flex-end;z-index:5;animation:f .15s}
+.fake[hidden]{display:none}
+@keyframes f{from{opacity:0}}
+.wa{width:100%;background:#efeae2;border-radius:22px 22px 0 0;overflow:hidden}
+.wa header{all:unset;display:flex;align-items:center;gap:10px;background:#075e54;color:#fff;padding:14px 16px}
+.wa header i{width:38px;height:38px;border-radius:50%;background:#25d366;display:grid;place-items:center;font-style:normal;font-size:20px}
+.wa header small{display:block;font-size:12px;opacity:.8}
+.wa header b{font-size:17px}
+.wa .m{background:#d9fdd3;border-radius:12px;padding:10px 12px;margin:14px 12px;white-space:pre-wrap;font-size:15px;line-height:1.5;max-height:330px;overflow:auto;box-shadow:0 1px 1px rgba(0,0,0,.15)}
+.wa .note{margin:0 12px 10px;font-size:13px;color:#4b5563;text-align:center}
+.wa button{display:block;width:calc(100% - 24px);margin:0 12px 14px;font:inherit;font-size:16px;font-weight:600;border:0;border-radius:14px;padding:12px;background:#fff;cursor:pointer}
+#wd{display:none;width:calc(100% - 40px);height:calc(100% - 24px);margin-top:12px;position:relative}
+#wd iframe{width:100%;height:100%;border:0;border-radius:18px;background:#fff;box-shadow:0 18px 40px rgba(17,24,39,.2)}
+body.wide #row{display:none}body.wide #wd{display:block}
+#msg{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 20px;border-radius:12px;font-size:16px;z-index:9;opacity:0;transition:opacity .25s;pointer-events:none}
+#msg.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>יוצאים לטיול · הדגמה חיה</h1>
+  <p>לוחצים על מה שרוצים, בכל סדר. הנתונים בדויים, ושום הודעה לא נשלחת</p>
+  <button id="late" title="הקבוצה האחרונה שיצאה עוברת את שעת החזרה">⏰ הדמיית איחור</button>
+  <button id="wide">לוח מועצה במסך רחב</button>
+  <button id="reset">↺ איפוס</button>
+</header>
+<div id="stage">
+  <div id="row">
+    <div class="col" data-w="k"><span class="lbl">קב"ט<small>יוסי</small></span><div class="ph"><iframe title="הטלפון של הקב״ט"></iframe><div class="fake" hidden></div></div></div>
+    <div class="col" data-w="m"><span class="lbl">מנהלת<small>דנה, מעון השקד</small></span><div class="ph"><iframe title="הטלפון של המנהלת"></iframe><div class="fake" hidden></div></div></div>
+    <div class="col" data-w="t"><span class="lbl">גננת<small>רינה, גן חצב</small></span><div class="ph"><iframe title="הטלפון של הגננת"></iframe><div class="fake" hidden></div></div></div>
+  </div>
+  <div id="wd"><iframe title="לוח המועצה"></iframe></div>
+</div>
+<div id="msg" role="status"></div>
+<script type="module">
+import * as S from './demo-db.js';
+const $ = s => document.querySelector(s), frame = w => $(`.col[data-w="${w}"] iframe`);
+const PEOPLE = { '972501234567': 'יוסי, הקב"ט', '972543332211': 'דנה, המנהלת' };
+const show = p => { const d = String(p || '').replace(/\D/g, ''); return PEOPLE[d] || (d ? '0' + d.slice(3).replace(/^(\d{2})(\d+)/, '$1-$2') : 'איש קשר שבוחרים'); };
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const say = t => { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => m.classList.remove('on'), 2600); };
+
+// what would open on a real phone: shown on the phone that asked, never sent
+function open(url, w) {
+  const box = document.querySelector(`.col[data-w="${w}"] .fake`) || null;
+  let head = 'WhatsApp', to = '', text = '', icon = '✆';
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'wa.me') { to = show(u.pathname.slice(1)); text = u.searchParams.get('text') || ''; }
+    else if (u.protocol === 'tel:') { head = 'שיחת טלפון'; icon = '☎'; to = show(u.pathname); text = 'כאן הטלפון מחייג.'; }
+    else if (u.protocol === 'sms:') { head = 'SMS'; to = show(u.pathname); text = u.searchParams.get('body') || ''; }
+    else { head = 'קישור'; icon = '↗'; to = u.hostname; text = 'בטלפון אמיתי ייפתח כאן: ' + u.hostname; }
+  } catch { return; }
+  if (!box) { say('בטלפון אמיתי ייפתח: ' + head); return; }
+  box.innerHTML = `<div class="wa"><header><i>${icon}</i><div><small>${esc(head)} · אל</small><b>${esc(to)}</b></div></header>
+    <div class="m">${esc(text).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
+    <p class="note">הדגמה בלבד: ההודעה לא נשלחת</p><button type="button">חזרה לאפליקציה</button></div>`;
+  box.hidden = false;
+  box.querySelector('button').onclick = () => { box.hidden = true; };
+  box.onclick = e => { if (e.target === box) box.hidden = true; };
+}
+window.ganimDemo = { ...S, open };
+
+// every phone starts signed in: the officer on his board, Dana on her place, Rina by her personal code
+function phones() {
+  for (const k of Object.keys(localStorage)) if (k.startsWith('demo-')) localStorage.removeItem(k);
+  const org = JSON.stringify(S.db.orgs[S.MAIN].data), set = (w, k, v) => localStorage.setItem(`demo-${w}:${k}`, v);
+  set('k', 'role', 'viewer'); set('k', 'ktab', 'dash');
+  set('m', 'role', 'manager'); set('m', 'oid', S.MAIN); set('m', 'org:' + S.MAIN, org);
+  set('t', 'role', 'teacher'); set('t', 'oid', S.MAIN); set('t', 'org:' + S.MAIN, org); set('t', 'me', 'רינה'); set('t', 'myCode', 'רינה');
+}
+const load = (f, w) => { f.src = 'about:blank'; setTimeout(() => { f.src = `index.html?demo=${w}&r=${Date.now()}`; }, 30); };
+function start() {
+  S.reset(); phones();
+  document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
+  for (const w of ['k', 'm', 't']) load(frame(w), w);
+  if (document.body.classList.contains('wide')) load($('#wd iframe'), 'k');
+}
+$('#reset').onclick = () => { start(); say('הדמו התאפס'); };
+$('#late').onclick = () => {
+  const { id, t } = S.makeLate();
+  S.emit(S.MAIN);
+  // Rina's own trip: her phone shows the late return too
+  const key = 'demo-t:trip', mine = JSON.parse(localStorage.getItem(key) || 'null');
+  if (mine && mine.id === id) { localStorage.setItem(key, JSON.stringify({ ...mine, start: t.start, eta: null })); load(frame('t'), 't'); }
+  say(`${t.grp}: עברה שעת החזרה`);
+};
+$('#wide').onclick = () => {
+  const on = document.body.classList.toggle('wide');
+  $('#wide').textContent = on ? 'חזרה לשלושת הטלפונים' : 'לוח מועצה במסך רחב';
+  if (on) load($('#wd iframe'), 'k'); else { $('#wd iframe').src = 'about:blank'; load(frame('k'), 'k'); }
+};
+function fit() {
+  const r = $('#row'), w = r.scrollWidth + 30, h = r.scrollHeight + 24;
+  const s = Math.min(1.25, (innerWidth - 30) / w, (innerHeight - 64 - 10) / h);
+  r.style.transform = `scale(${s})`;
+}
+addEventListener('resize', fit); fit();
+start();
+</script>
+</body>
+</html>
