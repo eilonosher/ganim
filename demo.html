@@ -260,7 +260,7 @@ const CH = [
     { w: 'w', tap: '[data-ktab="rep"]', h: 'לוחצים "דוחות"' }] },
   { t: 'שליטה, בלי לתפעל', s: 'הקב"ט רואה הכול, המנהלת מנהלת, והגננת רק מדווחת. שאלות?', who: ['k', 'm', 't'], wide: true, acts: [], end: true },
 ];
-const G = { c: 0, a: 0, hit: false, busy: false, init: {}, seen: null, done: 0 };
+const G = { c: 0, a: 0, hit: false, busy: false, init: {}, seen: null, st: 0, done: 0 };
 const val = v => typeof v === 'function' ? v() : v;
 const act = () => CH[G.c]?.acts[G.a];
 const pending = (a = act()) => !a?.fill ? [] : Object.entries(a.fill).filter(([sel, v]) => {
@@ -303,7 +303,9 @@ function ring() {
   let b = t.el.getBoundingClientRect();
   if (!t.top) {
     const f = fr(t.w), fb = f.getBoundingClientRect(), k = fb.width / (f.clientWidth || 1);
-    if (G.seen !== t.el) { G.seen = t.el; const vh = f.contentWindow.innerHeight; if (b.top < 60 || b.bottom > vh - 90) t.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    const vh = f.contentWindow.innerHeight, hit = t.el.ownerDocument.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    const out = b.top < 60 || b.bottom > vh - 90 || !(hit && (hit === t.el || t.el.contains(hit) || hit.contains(t.el)));
+    if (out && (G.seen !== t.el || Date.now() - G.st > 900)) { G.seen = t.el; G.st = Date.now(); t.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
     b = { left: fb.left + b.left * k, top: fb.top + b.top * k, width: b.width * k, height: b.height * k };
     if (b.top + b.height < fb.top || b.top > fb.bottom) { r.style.display = 'none'; return; }
   }
@@ -354,7 +356,7 @@ for (const w of ['k', 'm', 't']) hook(frame(w), w);
 hook($('#wd iframe'), 'w');
 async function typeInto(el, v) {
   if (el.tagName === 'SELECT') { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); return; }
-  el.focus(); el.value = '';
+  el.focus({ preventScroll: true }); el.value = '';
   for (const ch of v) { el.value += ch; el.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 45)); }
 }
 // for the presenter who would rather not type in front of everyone: one tap fills the fields, the next one presses
