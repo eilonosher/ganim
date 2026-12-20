@@ -328,11 +328,11 @@ function tapped(w, e) {
   const sel = a.tap.startsWith('^') ? `.col[data-w="${w}"] ${a.tap.slice(1)}` : a.tap;
   if (e.target.closest?.(sel)) { G.hit = true; tick(); }
 }
-// Enter in the step's last field submits like its button
+// Enter in a step's field counts as its button only where the app submits on Enter
 function entered(w, e) {
   const a = act();
   if (!a?.tap || !a.fill || a.w !== w || !e.target.matches?.(Object.keys(a.fill).join(',')) || pending(a).length) return;
-  G.hit = true; setTimeout(tick, 0);
+  setTimeout(() => { if (e.defaultPrevented && act() === a) { G.hit = true; tick(); } }, 0);
 }
 document.addEventListener('click', e => { const col = e.target.closest?.('.col'); if (col) tapped(col.dataset.w, e); }, true);
 const hook = (f, w) => f.addEventListener('load', () => {

@@ -104,9 +104,17 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
 
   // the rest by the helper button and the next button, as a clicker would
   const seen = new Set();
+  let enterTried = false;
   for (const end = Date.now() + 150000; Date.now() < end;) {
     const n = await stepNo(); seen.add(n);
     if (/שליטה, בלי לתפעל/.test(await title())) break;
+    if (!enterTried && /חזרו פחות ילדים/.test(await title()) && await screenOf('t') === 'trip') {
+      enterTried = true;
+      const hint = await p.locator('#gHint').innerText();
+      await F('t').locator('#kidsBack').fill('11'); await F('t').locator('#kidsBack').press('Enter');
+      await sleep(400);
+      assert.equal(await p.locator('#gHint').innerText(), hint, 'Enter in the count does not count as "חזרנו"');
+    }
     if (!(await p.locator('#gNext').isDisabled())) await p.click('#gNext');
     else if (await p.locator('#gDo').isVisible()) await p.click('#gDo');
     await sleep(500);
@@ -116,6 +124,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
     }
   }
   assert.match(await title(), /שליטה, בלי לתפעל/, 'reached the end, last at ' + await stepNo());
+  assert.ok(enterTried);
   assert.equal(seen.size, await stepNo() - 1);
   assert.ok((await p.frameLocator('#wd iframe').locator('#app').innerText()).length > 100);
   assert.equal(await screenOf('t'), 'done');
