@@ -11,7 +11,7 @@ const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@sys
 const SUB_DAYS = 60;
 const RETRIES = 3;
 const MAX_ENDPOINTS_PER_UID = 20;
-const MAX_JOBS_PER_TOPIC = 50;
+const MAX_JOBS_PER_TOPIC = 200;
 let limiter;
 let jwks = { until: 0, keys: {} };
 
@@ -169,7 +169,7 @@ export class Hub extends DurableObject {
       const exists = this.sql.exec('SELECT 1 FROM jobs WHERE topic = ? AND sid = ?', p.topic, p.sid).toArray().length > 0;
       if (!exists) {
         const cnt = this.sql.exec('SELECT COUNT(*) AS c FROM jobs WHERE topic = ?', p.topic).one().c;
-        if (cnt >= MAX_JOBS_PER_TOPIC) return 429;
+        if (cnt >= MAX_JOBS_PER_TOPIC) return 422;
       }
       this.sql.exec('INSERT OR REPLACE INTO jobs (topic, sid, due, msg, tries) VALUES (?, ?, ?, ?, 0)', p.topic, p.sid, due, JSON.stringify(msg));
       await this.arm();

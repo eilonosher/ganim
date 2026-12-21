@@ -117,6 +117,7 @@ async function handle(req, deps) {
   if (st >= 200 && st < 300) return { status: 200, headers, body: 'ok' };
   if (st === 404 && p.op === 'del') return { status: 200, headers, body: 'gone' };
   if (st === 400) return { status: 400, headers, body: 'bad_sub' };
+  if (st === 422) return { status: 422, headers, body: 'jobs_limit' };
   if (st === 429) return { status: 429, headers, body: 'upstream_rate' };
   return { status: 502, headers, body: 'upstream' };
 }

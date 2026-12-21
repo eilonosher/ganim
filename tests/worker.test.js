@@ -159,9 +159,11 @@ test('security hardening: credentials in push endpoint rejected, per-topic job c
   assert.equal((await follow(mgr.tok, [nt + 'm'], credSub)).status, 400, 'push endpoint with credentials rejected');
 
   const future = Math.round(Date.now() / 1000) + 3600;
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
     assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap' + i, delay: future })).status, 200, `job ${i} accepted`);
   }
   assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap0', delay: future + 60 })).status, 200, 'updating existing sid still allowed');
-  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap_overflow', delay: future })).status, 429, '51st distinct pending job rejected');
+  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap_overflow', delay: future })).status, 422, '201st distinct pending job rejected as non-retryable 422');
+  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'urgent_now' })).status, 200, 'immediate urgent alerts still deliver when scheduled topic is full');
+  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap0', del: true })).status, 200, 'cancellations still work when scheduled topic is full');
 });
