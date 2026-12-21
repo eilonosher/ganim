@@ -99,15 +99,21 @@ test('seed-dev creates 1 officer, 2 gans, 2 managers, and 3 personal-code teache
     // All 3 devices auto-sign-in simultaneously as 3 DIFFERENT users
     await f1.locator('body[data-screen="kabat"]').waitFor({ timeout: 25000 });
     await f2.locator('body[data-screen="dash"]').waitFor({ timeout: 25000 });
-    await f3.locator('body[data-screen="home"]').waitFor({ timeout: 25000 });
+    // Teacher Rina has a seeded active trip -> active trip is restored from Firestore on boot
+    await f3.locator('body[data-screen="trip"]').waitFor({ timeout: 25000 });
 
     // Frame 1 (Officer) sees BOTH daycares
     await f1.locator('text=מעון בדיקות אלון').first().waitFor({ timeout: 15000 });
     await f1.locator('text=מעון בדיקות רימון').first().waitFor({ timeout: 15000 });
     // Frame 2 (Manager Alon) sees Alon board
     await f2.locator('text=מעון בדיקות אלון').first().waitFor({ timeout: 15000 });
-    // Frame 3 (Teacher Rina) is signed in as Rina
+    // Frame 3 (Teacher Rina) is signed in as Rina; close her seeded active trip first
     await f3.locator('text=רינה (בדיקה)').first().waitFor({ timeout: 15000 });
+    await f3.locator('#countedAll').click();
+    await f3.locator('#back').click();
+    await f3.locator('body[data-screen="done"]').waitFor({ timeout: 15000 });
+    await f3.locator('#new').click();
+    await f3.locator('body[data-screen="home"]').waitFor({ timeout: 15000 });
 
     // Verify real live cross-device Firestore sync: Rina starts a trip -> Manager & Officer see it live
     await f3.locator('[data-grp="תמר"]').click();
@@ -115,6 +121,7 @@ test('seed-dev creates 1 officer, 2 gans, 2 managers, and 3 personal-code teache
     await f3.locator('#kids').fill('9');
     await f3.locator('#staff').fill('2');
     await f3.locator('#go').click();
+    await f3.locator('.sheet #sheetOk').click();
     await f3.locator('body[data-screen="trip"]').waitFor({ timeout: 15000 });
 
     await f2.locator('text=גינת בדיקת 3 מכשירים').first().waitFor({ timeout: 15000 });

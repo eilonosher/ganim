@@ -107,6 +107,7 @@ test('warm child-friendly theme: palette contrast, urgency colors, rounded cards
   await F('t').locator('#kids').fill('12');
   await F('t').locator('#staff').fill('2');
   await F('t').locator('#go').click();
+  await F('t').locator('.sheet #sheetOk').click();
   assert.ok(await until(async () => await F('t').locator('body').getAttribute('data-screen') === 'trip'), 'teacher entered trip screen');
   await p.click('#late');
   assert.ok(await until(async () => await F('m').locator('.strip.red').count() > 0 && await F('k').locator('.strip.red').count() > 0), 'red urgency strip on boards');

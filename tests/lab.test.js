@@ -155,7 +155,8 @@ test('lab.html screen picker, one-click real scenarios, tenant isolation, reset,
 
     await page.click('[data-screen-preset="teacher_only"]');
     assert.equal(await page.locator('.screen-col iframe').count(), 1);
-    await page.frameLocator('.screen-col iframe').first().locator('body[data-screen="home"]').waitFor({ timeout: 25000 });
+    // Seeded teacher Rina has an active trip, so Firestore restore lands on trip screen
+    await page.frameLocator('.screen-col iframe').first().locator('body[data-screen="trip"]').waitFor({ timeout: 25000 });
 
     await page.click('[data-screen-preset="officer_manager"]');
     assert.equal(await page.locator('.screen-col iframe').count(), 2);

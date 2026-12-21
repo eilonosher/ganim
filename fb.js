@@ -128,6 +128,11 @@ export async function sharedPhones(oid) {
   const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
   return q.docs.filter(x => !('n' in x.data())).length;
 }
+// names of teachers who have already joined with their personal code
+export async function joinedTeachers(oid) {
+  const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
+  return [...new Set(q.docs.map(x => x.data().n).filter(Boolean))];
+}
 // the old shared link and code stop working, and the phones that came in with them are disconnected
 export async function kickTeachers(oid) {
   const old = (await getKeys(oid))?.tc;
@@ -215,7 +220,9 @@ export const putPing = (oid, pid, p) => F.setDoc(d(oid, 'pings', pid), p);
 export const watchPings = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'pings'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
 export const watchPing = (oid, pid, cb, err) => F.onSnapshot(d(oid, 'pings', pid), s => cb(s.exists() ? { id: s.id, ...s.data() } : null), err);
 export async function monthTrips(oid, month) {
-  const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month)));
+  const q = F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month));
+  const s = F.getDocsFromServer ? await F.getDocsFromServer(q) : await F.getDocs(q);
+  if (s.metadata?.fromCache && !s.docs.length) throw Object.assign(new Error('offline'), { code: 'unavailable' });
   return s.docs.map(x => ({ id: x.id, ...x.data() }));
 }
 const officerDoc = (u = user()?.uid) => F.doc(db, 'officers', u);

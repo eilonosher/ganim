@@ -463,6 +463,118 @@ button.rr.att-mgr:active{background:var(--field)}
 .pol-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .pol-add{border:1px dashed var(--brand-line);background:var(--brand-soft);color:var(--brand-ink);border-radius:10px;padding:6px 10px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .pol-reset{margin-top:10px;display:flex;justify-content:flex-end}
+/* live boards: urgent section, emergency actions (>=44px), connection banner, map & report details */
+.live{flex-wrap:wrap;row-gap:1px;font-size:12.5px}
+.live small{font-size:11.5px;font-weight:600;opacity:.85}
+.conn-err{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bad-soft);border:2px solid var(--bad-line);border-radius:var(--r);padding:10px 14px;margin:10px 0;color:var(--bad);font-size:14.5px;font-weight:700}
+.conn-err button{min-height:44px;padding:8px 14px;border:0;border-radius:12px;background:var(--bad);color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer;flex:none}
+.urgent-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 2px 8px}
+.urgent-hd h2{margin:0;font-size:16.5px;font-weight:800;color:var(--bad);display:inline-flex;align-items:center;gap:6px}
+.nbadge{display:inline-flex;align-items:center;gap:5px;background:var(--bad);color:#fff;font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:999px}
+.uc{background:#fff;border:2px solid var(--bad-line);border-radius:var(--r);padding:14px 15px;margin-bottom:10px;box-shadow:var(--shadow)}
+.uc.warn{border-color:var(--warn-line);background:var(--warn-soft)}
+.uc.flash{animation:flash 1.4s ease}
+.uc-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.uc-who{min-width:0;flex:1}
+.uc-who b{display:block;font-size:16.5px;font-weight:800;color:var(--ink)}
+.uc-who small{display:block;font-size:13.5px;color:var(--muted);margin-top:2px}
+.uc-tag{flex:none;font-size:12.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:var(--bad);color:#fff;white-space:nowrap}
+.uc.warn .uc-tag{background:var(--warn)}
+.uc-meta{margin:8px 0 0;font-size:14px;color:var(--ink);line-height:1.45}
+.uc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.u-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;border-radius:12px;border:1.5px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;flex:1 1 130px}
+.u-btn svg{width:17px;height:17px;flex:none}
+.u-btn.red{background:var(--bad);border-color:var(--bad);color:#fff}
+.u-btn.brand{background:var(--brand);border-color:var(--brand);color:#fff}
+.u-btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.u-btn.sec{background:#fff;border-color:var(--field-line);color:var(--ink)}
+.u-btn:disabled{opacity:.55;cursor:not-allowed}
+.lpop-ping{min-height:44px}
+.lmk .lpl{display:block;font-style:normal;font-size:11px;font-weight:600;color:var(--muted);line-height:1.1}
+.lpop .t.acc{color:var(--bad);font-size:13px}
+.tabs button{position:relative}
+.tbadge{position:absolute;top:5px;inset-inline-end:12px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.ccb button.ccb-d{flex:1;min-width:0;height:max(var(--h),4px);padding:0;border:0;background:var(--brand);border-radius:5px 5px 0 0;position:relative;overflow:hidden;cursor:pointer}
+.ccb button.ccb-d.z{background:var(--field);cursor:default}
+.ccb button.ccb-d::after{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--p);background:var(--bad)}
+.ccb button.ccb-d.on{outline:2px solid var(--ink);outline-offset:1px;z-index:1}
+.rep-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border-radius:999px;border:1.5px solid var(--brand);background:var(--brand-soft);color:var(--brand-ink);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;margin:6px 0}
+.rep-err{background:var(--bad-soft);border:1.5px solid var(--bad-line);border-radius:var(--r);padding:16px;text-align:center;margin:12px 0}
+.rep-err p{margin:0 0 10px;color:var(--bad);font-weight:700;font-size:15px}
+.rep-err button{min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:var(--bad);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.gc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.handled-box{margin:10px 0 6px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px}
+.handled-box summary{cursor:pointer;font-size:14px;font-weight:700;color:var(--muted);padding:4px 0}
+.handled-box .rl{margin-top:8px}
+.tile.more,.tile.stale{background:var(--bad);color:#fff}
+.mapno-row{align-items:flex-start}
+
+/* teacher flow: offline sync banner, readiness check, explicit count, fix/undo */
+.btn.sm{min-height:44px;padding:8px 14px;font-size:14.5px;width:auto}
+.btn.count-ok{margin-top:10px;min-height:46px}
+.btn.count-ok.on{background:var(--ok-soft);color:var(--ok);border:2px solid var(--ok)}
+.sync-bar{display:flex;align-items:center;gap:10px;border-radius:var(--r);padding:12px 14px;margin:0 0 12px;border:1.5px solid var(--warn-line);background:var(--warn-soft);box-shadow:var(--shadow-sm)}
+.sync-bar.err{border-color:var(--bad-line);background:var(--bad-soft)}
+.sync-bar.undo{border-color:var(--brand-line);background:var(--brand-soft)}
+.sync-bar .si{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:none;background:var(--warn);color:#fff}
+.sync-bar.err .si{background:var(--bad)}
+.sync-bar.undo .si{background:var(--brand)}
+.sync-bar div{flex:1;min-width:0}
+.sync-bar b{display:block;font-size:14.5px;font-weight:700}
+.sync-bar span{display:block;font-size:13px;color:var(--muted)}
+.sync-bar .btn.sm{flex:none;margin:0}
+.ready-card{padding:14px;margin-bottom:14px}
+.ready-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.ready-head b{font-size:15.5px;font-weight:800}
+.ready-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);min-width:0}
+.ready-row div{flex:1;min-width:0}
+.ready-row b{display:block;font-size:14.5px;font-weight:700}
+.ready-row span{display:block;font-size:12.5px;color:var(--muted)}
+.ready-row .btn.sm{flex:none;margin:0}
+.rtag{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px;flex:none;background:var(--field);color:var(--muted)}
+.rtag.ok{background:var(--ok-soft);color:var(--ok)}
+.rtag.warn{background:var(--warn-soft);color:var(--warn)}
+.rtag.bad{background:var(--bad-soft);color:var(--bad)}
+#fixCount,#undoBack,#editTrip{width:100%;margin-bottom:8px}
+
+/* DEV environment marker (never shown on PROD or demo) */
+.dev-banner{position:sticky;top:0;z-index:40;background:#b45309;color:#fff;text-align:center;font-size:12.5px;font-weight:700;padding:4px 12px;line-height:1.4;letter-spacing:.1px}
+body.is-dev .topbar{top:26px}
+
+/* persistent inline field errors */
+.inp.bad{border-color:var(--bad);box-shadow:0 0 0 3px rgba(190,18,60,.14)}
+.pw-tog{min-width:44px;min-height:44px;margin-inline-end:-10px;border:0;background:none;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;padding:0 10px;border-radius:10px;cursor:pointer;flex:none}
+.pw-tog:active{background:var(--field)}
+.tcr .sq{width:44px;height:44px}
+.ferr{margin:10px 0 12px;padding:10px 12px;border-radius:var(--rs);background:var(--bad-soft);border:1.5px solid var(--bad-line);color:var(--bad);font-size:14.5px;font-weight:600;line-height:1.4}
+.ferr[hidden]{display:none}
+.chip-warn{margin:0 0 10px;padding:8px 11px;border-radius:10px;background:var(--warn-soft);border:1px solid var(--warn-line);color:var(--warn);font-size:13.5px;font-weight:600;line-height:1.4}
+.chip-warn[hidden]{display:none}
+
+/* teacher joined status pill */
+.tc-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.tc-st{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--field);color:var(--muted);flex:none}
+.tc-st.on{background:var(--ok-soft);color:var(--ok);border:1px solid var(--ok-line)}
+.code-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.code-tog{min-height:32px;border:1px solid var(--field-line);background:#fff;color:var(--brand-ink);border-radius:8px;padding:3px 9px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;flex:none}
+.code-tog:active{background:var(--field)}
+
+/* facility setup checklist */
+.chk-card{background:var(--card);border:1.5px solid var(--brand-line);border-radius:var(--r);padding:14px 16px;margin-bottom:14px;box-shadow:var(--shadow-sm)}
+.chk-card.all-done{border-color:var(--ok-line);background:var(--ok-soft)}
+.chk-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.chk-hd b{font-size:15.5px;font-weight:700;color:var(--ink)}
+.chk-hd span{font-size:13px;font-weight:700;color:var(--brand-ink);background:var(--brand-soft);padding:2px 9px;border-radius:999px;flex:none}
+.chk-card.all-done .chk-hd{margin-bottom:0}
+.chk-card.all-done .chk-hd span{color:var(--ok);background:#fff}
+.chk-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.chk-item{width:100%;display:flex;align-items:center;gap:9px;text-align:right;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:8px 11px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.chk-item:active{background:var(--line)}
+.chk-item .ci{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;border:1.5px solid var(--field-line);background:#fff;color:transparent;font-size:13px}
+.chk-item.done{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok)}
+.chk-item.done .ci{background:var(--ok);border-color:var(--ok);color:#fff}
+.chk-item small{margin-inline-start:auto;font-size:12.5px;color:var(--muted);flex:none}
+.chk-item.done small{color:var(--ok)}
 
 /* alerts proof-of-enablement status, test flow and iPhone Safari guidance */
 .al-st{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:var(--rs);border:1.5px solid var(--line);background:var(--field);margin-bottom:12px;font-size:14.5px;line-height:1.45}

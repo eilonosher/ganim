@@ -42,6 +42,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   await F('t').locator('[data-grp="בוגרים"]').click();
   await F('t').locator('#dest').fill('בריכת הדגים'); await F('t').locator('#kids').fill('12'); await F('t').locator('#staff').fill('2');
   await F('t').locator('#go').click();
+  await F('t').locator('.sheet #sheetOk').click();
   assert.ok(await until(async () => await screenOf('t') === 'trip'));
   assert.ok(await until(async () => (await text('k')).includes('בריכת הדגים') && (await text('m')).includes('בריכת הדגים')), 'the report is on both boards without a message');
   assert.ok(await p.locator('.fake:not([hidden])').count() === 0, 'nothing opened by itself');
@@ -55,7 +56,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   await F('m').locator('.lmk', { hasText: 'בוגרים' }).click();
   assert.match(await F('m').locator('.lpop').innerText(), /גננת: רינה[\s\S]*בריכת הדגים[\s\S]*המיקום עודכן/);
   assert.doesNotMatch(await F('m').locator('.lmap').innerText(), /ילד/, 'no children on the map');
-  assert.match(await F('k').locator('.lmk.old').first().innerText(), /עודכן ב-\d\d:\d\d/, 'a quiet phone shows since when');
+  assert.match(await F('k').locator('.lmk.old').first().innerText(), /מיקום לפני \d+ דקות/, 'a quiet phone shows since when');
   await F('m').locator('.leaflet-popup-close-button').dispatchEvent('click');
   assert.ok(await until(async () => { const b = await at(); return b && b0 && Math.hypot(b.x - b0.x, b.y - b0.y) > 1; }, 12000), 'her group moves on the map');
 

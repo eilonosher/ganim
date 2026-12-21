@@ -147,6 +147,8 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   await T.fill('#kids', '14');
   await T.fill('#staff', '2');
   await T.tap('#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await T.tap('.sheet #sheetOk');
   await screenIs(T, 'trip');
 
   const startCall = await until(async () => {
@@ -227,6 +229,7 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   assert.match(calCall.data.content, /BEGIN:VCALENDAR/);
 
   // 6. Teacher marks return -> stopTrip({ drop: true }) called immediately, loc deleted, post-return writes blocked
+  await T.tap('#countedAll');
   await T.tap('#back');
   await screenIs(T, 'done');
 
@@ -258,6 +261,8 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   await T.fill('#kids', '10');
   await T.fill('#staff', '2');
   await T.tap('#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await T.tap('.sheet #sheetOk');
   await screenIs(T, 'trip');
 
   const startCall2 = await until(async () => {

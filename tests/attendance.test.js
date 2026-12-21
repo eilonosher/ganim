@@ -73,8 +73,18 @@ test('manager adds per-group child roster; teacher marks present/absent; manager
   await M.tap('#save');
   await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="רינה"]');
-  tCodeRina = (await M.textContent('[data-tcode="רינה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
-  tCodeDana = (await M.textContent('[data-tcode="דנה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const revealCode = async n => {
+    let code = '';
+    await until(async () => {
+      const txt = (await M.textContent(`[data-tcode="${n}"]`) || '').trim();
+      if (/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(txt)) { code = txt.replace(/[^a-z0-9]/gi, '').toLowerCase(); return true; }
+      await M.locator(`[data-tcode="${n}"] + [data-trev]`).click().catch(() => {});
+      return false;
+    }, `reveal ${n} code`);
+    return code;
+  };
+  tCodeRina = await revealCode('רינה');
+  tCodeDana = await revealCode('דנה');
   vLink = await M.evaluate(async () => { const k = await fb.getKeys(oid); return inviteLink(k.vk, 'v'); });
 
   // manager opens attendance tab and adds 4 children to חצב
@@ -133,13 +143,15 @@ test('trip departure form pre-fills today present count per group, stays editabl
   await until(async () => (await T.inputValue('#kids')) === '3', 'kids count pre-filled with 3 present from חצב');
   assert.match(plain(await T.textContent('#kidsHint')), /לפי נוכחות היום \(3 נוכחים\)/);
 
-  // switching to רימון updates pre-filled count to 1
-  await T.locator('[data-grp="רימון"]').tap();
-  await until(async () => (await T.inputValue('#kids')) === '1', 'switching to רימון pre-fills 1');
-
-  // switching back to חצב pre-fills 3 again
-  await T.locator('[data-grp="חצב"]').tap();
-  await until(async () => (await T.inputValue('#kids')) === '3', 'switching back to חצב pre-fills 3');
+  // assigned teacher רינה is locked to חצב; verify unassigned teacher can switch between חצב (3) and רימון (1)
+  assert.equal(await T.locator('[data-grp]').count(), 1, 'assigned teacher sees only her class');
+  const TD = await phone(BASE + `#j=${oid1}.${tCodeDana}`);
+  await screenIs(TD, 'home');
+  await TD.locator('[data-grp="רימון"]').tap();
+  await until(async () => (await TD.inputValue('#kids')) === '1', 'switching to רימון pre-fills 1');
+  await TD.locator('[data-grp="חצב"]').tap();
+  await until(async () => (await TD.inputValue('#kids')) === '3', 'switching back to חצב pre-fills 3');
+  await TD.ctx.close();
 
   // teacher edits count down to 2 (e.g. one child stayed at the daycare)
   await T.locator('[data-step="kids"][data-d="-1"]').tap();
@@ -150,6 +162,8 @@ test('trip departure form pre-fills today present count per group, stays editabl
   await T.fill('#dest', 'הגינה הציבורית');
   await T.fill('#staff', '2');
   await T.tap('#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await T.tap('.sheet #sheetOk');
   await screenIs(T, 'trip');
 
   await M.tap('[data-tab="dash"]');
@@ -182,7 +196,8 @@ test('tenant isolation and security rules: other org, viewer-only officer, bad c
 
   // 2. Viewer-only security officer (קב"ט) cannot read or write rosters/attendance
   V = await phone(vLink);
-  await screenIs(V, 'login'); await V.tap('#mode');
+  await screenIs(V, 'login');
+  assert.equal(await V.textContent('#go'), 'הרשמה');
   await V.fill('#em', `att-v-${uniq}@example.com`); await V.fill('#pw', 'secret123'); await V.tap('#go');
   await screenIs(V, 'kabat');
   await until(async () => plain(await V.textContent('.db')).includes('מעון הארז'), 'viewer sees daycare on board');
@@ -224,6 +239,7 @@ test('tenant isolation and security rules: other org, viewer-only officer, bad c
 
 test('attendance and home screens fit cleanly on a 320px phone with no horizontal overflow', async () => {
   // Close active trip first so teacher can inspect home & att at 320px
+  await T.tap('#countedAll');
   await T.tap('#back');
   await screenIs(T, 'done');
   await T.tap('#new');
@@ -251,7 +267,13 @@ test('revoked teacher clears active trip, stops web & native GPS, clears oid que
   await M.fill('#teachers', 'מיכל'); await M.tap('#tAdd');
   await M.tap('#save'); await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="מיכל"]');
-  const tCodeMichal = (await M.textContent('[data-tcode="מיכל"]')).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  let tCodeMichal = '';
+  await until(async () => {
+    const txt = (await M.textContent('[data-tcode="מיכל"]') || '').trim();
+    if (/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(txt)) { tCodeMichal = txt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase(); return true; }
+    await M.locator('[data-tcode="מיכל"] + [data-trev]').click().catch(() => {});
+    return false;
+  }, 'reveal מיכל code');
   const inv2 = await M2.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.tk, 't')));
 
   const T3 = await phone(BASE + `#j=${oid1}.${tCodeMichal}`);
@@ -268,6 +290,8 @@ test('revoked teacher clears active trip, stops web & native GPS, clears oid que
   await T3.locator('[data-grp]').first().tap();
   await T3.fill('#dest', 'הפארק'); await T3.fill('#kids', '4'); await T3.fill('#staff', '1');
   await T3.tap('#go');
+  await T3.waitForSelector('.sheet #sheetOk');
+  await T3.tap('.sheet #sheetOk');
   await screenIs(T3, 'trip');
   await T3.evaluate(o => {
     LS.set('fbq', [...(LS.get('fbq') || []), { oid: o, id: 'queued1', data: { status: 'out' } }]);

@@ -203,6 +203,7 @@ test('a teacher opens another place\'s link in the middle of a trip, and the ret
   const t = await teacher(await inv(A), 'רינה', { viewport: { width: 320, height: 640 } });
   assert.ok(await overflow(t) <= 0, 'home fits a 320px phone');
   await fillOut(t, { dest: 'החורשה', kids: 9 });
+  await sheetOk(t);
   await screenIs(t, 'trip');
   assert.ok(await overflow(t) <= 0, 'trip screen fits a 320px phone');
   const id = await t.evaluate(() => getTrip().id);
@@ -228,6 +229,7 @@ test('a trip that leaves at 23:40 on the last day of the month and comes back af
   await fillOut(t, { eta: '23:30' }); await toastIs(t, 'כבר עברה');
   await fillOut(t, { eta: '13:00' }); await toastIs(t, 'כבר עברה');
   await fillOut(t, { dest: 'תצפית כוכבים', kids: 7, eta: '00:30' });
+  await sheetOk(t);
   await screenIs(t, 'trip');
   const id = await t.evaluate(() => getTrip().id);
   const out = await until(() => tripDoc(M, P, id), 'trip saved');

@@ -32,5 +32,11 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   let url = './';
   try { const u = new URL(e.notification.data?.url || '', self.registration.scope); if (u.origin === location.origin) url = u.href; } catch { /* stay on the app */ }
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => cs.length ? cs[0].focus() : self.clients.openWindow(url)));
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    if (cs.length) {
+      cs[0].postMessage({ type: 'ganim-open', url });
+      return cs[0].focus();
+    }
+    return self.clients.openWindow(url);
+  }));
 });

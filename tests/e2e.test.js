@@ -112,6 +112,7 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   await T.goto(inv).catch(() => {}); // reopening the link keeps her name and daycare
   await screenIs(T, 'home');
   await goOut(T, { grp: 'חצב', dest: 'הספרייה', kids: 12 });
+  await sheetOk(T);
   await screenIs(T, 'trip');
   assert.equal(await T.locator('#emergencyCall').count(), 0, 'no emergency call before a number is configured');
   await M.evaluate(o => fb.saveOrg(o, { emergency: '972507654321' }), oid1);
@@ -184,6 +185,7 @@ test('cancel removes the trip from the board; it is not in the history', async (
   await T.goto(inv).catch(() => {}); await screenIs(T, 'done'); await T.tap('#new');
   await T.evaluate(() => { sendWhatsApp = () => {}; });
   await goOut(T, { grp: 'רימון', dest: 'הפארק', kids: 8 });
+  await sheetOk(T);
   await screenIs(T, 'trip');
   await M.tap('[data-tab="dash"]');
   await until(async () => (await M.textContent('#grpBoard')).includes('בטיול, 8 ילדים'), 'רימון out');
@@ -197,6 +199,7 @@ test('no signal: the trip waits on the phone and reaches the board when the sign
   await T3.evaluate(() => { sendWhatsApp = () => {}; });
   await T3.ctx.setOffline(true);
   await goOut(T3, { grp: 'רימון', dest: 'החורשה', kids: 9 });
+  await sheetOk(T3);
   await screenIs(T3, 'trip');
   await sleep(1500);
   assert.ok(!(await M.textContent('.db')).includes('החורשה'));
@@ -210,7 +213,8 @@ test('a second manager joins by invite and sees the same board', async () => {
   const p = await phone(ml);
   await screenIs(p, 'login');
   assert.ok((await p.textContent('.body')).includes('קיבלת הזמנה לנהל מעון'));
-  await p.tap('#mode'); await p.fill('#em', `second-${uniq}@example.com`); await p.fill('#pw', 'secret456'); await p.tap('#go');
+  assert.equal(await p.textContent('#go'), 'הרשמה');
+  await p.fill('#em', `second-${uniq}@example.com`); await p.fill('#pw', 'secret456'); await p.tap('#go');
   await screenIs(p, 'dash');
   await until(async () => (await p.textContent('.db')).includes('החורשה'), 'second manager sees the trip');
   await p.ctx.close();
@@ -247,14 +251,16 @@ test('the security officer (קב"ט) gets links from two places and sees both on
   K = await phone(v1);
   await screenIs(K, 'login');
   assert.ok((await K.textContent('.body')).includes('קיבלת קישור ללוח הטיולים'));
-  await K.tap('#mode'); await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
+  assert.equal(await K.textContent('#go'), 'הרשמה');
+  await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
   await screenIs(K, 'kabat');
   await until(async () => plain(await K.textContent('.db')).includes('מעון השקד'), 'place 1 on the board');
   await K.goto(v2); await screenIs(K, 'kabat');
   await until(async () => { const b = plain(await K.textContent('.db')); return b.includes('מעון השקד') && b.includes('מעון אחר'); }, 'both places on one board');
   // a trip reported now shows on his board by itself
   await T.evaluate(() => { sendWhatsApp = () => {}; LS.set('showDone', null); render(); }); await screenIs(T, 'home');
-  await goOut(T, { grp: 'רימון', dest: 'הבריכה', kids: 9 });
+  await goOut(T, { grp: 'חצב', dest: 'הבריכה', kids: 9 });
+  await sheetOk(T);
   await until(async () => plain(await K.textContent('.db')).includes('הבריכה'), 'live trip on the security officer board');
   await K.waitForFunction(() => document.querySelector('#toast').hidden, null, { timeout: 15000 }).catch(() => {});
   await shot(K, 'kabat-board', true);
@@ -293,14 +299,20 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await K.tap('[data-ktab="places"]');
   await K.tap('#newPlace');
   await K.fill('#placeName', 'גן הרימון'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
-  const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  await K.waitForSelector('#placeCode');
+  assert.equal((await K.textContent('#placeCode')).trim(), '••••-••••-••••');
+  await K.tap('#placeRev');
+  const code = (await K.textContent('#placeCode')).trim();
   assert.match(code, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
   await shot(K, 'kabat-new-place');
   await K.tap('#placeSend');
   await until(() => K.net.sent.some(u => u.includes(code)), 'code sent on WhatsApp');
   await K.goBack(); await screenIs(K, 'kabat');
-  await until(async () => plain(await K.textContent('.db')).includes(code), 'code on the board');
   const pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'גן הרימון').oid));
+  await K.waitForSelector(`[data-crev="${pid}"]`);
+  assert.equal((await K.textContent(`[data-code="${pid}"]`)).trim(), '••••-••••-••••');
+  await K.tap(`[data-crev="${pid}"]`);
+  await until(async () => plain(await K.textContent('.db')).includes(code), 'code on the board');
   // the manager signs up and types the code
   const P = await phone();
   await signUp(P, `rimon-${uniq}@example.com`);
@@ -345,6 +357,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await R.locator('.name', { hasText: 'מיכל' }).tap(); await screenIs(R, 'home');
   assert.equal(await R.getAttribute('[data-grp="ניצן"]', 'aria-pressed'), 'true');
   await goOut(R, { dest: 'הגן הבוטני', kids: 15 });
+  await sheetOk(R);
   await screenIs(R, 'trip');
   // with both numbers she chooses who gets the optional message: the officer or the manager
   await R.tap('#resend'); await R.waitForSelector('.sheet [data-to="k"]');

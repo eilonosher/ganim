@@ -121,7 +121,8 @@ test('manager edits escalation policies (including stale GPS cooldown), saves to
 test('officer map stale marker offers recipient choice (teacher or manager) with real delivery, audit, and anti-spam cooldown', async () => {
   // Officer signs up and joins the daycare via viewer link
   K = await phone(viewInv1, { width: 1024, height: 768 });
-  await screenIs(K, 'login'); await K.tap('#mode');
+  await screenIs(K, 'login');
+  assert.equal(await K.textContent('#go'), 'הרשמה');
   await K.fill('#em', `pol-kabat-${uniq}@example.com`);
   await K.fill('#pw', 'secret123');
   await K.tap('#go');
@@ -137,6 +138,8 @@ test('officer map stale marker offers recipient choice (teacher or manager) with
   await T.fill('#kids', '12');
   await T.fill('#staff', '2');
   await press(T, '#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await press(T, '.sheet #sheetOk');
   await screenIs(T, 'trip');
 
   const tid = await T.evaluate(() => getTrip().id);
@@ -348,11 +351,13 @@ test('armAttendance skips Firestore-completed groups for today even on a fresh d
 });
 
 test('editing or disabling policies deletes orphaned ntfy alerts and replans active schedules', async () => {
-  // Teacher starts an active trip so late_return + stale_gps are armed
-  await T.evaluate(() => { LS.set('trip', null); render('home'); });
+  // Close previous trip cleanly before starting a fresh active trip for policy replan test
+  await T.tap('#countedAll'); await T.tap('#back'); await screenIs(T, 'done'); await T.tap('#new');
   await screenIs(T, 'home');
   await T.fill('#dest', 'גן העיר'); await T.fill('#kids', '8'); await T.fill('#staff', '2');
   await T.tap('#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await T.tap('.sheet #sheetOk');
   await screenIs(T, 'trip');
   const tid = await T.evaluate(() => getTrip().id);
   const tDels = () => T.net.ntfy.filter(r => r.method === 'DELETE').map(r => r.url);
@@ -418,7 +423,7 @@ test('Firestore rules enforce pings read hardening: teacher reads only own _teac
   const T2 = await phone(inv1);
   await screenIs(T2, 'pick');
   await T2.locator('.name', { hasText: 'רינה' }).tap();
-  await screenIs(T2, 'home');
+  await T2.waitForFunction(() => ['home', 'trip'].includes(document.body.dataset.screen), null, { timeout: 20000 });
 
   const t1Uid = await T.evaluate(() => fb.user().uid);
   const t2Uid = await T2.evaluate(() => fb.user().uid);
