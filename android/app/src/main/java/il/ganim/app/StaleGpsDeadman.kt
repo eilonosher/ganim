@@ -35,8 +35,33 @@ data class StaleGpsArmSpec(
         private val TOKEN_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
         private val LOCAL_HOSTS = setOf("127.0.0.1", "localhost", "10.0.2.2")
         private const val DEFAULT_THROTTLE_MS = 150_000L
-        // the Ganim alerts service (Cloudflare Workers): signed with the teacher's own sign-in
-        private val RELAY_REGEX = Regex("^https://ganim-alerts\\.[a-z0-9-]{1,63}\\.workers\\.dev$")
+        // pinned to the Ganim alerts service (Cloudflare Workers) so Firebase ID tokens can never be sent to an attacker's workers.dev subdomain
+        private const val RELAY_ORIGIN = "https://ganim-alerts.ganim-il.workers.dev"
+        private val TRUSTED_CLICK_HOSTS = setOf(
+            "ganim-app.web.app",
+            "ganim-app.firebaseapp.com",
+            "gan-tiyulim-db.web.app",
+            "gan-tiyulim-db.firebaseapp.com",
+            "ganim-app-dev.web.app",
+            "ganim-app-dev.firebaseapp.com",
+            "eilontomerrest.web.app",
+            "eilontomerrest.firebaseapp.com",
+        )
+
+        private fun sanitizeClickUrl(raw: String, allowLocalhost: Boolean): String {
+            val trimmed = raw.trim().take(512)
+            if (trimmed.isEmpty()) return ""
+            return try {
+                val uri = URI(trimmed)
+                val host = uri.host?.lowercase() ?: return ""
+                val scheme = uri.scheme?.lowercase() ?: return ""
+                if (scheme == "https" && host in TRUSTED_CLICK_HOSTS) return trimmed
+                if (allowLocalhost && scheme == "http" && host in LOCAL_HOSTS) return trimmed
+                ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
         fun fromJson(obj: JSONObject?, allowLocalhost: Boolean = false, fallbackNowMs: Long = System.currentTimeMillis()): StaleGpsArmSpec? {
             if (obj == null) return null
@@ -44,7 +69,7 @@ data class StaleGpsArmSpec(
             val ntfyBase = normalizeAndValidateBase(rawBase, allowLocalhost) ?: return null
             val throttleMs = obj.optLong("throttleMs", DEFAULT_THROTTLE_MS).coerceIn(1_000L, 3_600_000L)
             val explicitRefAt = obj.optLong("refAt", 0L)
-            val click = obj.optString("click", "").trim().take(512)
+            val click = sanitizeClickUrl(obj.optString("click", ""), allowLocalhost)
 
             val dels = mutableListOf<DeadmanDelete>()
             val delsArr = obj.optJSONArray("dels")
@@ -107,7 +132,7 @@ data class StaleGpsArmSpec(
             if (raw.isEmpty()) return null
             val trimmed = raw.trimEnd('/')
             if (trimmed == "https://ntfy.sh") return "https://ntfy.sh/"
-            if (RELAY_REGEX.matches(trimmed)) return "$trimmed/"
+            if (trimmed == RELAY_ORIGIN) return "$trimmed/"
             if (!allowLocalhost) return null
             return try {
                 val uri = URI(trimmed)

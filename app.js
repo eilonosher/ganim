@@ -1022,7 +1022,7 @@ function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName
         <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
       <li><span>חוזרים לכאן ולוחצים:</span>
         ${isIOS ? `<button class="btn ok" id="sub">${I.copy}העתקת שם הערוץ</button><small class="hint">ב-ntfy לוחצים על <b>+</b>, מדביקים ולוחצים Subscribe</small>`
-          : `<a class="btn ok" id="sub" href="ntfy://ntfy.sh/${tp}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}הפעלת ההתראות</a>`}</li>
+          : `<a class="btn ok" id="sub" href="ntfy://ntfy.sh/${esc(encodeURIComponent(tp))}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}הפעלת ההתראות</a>`}</li>
     </ol>
     ${pushRelay() ? '</details>' : ''}
     <div class="center"><button class="link" id="subNo">סגירה</button></div></div>`;
@@ -1559,7 +1559,7 @@ async function inviteCard() {
   const ml = inviteLink(k.mk, 'm');
   box.innerHTML = `<section class="card">
       ${head(I.link, 'קוד אישי לכל גננת', 'שולחים לכל גננת את הקוד שלה. גננת שעזבה מוציאים, והשאר ממשיכות כרגיל')}
-      <div class="tcl" id="tcodes">${!codes ? '<span class="empty">אין חיבור. הקודים יופיעו כשיחזור</span>' : codes.length ? codes.map(([n, c], i) => `<div class="tcr">${avatar(n, 'xs')}<span class="tw"><b>${esc(n)}</b><code dir="ltr" data-tcode="${esc(n)}">${tcFmt(c)}</code></span><button type="button" class="sq ok" data-tw="${i}" aria-label="שליחה ל${esc(n)} בוואטסאפ">${I.wa}</button><button type="button" class="sq danger" data-tx="${i}" aria-label="הוצאה של ${esc(n)}">${I.x}</button></div>`).join('') : '<span class="empty">מוסיפים גננות למטה, וכל אחת מקבלת קוד</span>'}</div>
+      <div class="tcl" id="tcodes">${!codes ? '<span class="empty">אין חיבור. הקודים יופיעו כשיחזור</span>' : codes.length ? codes.map(([n, c], i) => `<div class="tcr">${avatar(n, 'xs')}<span class="tw"><b>${esc(n)}</b><code dir="ltr" data-tcode="${esc(n)}">${esc(tcFmt(c))}</code></span><button type="button" class="sq ok" data-tw="${i}" aria-label="שליחה ל${esc(n)} בוואטסאפ">${I.wa}</button><button type="button" class="sq danger" data-tx="${i}" aria-label="הוצאה של ${esc(n)}">${I.x}</button></div>`).join('') : '<span class="empty">מוסיפים גננות למטה, וכל אחת מקבלת קוד</span>'}</div>
     </section>
     ${shared || k.tc ? `<section class="card">
       ${head(I.lock, 'הקישור המשותף הישן', shared ? `${shared} ${shared === 1 ? 'טלפון עוד מחובר' : 'טלפונים עוד מחוברים'} בקישור או בקוד המשותף. אחרי שכל גננת קיבלה את הקוד שלה, סוגרים אותו` : 'אחרי שכל גננת קיבלה את הקוד שלה, סוגרים אותו')}

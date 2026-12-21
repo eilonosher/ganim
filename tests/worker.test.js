@@ -136,8 +136,32 @@ test('timed alerts ring at their time, a cancel stops them, and an unsubscribed 
   const r = await fetch(R + 'sub', { method: 'DELETE', headers: H(mgr.tok), body: JSON.stringify({ topics: [], sub: { endpoint: `http://127.0.0.1:${PUSH}/p/m3`, keys: { p256dh: 'x', auth: 'y' } } }) });
   assert.equal(r.status, 400, 'a malformed subscription is refused even for removal');
   const sub = { endpoint: `http://127.0.0.1:${PUSH}/p/m3`, keys: { p256dh: b64u(devices.m3.ecdh.getPublicKey()), auth: b64u(devices.m3.auth) } };
+  // another user cannot delete mgr's subscription even with empty topics
+  const attacker = await user();
+  assert.equal((await fetch(R + 'sub', { method: 'DELETE', headers: H(attacker.tok), body: JSON.stringify({ topics: [], sub }) })).status, 200);
+  const beforeAttacker = got('m3').length;
+  assert.equal((await send(mgr.tok, nt + 'o', { sid: 'stillmine' })).status, 200);
+  await sleep(300);
+  assert.equal(got('m3').length, beforeAttacker + 1, 'another user cannot delete my subscription via DELETE /sub');
+  // owner deletes her own subscription
   assert.equal((await fetch(R + 'sub', { method: 'DELETE', headers: H(mgr.tok), body: JSON.stringify({ topics: [], sub }) })).status, 200);
+  const beforeAfter = got('m3').length;
   assert.equal((await send(mgr.tok, nt + 'o', { sid: 'after' })).status, 200);
   await sleep(300);
-  assert.equal(got('m3').length, 0, 'unsubscribed device gets nothing');
+  assert.equal(got('m3').length, beforeAfter, 'unsubscribed device gets nothing');
+});
+
+test('security hardening: credentials in push endpoint rejected, per-topic job cap enforced', async () => {
+  const mgr = await user(), nt = 'gandev' + rnd(24), oid = 'wk' + rnd(8);
+  assert.equal((await put(`orgs/${oid}`, { nt: S(nt), admins: A([mgr.uid]) })).status, 200);
+
+  const credSub = { endpoint: 'https://user:pass@fcm.googleapis.com/fcm/send/abc', keys: device('cred').keys };
+  assert.equal((await follow(mgr.tok, [nt + 'm'], credSub)).status, 400, 'push endpoint with credentials rejected');
+
+  const future = Math.round(Date.now() / 1000) + 3600;
+  for (let i = 0; i < 50; i++) {
+    assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap' + i, delay: future })).status, 200, `job ${i} accepted`);
+  }
+  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap0', delay: future + 60 })).status, 200, 'updating existing sid still allowed');
+  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'cap_overflow', delay: future })).status, 429, '51st distinct pending job rejected');
 });

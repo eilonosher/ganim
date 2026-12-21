@@ -29,14 +29,19 @@ async function publicKeys() {
 const part = s => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
 
 async function verifyToken(t) {
-  const [h, p, s = ''] = String(t).split('.');
+  const parts = String(t).split('.');
+  if (parts.length !== 3) return null;
+  const [h, p, s = ''] = parts;
   if (!h || !p) return null;
-  const head = part(h), pay = part(p), now = Date.now() / 1000;
+  let head, pay;
+  try { head = part(h); pay = part(p); } catch { return null; }
+  const now = Date.now() / 1000;
   if (!projects.includes(pay.aud) || pay.iss !== 'https://securetoken.google.com/' + pay.aud) return null;
   if (!(pay.exp > now) || !(pay.iat <= now + 300) || typeof pay.sub !== 'string' || !pay.sub || pay.sub.length > 128) return null;
   if (!EMU) {
-    if (head.alg !== 'RS256') return null;
-    const pem = (await publicKeys())[head.kid];
+    if (head.alg !== 'RS256' || typeof head.kid !== 'string' || !head.kid) return null;
+    const keys = await publicKeys();
+    const pem = Object.prototype.hasOwnProperty.call(keys, head.kid) ? keys[head.kid] : null;
     if (!pem || !crypto.verify('RSA-SHA256', Buffer.from(h + '.' + p), crypto.createPublicKey(pem), Buffer.from(s, 'base64url'))) return null;
   }
   return { uid: pay.sub, project: pay.aud };

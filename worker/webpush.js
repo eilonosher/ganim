@@ -13,6 +13,7 @@ export function isPushSubscription(s, extraHosts = []) {
   if (s.endpoint.length > 2048 || s.keys.p256dh.length > 128 || s.keys.auth.length > 64) return false;
   try {
     const u = new URL(s.endpoint);
+    if (u.username || u.password) return false;
     const known = u.protocol === 'https:' && !u.port && PUSH_HOSTS.some(h => h.test(u.hostname));
     if (!known && !extraHosts.includes(u.host)) return false;
     return unb64u(s.keys.p256dh).length === 65 && unb64u(s.keys.auth).length === 16;
