@@ -322,11 +322,27 @@ body.mode-split.split-wide .col.focused .ph {
   text-decoration: none;
   font-weight: 700;
 }
-#prodBlocked[hidden], #qaApp[hidden] { display: none; }
+#prodBlocked[hidden], #qaApp[hidden], #notice[hidden] { display: none; }
 #qaApp {
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+#notice {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 24px));
+  background: #111827;
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .25);
+  z-index: 20;
+  text-align: center;
 }
 </style>
 </head>
@@ -364,6 +380,7 @@ body.mode-split.split-wide .col.focused .ph {
     <div id="row"></div>
   </main>
 </div>
+<div id="notice" role="status" aria-live="polite" hidden></div>
 
 <script type="module">
 import { resolveEnv } from './env-config.js';
@@ -419,7 +436,7 @@ function initQa(envInfo) {
   }
 
   const slotUrl = (slotIdx, personaId, prefix = 'qa') =>
-    `./?devslot=${encodeURIComponent(prefix + (slotIdx + 1))}&devuser=${encodeURIComponent(personaId)}`;
+    `./?devslot=${encodeURIComponent(`${prefix}${slotIdx + 1}_${personaId}`)}&devuser=${encodeURIComponent(personaId)}`;
 
   function syncUrl() {
     const q = new URLSearchParams();
@@ -524,7 +541,7 @@ function initQa(envInfo) {
     const frame = document.createElement('iframe');
     frame.name = `qa-device-${idx + 1}`;
     frame.title = `מכשיר ${idx + 1}`;
-    frame.allow = 'geolocation';
+    frame.allow = "geolocation 'none'";
     ph.appendChild(frame);
 
     col.append(head, ph);
@@ -620,10 +637,24 @@ function initQa(envInfo) {
   document.getElementById('reloadAll').onclick = () => {
     [0, 1, 2].forEach(reloadSlot);
   };
+  const noticeEl = document.getElementById('notice');
+  let noticeTimer = null;
+  function showNotice(msg) {
+    noticeEl.textContent = msg;
+    noticeEl.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { noticeEl.hidden = true; }, 6000);
+  }
+
   document.getElementById('popoutAll').onclick = () => {
+    let blocked = 0;
     [0, 1, 2].forEach(idx => {
-      window.open(slotUrl(idx, state.slots[idx], 'solo'), `ganim-dev-solo-${idx + 1}`, 'noopener');
+      const w = window.open(slotUrl(idx, state.slots[idx], 'solo'), `ganim-dev-solo-${idx + 1}`);
+      if (!w) blocked++;
     });
+    if (blocked > 0) {
+      showNotice(`הדפדפן חסם ${blocked} חלונות קופצים — אשרו Pop-ups לאתר או פתחו כל מכשיר בנפרד עם "נפרד ↗"`);
+    }
   };
 
   // Initial mount
