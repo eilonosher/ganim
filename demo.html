@@ -424,8 +424,16 @@ function tapped(w, e) {
 // a click on the marked field fills it, so nobody types in front of the room
 function pressed(w, e) {
   const a = act();
-  if (!document.body.classList.contains('guided') || !a?.fill || a.w !== w || G.busy) return;
-  if (pending(a).some(([sel]) => e.target.closest?.(sel))) { e.preventDefault(); doIt(); }
+  if (!document.body.classList.contains('guided') || G.busy) return;
+  if (a?.fill && a.w === w && pending(a).some(([sel]) => e.target.closest?.(sel))) { e.preventDefault(); doIt(); return; }
+  // a field of a later (or earlier) step: the guide jumps there, so a skipped step never blocks the typing
+  const all = [];
+  CH.forEach((ch, c) => ch.acts.forEach((x, i) => { if (x.w === w && x.fill && Object.keys(x.fill).some(sel => e.target.closest?.(sel))) all.push([c, i]); }));
+  const at = all.find(([c, i]) => c > G.c || (c === G.c && i >= G.a)) || all[0];
+  if (!at) return;
+  e.preventDefault();
+  go(at[0]); G.a = at[1]; draw();
+  if (pending().length) doIt();
 }
 // Enter in a step's field counts as its button only where the app submits on Enter
 function entered(w, e) {
