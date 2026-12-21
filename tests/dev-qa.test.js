@@ -120,6 +120,11 @@ test('seed-dev creates 1 officer, 2 gans, 2 managers, and 3 personal-code teache
     await f2.locator('text=גינת בדיקת 3 מכשירים').first().waitFor({ timeout: 15000 });
     await f1.locator('text=גינת בדיקת 3 מכשירים').first().waitFor({ timeout: 15000 });
 
+    // Reloading teacher frame preserves her anonymous session & active trip (never stranded)
+    await page.locator('.col[data-slot="3"] .btn-reload').click();
+    await f3.locator('body[data-screen="trip"]').waitFor({ timeout: 20000 });
+    await f3.locator('text=גינת בדיקת 3 מכשירים').first().waitFor({ timeout: 15000 });
+
     // Switch Frame 2 to Manager Rimon and Frame 3 to Teacher Tali (Rimon)
     await page.locator('.col[data-slot="2"] .user-select').selectOption('manager_rimon');
     await page.locator('.col[data-slot="3"] .user-select').selectOption('teacher_rimon_3');
@@ -145,7 +150,7 @@ test('seed-dev creates 1 officer, 2 gans, 2 managers, and 3 personal-code teache
 
     // Pop-out link opens an independent pre-signed-in tab (close qa.html first so local HTTP/1.1 emulator 6-socket limit isn't saturated)
     const popoutHref = await page.locator('.col[data-slot="3"] .btn-popout').getAttribute('href');
-    assert.ok(popoutHref && popoutHref.includes('devslot=solo3') && popoutHref.includes('devuser=teacher_rimon_3'));
+    assert.ok(popoutHref && popoutHref.includes('devslot=solo3_teacher_rimon_3') && popoutHref.includes('devuser=teacher_rimon_3'));
     await page.close();
     const soloPage = await ctx.newPage();
     soloPage.on('pageerror', e => errors.push(String(e)));

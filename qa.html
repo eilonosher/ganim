@@ -418,7 +418,7 @@ function initQa(envInfo) {
   }
 
   const slotUrl = (slotIdx, personaId, prefix = 'qa') =>
-    `./?devslot=${encodeURIComponent(prefix + (slotIdx + 1))}&devuser=${encodeURIComponent(personaId)}`;
+    `./?devslot=${encodeURIComponent(`${prefix}${slotIdx + 1}_${personaId}`)}&devuser=${encodeURIComponent(personaId)}`;
 
   function syncUrl() {
     const q = new URLSearchParams();

@@ -10,7 +10,7 @@ export const devSlot = (() => {
   if (isProd) return '';
   try {
     const s = new URLSearchParams(location.search).get('devslot') || '';
-    return /^[a-z0-9_-]{1,24}$/i.test(s) ? s : '';
+    return /^[a-z0-9_-]{1,40}$/i.test(s) ? s : '';
   } catch { return ''; }
 })();
 
@@ -22,7 +22,7 @@ export async function init() {
   // In DEV multi-device QA (?devslot=...), isolate Auth & Firestore in memory per frame/window so multiple users run side by side.
   const app = devSlot ? initializeApp(env.firebase, 'devqa-' + devSlot) : initializeApp(env.firebase);
   if (devSlot) {
-    try { auth = A.initializeAuth(app, { persistence: A.inMemoryPersistence }); } catch { auth = A.getAuth(app); }
+    try { auth = A.initializeAuth(app, { persistence: [A.browserSessionPersistence, A.inMemoryPersistence] }); } catch { auth = A.getAuth(app); }
     try { db = F.initializeFirestore(app, { localCache: F.memoryLocalCache() }); } catch { db = F.getFirestore(app); }
   } else {
     auth = A.getAuth(app);

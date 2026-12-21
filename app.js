@@ -34,7 +34,7 @@ const DEMO = (() => { try { const d = new URLSearchParams(location.search).get('
 const PROD_HOSTS = ['ganim-app.web.app', 'ganim-app.firebaseapp.com', 'gan-tiyulim-db.web.app', 'gan-tiyulim-db.firebaseapp.com'];
 const DEV_SLOT = (() => {
   if (DEMO || PROD_HOSTS.includes(location.hostname.toLowerCase())) return '';
-  try { const s = new URLSearchParams(location.search).get('devslot') || ''; return /^[a-z0-9_-]{1,24}$/i.test(s) ? s : ''; } catch { return ''; }
+  try { const s = new URLSearchParams(location.search).get('devslot') || ''; return /^[a-z0-9_-]{1,40}$/i.test(s) ? s : ''; } catch { return ''; }
 })();
 const DEV_USER = (() => {
   if (!DEV_SLOT) return '';
@@ -44,10 +44,11 @@ let devBooting = !!(DEV_SLOT && DEV_USER);
 const NS = DEMO ? 'demo-' + DEMO + ':' : DEV_SLOT ? 'devqa-' + DEV_SLOT + ':' : '';
 // the demo shows a daycare's groups, a real place may call them gans
 const GW = DEMO ? {sec: 'המעון והקבוצות', many: 'הקבוצות במעון', sub: 'לא חובה. שם הקבוצה והגיל', name: 'שם הקבוצה, למשל: בוגרים', add: 'הוספת קבוצה', pick: 'ליד כל גננת בוחרים את הקבוצה שלה', of: 'הקבוצה של', which: 'איזו קבוצה?', ask: 'מה שם הקבוצה?', out: 'איזו קבוצה יוצאת?'} : {sec: 'המעון והגנים', many: 'הגנים במעון', sub: 'לא חובה. שם הגן והגיל', name: 'שם הגן, למשל: גן חצב', add: 'הוספת גן', pick: 'ליד כל גננת בוחרים את הגן שלה', of: 'הגן של', which: 'איזה גן?', ask: 'מה שם הגן?', out: 'איזה גן יוצא?'};
+const bag = () => DEV_SLOT ? sessionStorage : localStorage;
 const store = {
-  get(k) { if (!DEV_SLOT) try { const v = localStorage.getItem(NS + k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
-  set(k, v) { mem[k] = v; if (!DEV_SLOT) try { localStorage.setItem(NS + k, v); } catch { /* blocked or full */ } },
-  del(k) { delete mem[k]; if (!DEV_SLOT) try { localStorage.removeItem(NS + k); } catch { /* blocked */ } },
+  get(k) { try { const v = bag().getItem(NS + k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
+  set(k, v) { mem[k] = v; try { bag().setItem(NS + k, v); } catch { /* blocked or full */ } },
+  del(k) { delete mem[k]; try { bag().removeItem(NS + k); } catch { /* blocked */ } },
 };
 const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
 
@@ -334,10 +335,10 @@ function clearAttCache(id) {
   clearAttQueue(id);
   const pfx = 'att:' + id + ':';
   for (const k of Object.keys(mem)) if (k.startsWith(pfx)) delete mem[k];
-  if (!DEV_SLOT) try {
-    const keys = [];
-    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(NS + pfx)) keys.push(k); }
-    keys.forEach(k => localStorage.removeItem(k));
+  try {
+    const b = bag(), keys = [];
+    for (let i = 0; i < b.length; i++) { const k = b.key(i); if (k?.startsWith(NS + pfx)) keys.push(k); }
+    keys.forEach(k => b.removeItem(k));
   } catch { /* blocked */ }
 }
 function clearAllAttCaches() {
@@ -345,13 +346,13 @@ function clearAllAttCaches() {
   for (const k of Object.keys(mem)) {
     if (k.startsWith('rosters:') || k.startsWith('att:')) delete mem[k];
   }
-  if (!DEV_SLOT) try {
-    const keys = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
+  try {
+    const b = bag(), keys = [];
+    for (let i = 0; i < b.length; i++) {
+      const k = b.key(i);
       if (k && (k.startsWith(NS + 'rosters:') || k.startsWith(NS + 'att:'))) keys.push(k);
     }
-    keys.forEach(k => localStorage.removeItem(k));
+    keys.forEach(k => b.removeItem(k));
   } catch { /* blocked */ }
 }
 const newTripId = () => Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
