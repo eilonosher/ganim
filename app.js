@@ -270,8 +270,13 @@ async function attFlush() {
       const snapAt = it.at;
       try {
         const doc = await f.mergeAttendance(it.oid, it.aid, it.gid, (cur, latestRoster) => {
-          const st = attStats(latestRoster || it.roster, { marks: { ...(cur?.marks || {}), ...snapPatch } });
-          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: it.by || attActor(), at: Date.now(), uid: f.user().uid };
+          const baseMarks = { ...(cur?.marks || {}) };
+          const serverNewer = !!(cur?.at && snapAt && cur.at > snapAt);
+          for (const [kid, val] of Object.entries(snapPatch)) {
+            if (!serverNewer || !baseMarks[kid]) baseMarks[kid] = val;
+          }
+          const st = attStats(latestRoster || it.roster, { marks: baseMarks });
+          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: it.by || attActor(), at: Math.round(Math.max(cur?.at || 0, snapAt || Date.now())), uid: f.user().uid };
         });
         const curQ = LS.get('attq') || [];
         const nextQ = [];
@@ -285,7 +290,10 @@ async function attFlush() {
         }
         LS.set('attq', nextQ.length ? nextQ : null);
         synced++;
-        if (doc?.done) cancelAttendance(it.grp, it.day);
+        if (doc?.done) {
+          const targetO = it.oid === oid ? orgForPolicies() : (LS.get('org:' + it.oid) ? { ...LS.get('org:' + it.oid), oid: it.oid } : null);
+          if (targetO) cancelAttendance(it.grp, it.day, targetO);
+        }
       } catch (e) {
         if (e?.code === 'permission-denied' || e?.code === 'invalid-argument') {
           LS.set('attq', (LS.get('attq') || []).filter(x => !(x && x.oid === it.oid && x.aid === it.aid)));
@@ -867,8 +875,10 @@ async function replanPolicies(prevOrg, nextOrg, now = Date.now()) {
       }
       if (gpsChanged) {
         cancelStaleGps(t, nextO);
-        if (nextPol.stale_gps.enabled && localTrip && t.id === localTrip.id && !nativeGeo()) {
-          rearmStaleGps(t, geo.last?.at || t.start || now, now, true);
+        if (localTrip && t.id === localTrip.id && nativeGeo()) {
+          nativeStart(localTrip);
+        } else if (nextPol.stale_gps.enabled) {
+          rearmStaleGps(t, (localTrip && t.id === localTrip.id ? geo.last?.at : null) || t.start || now, now, true);
         }
       }
     }
