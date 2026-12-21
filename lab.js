@@ -537,6 +537,13 @@ export async function writeRealLoc(session, oid, tid, { lat, lng, acc = 12, at =
   return loc;
 }
 
+export async function readRoster(session, oid, grp) {
+  const { db, F } = session;
+  const gid = grpKey(grp);
+  const snap = await F.getDoc(F.doc(db, 'orgs', oid, 'rosters', gid));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
 export async function saveRealRoster(session, oid, grp, kids, byLabel, log) {
   const { db, F, uid } = session;
   const gid = grpKey(grp);

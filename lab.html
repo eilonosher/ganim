@@ -684,6 +684,7 @@ import {
   createRealTrip,
   writeRealLoc,
   saveRealRoster,
+  readRoster,
   saveRealAttendance,
 } from './lab.js';
 
@@ -1185,8 +1186,19 @@ function initLab(envInfo) {
     e.preventDefault();
     try {
       const officer = await getSession('officer');
+      const existing = await readRoster(officer, mrOrg.value, mrGrp.value);
+      const existingByName = new Map();
+      for (const k of existing?.kids || []) {
+        if (!k?.n || !k?.id) continue;
+        if (!existingByName.has(k.n)) existingByName.set(k.n, []);
+        existingByName.get(k.n).push(k.id);
+      }
       const lines = mrKids.value.split('\n').map(s => s.trim()).filter(Boolean);
-      const kids = lines.map((n, i) => ({ id: `kman${Date.now().toString(36)}${i}`, n }));
+      const kids = lines.map((n, i) => {
+        const pool = existingByName.get(n);
+        const id = pool && pool.length ? pool.shift() : `kman${Date.now().toString(36)}${i}`;
+        return { id, n };
+      });
       await saveRealRoster(officer, mrOrg.value, mrGrp.value, kids, 'קב"ט בדיקה (DEV)', addLog);
     } catch (err) {
       addLog('error', `שמירת רשימת ילדים נכשלה: ${err?.message || err}`);
@@ -1197,12 +1209,22 @@ function initLab(envInfo) {
     e.preventDefault();
     try {
       const officer = await getSession('officer');
+      const roster = await readRoster(officer, maOrg.value, maGrp.value);
+      const rosterKids = Array.isArray(roster?.kids) ? roster.kids.filter(k => k?.id) : [];
       const present = Math.max(0, Number(document.getElementById('maPresent').value) || 0);
       const absent = Math.max(0, Number(document.getElementById('maAbsent').value) || 0);
       const marks = {};
-      for (let i = 0; i < present; i++) marks[`km_in_${i}`] = 'in';
-      for (let i = 0; i < absent; i++) marks[`km_out_${i}`] = 'out';
-      await saveRealAttendance(officer, maOrg.value, maGrp.value, marks, present + absent, {
+      if (rosterKids.length) {
+        const pCount = Math.min(present, rosterKids.length);
+        const aCount = Math.min(absent, Math.max(0, rosterKids.length - pCount));
+        for (let i = 0; i < pCount; i++) marks[rosterKids[i].id] = 'in';
+        for (let i = 0; i < aCount; i++) marks[rosterKids[pCount + i].id] = 'out';
+      } else {
+        for (let i = 0; i < present; i++) marks[`km_in_${i}`] = 'in';
+        for (let i = 0; i < absent; i++) marks[`km_out_${i}`] = 'out';
+      }
+      const total = rosterKids.length || (present + absent);
+      await saveRealAttendance(officer, maOrg.value, maGrp.value, marks, total, {
         done: document.getElementById('maDone').checked,
         by: 'קב"ט בדיקה (DEV)',
       }, addLog);
