@@ -214,6 +214,7 @@ test('mobile demo: one phone at a time with role tabs, skip/prev rescue, and quo
   assert.equal(await p.locator('#gPrev').isDisabled(), false);
   await p.click('#gPrev');
   assert.ok(await until(async () => (await p.locator('#gStep').textContent()) === 'שלב 1 מתוך 24'), 'prev returns to step 1 without restart');
+  assert.ok(await until(async () => await p.frameLocator('.col[data-w="k"] iframe').locator('body').getAttribute('data-screen') === 'welcome'), 'prev restores officer phone to welcome screen so step 1 is playable');
 
   // Entering free mode (or reaching end) reveals the quote CTA and opens pricing cleanly on mobile
   await p.click('#toFree');
