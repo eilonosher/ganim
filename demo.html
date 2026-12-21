@@ -602,7 +602,7 @@ async function skipStep() {
           for (let i = 0; i < 20; i++) { const el = find(a.w, sel); if (el) return el; await new Promise(r => setTimeout(r, 50)); }
           return null;
         };
-        for (const [sel, v] of pending(a)) {
+        for (const [sel, v] of Object.entries(a.fill || {})) {
           const el = await waitForEl(sel);
           if (!el) continue;
           const tv = val(v);
