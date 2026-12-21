@@ -416,7 +416,7 @@ test('GPS: on a trip her phone sends where the group is; the manager and the off
   const skip = (p, ms) => p.evaluate(ms => { window.__now ||= Date.now; Date.now = () => window.__now() + ms; render(); }, ms);
   for (const p of [M, K]) {
     await skip(p, 11 * 60000);
-    await until(async () => /המיקום לא מתעדכן · עודכן ב-\d\d:\d\d/.test(plain(await p.locator('.gc', { hasText: 'היער' }).innerText())) && await p.locator('.lmk.old', { hasText: 'עודכן ב-' }).count(), 'went quiet: since when, in grey');
+    await until(async () => /המיקום לא מתעדכן · מיקום לפני .* \(\d\d:\d\d\)/.test(plain(await p.locator('.gc', { hasText: 'היער' }).innerText())) && await p.locator('.lmk.old', { hasText: 'מיקום לפני' }).count(), 'went quiet: since when, in grey');
     await skip(p, 0);
   }
   await ctx.setOffline(false);
