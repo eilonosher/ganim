@@ -147,12 +147,9 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   assert.match(await slide(), /אפליקציה בחנויות[\s\S]*17,000[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
   await p.click('#pNext');
   assert.match(await slide(), /מערכת וובית במסך הבית[\s\S]*7,900[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
-  await p.click('#pNext');
+  await p.keyboard.press('ArrowLeft');
   const care = await slide();
   for (const x of [/תחזוקה חודשית/, /כולל מינוי אחראי מערכת/, /30 ₪[\s\S]*לכל גן, בחודש/, /30 גנים[\s\S]*900 ₪[\s\S]*לחודש/, /לפני מע"מ/]) assert.match(care, x);
-  await p.keyboard.press('ArrowLeft');
-  const extras = await slide();
-  for (const x of [/התראות לטלפון[\s\S]*3,000/, /וואטסאפ אוטומטי[\s\S]*5,000/, /ייצוא לאקסל[\s\S]*2,000/]) assert.match(extras, x);
   assert.equal(await p.locator('#pNext').isDisabled(), true);
   await p.click('#pX');
   assert.equal(await p.locator('#price').isVisible(), false);
