@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Deterministic DEV seed & reset script for ganim.
-// Seeds fake council, officer, manager(s), teacher(s), groups, attendance, active trips, and isolated ntfy topics.
-// SAFETY: Hard-blocked from ever running against production (gan-tiyulim-db) or any production host.
+// Deterministic DEV seed & reset script for ganim (integrated build).
+// Seeds fake council, officer (with council logo), manager(s), teacher(s) with personal codes,
+// groups, rosters, daily attendance, alert policies (org.alerts), active/overdue trips,
+// active trip GPS loc, and isolated ntfy topics (gandev...).
+// SAFETY: Hard-blocked from ever running against production (gan-tiyulim-db), production hosts, or prod API key.
 //
 // Usage:
 //   node scripts/seed-dev.js                          # seed local Firebase emulators (default, safe)
 //   node scripts/seed-dev.js --reset --confirm        # wipe & re-seed local emulators
-//   GOOGLE_TOKEN=... DEV_FIREBASE_API_KEY=... node scripts/seed-dev.js --target=dev
+//   GOOGLE_TOKEN=... node scripts/seed-dev.js --target=dev --reset --confirm
 //   node scripts/seed-dev.js --json                   # emit machine-readable JSON summary to stdout
 'use strict';
 
@@ -25,12 +27,17 @@ const FIRESTORE_URL = process.env.FIRESTORE_URL || (TARGET === 'emulator' ? 'htt
 const AUTH_URL = process.env.AUTH_URL || (TARGET === 'emulator' ? 'http://127.0.0.1:9099/identitytoolkit.googleapis.com' : 'https://identitytoolkit.googleapis.com');
 const APP_URL = process.env.APP_URL || (TARGET === 'emulator' ? 'http://127.0.0.1:8080' : 'https://ganim-app-dev.web.app');
 
-// HARD SAFETY CHECK — impossible to bypass against production
+const DEFAULT_DEV_API_KEY = 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM';
+const API_KEY = TARGET === 'emulator' ? 'demo-ganim-dev-emulator-key' : (process.env.DEV_FIREBASE_API_KEY || DEFAULT_DEV_API_KEY);
+const FS_TOKEN = TARGET === 'emulator' ? 'owner' : (process.env.GOOGLE_TOKEN || '');
+
+// HARD SAFETY CHECK — impossible to bypass against production (projectId, URL, or API key)
 assertNotProduction({
   projectId: PROJECT,
   url: APP_URL,
   firestoreUrl: FIRESTORE_URL,
   authUrl: AUTH_URL,
+  apiKey: API_KEY,
   action: RESET ? 'seed-dev --reset' : 'seed-dev',
 });
 
@@ -39,11 +46,8 @@ if (TARGET !== 'emulator' && TARGET !== 'dev') {
   process.exit(1);
 }
 
-const API_KEY = TARGET === 'emulator' ? 'demo-ganim-dev-emulator-key' : (process.env.DEV_FIREBASE_API_KEY || '');
-const FS_TOKEN = TARGET === 'emulator' ? 'owner' : (process.env.GOOGLE_TOKEN || '');
-
 if (TARGET === 'dev' && (!API_KEY || !FS_TOKEN)) {
-  console.error('For --target=dev, set both DEV_FIREBASE_API_KEY and GOOGLE_TOKEN (from `gcloud auth print-access-token`).');
+  console.error('For --target=dev, set GOOGLE_TOKEN (e.g. from `gcloud auth print-access-token` or Firebase access token).');
   process.exit(1);
 }
 
@@ -61,8 +65,53 @@ const fields = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, fv(
 const docWrite = (docPath, data) => ({ update: { name: `${DB}/documents/${docPath}`, fields: fields(data) } });
 
 const nameKey = n => [...String(n || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+const grpKey = (g = '') => {
+  const s = String(g || '').trim();
+  return s ? 'g_' + [...new TextEncoder().encode(s)].map(b => b.toString(16).padStart(2, '0')).join('') : 'g_default';
+};
 const monthOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
+
+// Tiny valid 1x1 teal PNG data URI conforming to firestore.rules okLogo()
+const DEV_COUNCIL_LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+// Escalation policies conforming to firestore.rules okAlerts() and policies.js
+const DEV_ALERT_POLICIES = {
+  v: 1,
+  attendance: {
+    enabled: true,
+    at: '09:00',
+    steps: [
+      { role: 'teacher', after: 0, channels: ['ntfy', 'browser'] },
+      { role: 'manager', after: 30, channels: ['ntfy', 'browser'] },
+    ],
+  },
+  stale_gps: {
+    enabled: true,
+    threshold: 10,
+    pingCooldown: 5,
+    steps: [
+      { role: 'teacher', after: 0, channels: ['ntfy', 'browser'] },
+      { role: 'manager', after: 10, channels: ['ntfy', 'browser'] },
+      { role: 'officer', after: 20, channels: ['ntfy', 'browser'] },
+    ],
+  },
+  late_return: {
+    enabled: true,
+    steps: [
+      { role: 'teacher', after: 0, channels: ['ntfy', 'browser'] },
+      { role: 'manager', after: 15, channels: ['ntfy', 'browser'] },
+      { role: 'officer', after: 30, channels: ['ntfy', 'browser'] },
+    ],
+  },
+  fewer_children: {
+    enabled: true,
+    steps: [
+      { role: 'manager', after: 0, channels: ['ntfy', 'browser'] },
+      { role: 'officer', after: 5, channels: ['ntfy', 'browser'] },
+    ],
+  },
+};
 
 async function ensureAuthUser(email, password, displayName) {
   const signUpRes = await fetch(`${AUTH_URL}/v1/accounts:signUp?key=${encodeURIComponent(API_KEY)}`, {
@@ -127,15 +176,21 @@ async function resetDevData() {
     return;
   }
 
-  // Live DEV: only delete known dev-seeded orgs and dev council docs
+  // Live DEV: only delete known dev-seeded orgs and lookup docs
   const seedOrgIds = ['devganalon01', 'devganrimon2'];
   const toDelete = [];
   for (const oid of seedOrgIds) {
-    for (const sub of ['keys', 'members', 'trips', 'attendance']) {
+    for (const sub of ['keys', 'members', 'trips', 'locs', 'rosters', 'attendance', 'pings']) {
       const docs = await listDocs(`orgs/${oid}/${sub}`);
       toDelete.push(...docs.map(d => ({ delete: d.name })));
     }
     toDelete.push({ delete: `${DB}/documents/orgs/${oid}` });
+  }
+  for (const c of ['devmkalon001', 'devmkrimon02']) {
+    toDelete.push({ delete: `${DB}/documents/codes/${c}` });
+  }
+  for (const tc of ['devrina1', 'devdana2', 'devyael3']) {
+    toDelete.push({ delete: `${DB}/documents/tcodes/${tc}` });
   }
   toDelete.push({ delete: `${DB}/documents/councils/devcouncil01` });
   await commitWrites(toDelete);
@@ -156,14 +211,32 @@ async function seed() {
   const oid1 = 'devganalon01';
   const oid2 = 'devganrimon2';
   const tk1 = 'devtkalon0000000000000001';
-  const mk1 = 'devmkalon0000000000000001';
+  const mk1 = 'devmkalon001';
+  const vk1 = 'devvkalon0000000000000001';
   const tk2 = 'devtkrimon000000000000002';
-  const mk2 = 'devmkrimon000000000000002';
+  const mk2 = 'devmkrimon02';
+  const vk2 = 'devvkrimon000000000000002';
   const nt1 = 'gandevtopic000000000001';
   const nt2 = 'gandevtopic000000000002';
 
+  const pc1 = {
+    devrina1: 'רינה (בדיקה)',
+    devdana2: 'דנה (בדיקה)',
+    devyael3: 'יעל (בדיקה)',
+  };
+
+  const gidHatzav = grpKey('חצב');
+  const gidRimon = grpKey('רימון');
+  const gidTamar = grpKey('תמר');
+
   const writes = [
-    // Fake council + officer metadata (DEV-only, separate collection)
+    // Officer council profile with council logo (conforms to firestore.rules /officers/{uid})
+    docWrite(`officers/${officer.uid}`, {
+      logo: DEV_COUNCIL_LOGO,
+      u: now,
+    }),
+
+    // Fake council summary doc (DEV metadata)
     docWrite('councils/devcouncil01', {
       name: 'מועצת דוגמה (DEV)',
       env: 'dev',
@@ -173,10 +246,12 @@ async function seed() {
       updatedAt: now,
     }),
 
-    // Daycare 1 (strictly matches firestore.rules okOrg)
+    // Daycare 1 (conforms to firestore.rules okOrg, with owner, viewers, logo, and alerts)
     docWrite(`orgs/${oid1}`, {
       name: 'מעון בדיקות אלון (DEV)',
       phone: '050-0000001',
+      emergency: '050-0000911',
+      mph: '050-0000010',
       ch: '',
       remind: 90,
       groups: [
@@ -185,28 +260,71 @@ async function seed() {
         { n: 'תמר', a: '3–4' },
       ],
       teachers: ['רינה (בדיקה)', 'דנה (בדיקה)', 'יעל (בדיקה)'],
-      admins: [manager.uid, officer.uid, manager2.uid],
+      admins: [officer.uid, manager.uid, manager2.uid],
+      viewers: [officer.uid],
+      owner: officer.uid,
+      logo: DEV_COUNCIL_LOGO,
+      alerts: DEV_ALERT_POLICIES,
       nt: nt1,
       createdAt: now - 7 * 86400000,
       u: now,
     }),
-    docWrite(`orgs/${oid1}/keys/k`, { tk: tk1, mk: mk1 }),
+    docWrite(`orgs/${oid1}/keys/k`, { tk: tk1, mk: mk1, vk: vk1, pc: pc1 }),
+    docWrite(`codes/${mk1}`, { oid: oid1 }),
+    ...Object.entries(pc1).map(([c, n]) => docWrite(`tcodes/${c}`, { oid: oid1, n })),
     docWrite(`orgs/${oid1}/members/${manager.uid}`, { role: 'manager', key: mk1, at: now }),
-    docWrite(`orgs/${oid1}/members/${officer.uid}`, { role: 'manager', key: mk1, at: now }),
+    docWrite(`orgs/${oid1}/members/${officer.uid}`, { role: 'viewer', key: vk1, at: now }),
 
-    // Daily attendance snapshot for Daycare 1 (DEV test fixture)
-    docWrite(`orgs/${oid1}/attendance/${today}`, {
-      date: today,
-      updatedAt: now,
-      updatedBy: manager.uid,
-      groups: [
-        { name: 'חצב', expected: 14, present: 12 },
-        { name: 'רימון', expected: 16, present: 15 },
-        { name: 'תמר', expected: 12, present: 11 },
-      ],
+    // Per-group children rosters (conforms to firestore.rules okRoster)
+    docWrite(`orgs/${oid1}/rosters/${gidHatzav}`, {
+      grp: 'חצב',
+      kids: ['ילד דמה 1', 'ילד דמה 2', 'ילד דמה 3', 'ילד דמה 4'],
+      at: now - 3600000,
+      by: 'מנהלת בדיקה (DEV)',
+      uid: manager.uid,
+    }),
+    docWrite(`orgs/${oid1}/rosters/${gidRimon}`, {
+      grp: 'רימון',
+      kids: ['ילד דמה 5', 'ילד דמה 6', 'ילד דמה 7', 'ילד דמה 8'],
+      at: now - 3600000,
+      by: 'מנהלת בדיקה (DEV)',
+      uid: manager.uid,
+    }),
+    docWrite(`orgs/${oid1}/rosters/${gidTamar}`, {
+      grp: 'תמר',
+      kids: ['ילד דמה 9', 'ילד דמה 10', 'ילד דמה 11'],
+      at: now - 3600000,
+      by: 'מנהלת בדיקה (DEV)',
+      uid: manager.uid,
     }),
 
-    // Active on-time trip (strictly matches firestore.rules okTrip)
+    // Daily attendance per group (conforms to firestore.rules okAttendance)
+    docWrite(`orgs/${oid1}/attendance/${today}_${gidHatzav}`, {
+      day: today,
+      grp: 'חצב',
+      marks: { 'ילד דמה 1': 'in', 'ילד דמה 2': 'in', 'ילד דמה 3': 'in', 'ילד דמה 4': 'out' },
+      present: 3,
+      absent: 1,
+      total: 4,
+      done: true,
+      by: 'רינה (בדיקה)',
+      at: now - 1800000,
+      uid: manager.uid,
+    }),
+    docWrite(`orgs/${oid1}/attendance/${today}_${gidRimon}`, {
+      day: today,
+      grp: 'רימון',
+      marks: { 'ילד דמה 5': 'in', 'ילד דמה 6': 'in' },
+      present: 2,
+      absent: 0,
+      total: 4,
+      done: false,
+      by: 'דנה (בדיקה)',
+      at: now - 1200000,
+      uid: manager.uid,
+    }),
+
+    // Active on-time trip (conforms to firestore.rules okTrip)
     docWrite(`orgs/${oid1}/trips/devtripactive01`, {
       by: 'רינה (בדיקה)',
       grp: 'חצב',
@@ -221,6 +339,15 @@ async function seed() {
       back: null,
       at: now - 20 * 60000,
       month: monthOf(now),
+      uid: manager.uid,
+    }),
+
+    // Live GPS location for active trip devtripactive01 (conforms to firestore.rules okLoc)
+    docWrite(`orgs/${oid1}/locs/devtripactive01`, {
+      lat: 32.0853,
+      lng: 34.7818,
+      acc: 12,
+      at: now - 30 * 1000,
       uid: manager.uid,
     }),
 
@@ -264,6 +391,8 @@ async function seed() {
     docWrite(`orgs/${oid2}`, {
       name: 'מעון בדיקות רימון (DEV)',
       phone: '050-0000002',
+      emergency: '050-0000911',
+      mph: '050-0000020',
       ch: '',
       remind: 120,
       groups: [
@@ -272,12 +401,17 @@ async function seed() {
       ],
       teachers: ['מיכל (בדיקה)', 'נועה (בדיקה)'],
       admins: [officer.uid, manager2.uid],
+      viewers: [officer.uid],
+      owner: officer.uid,
+      logo: DEV_COUNCIL_LOGO,
+      alerts: DEV_ALERT_POLICIES,
       nt: nt2,
       createdAt: now - 5 * 86400000,
       u: now,
     }),
-    docWrite(`orgs/${oid2}/keys/k`, { tk: tk2, mk: mk2 }),
-    docWrite(`orgs/${oid2}/members/${officer.uid}`, { role: 'manager', key: mk2, at: now }),
+    docWrite(`orgs/${oid2}/keys/k`, { tk: tk2, mk: mk2, vk: vk2, pc: {} }),
+    docWrite(`codes/${mk2}`, { oid: oid2 }),
+    docWrite(`orgs/${oid2}/members/${officer.uid}`, { role: 'viewer', key: vk2, at: now }),
   ];
 
   await commitWrites(writes);
@@ -286,7 +420,7 @@ async function seed() {
     project: PROJECT,
     target: TARGET,
     appUrl: APP_URL,
-    council: { id: 'devcouncil01', name: 'מועצת דוגמה (DEV)' },
+    council: { id: 'devcouncil01', name: 'מועצת דוגמה (DEV)', hasLogo: true },
     accounts: {
       officer: { email: officer.email, password: officer.password, uid: officer.uid },
       manager: { email: manager.email, password: manager.password, uid: manager.uid },
@@ -298,21 +432,31 @@ async function seed() {
         name: 'מעון בדיקות אלון (DEV)',
         teacherInviteUrl: `${APP_URL}/#j=${oid1}.${tk1}`,
         managerInviteUrl: `${APP_URL}/#m=${oid1}.${mk1}`,
+        viewerInviteUrl: `${APP_URL}/#v=${oid1}.${vk1}`,
+        managerCode: mk1,
+        teacherCodes: pc1,
+        alertPolicies: Object.keys(DEV_ALERT_POLICIES).filter(k => k !== 'v'),
+        rosters: [gidHatzav, gidRimon, gidTamar],
+        attendanceDocs: [`${today}_${gidHatzav}`, `${today}_${gidRimon}`],
+        activeTrips: ['devtripactive01', 'devtriplate0002'],
+        activeTripLocs: ['devtripactive01'],
         notificationTopics: {
           manager: `https://ntfy.sh/${nt1}m`,
+          officer: `https://ntfy.sh/${nt1}o`,
           teacherRina: `https://ntfy.sh/${nt1}g${nameKey('רינה (בדיקה)')}`,
           teacherDana: `https://ntfy.sh/${nt1}g${nameKey('דנה (בדיקה)')}`,
         },
-        activeTrips: ['devtripactive01', 'devtriplate0002'],
-        attendanceDate: today,
       },
       {
         oid: oid2,
         name: 'מעון בדיקות רימון (DEV)',
         teacherInviteUrl: `${APP_URL}/#j=${oid2}.${tk2}`,
         managerInviteUrl: `${APP_URL}/#m=${oid2}.${mk2}`,
+        viewerInviteUrl: `${APP_URL}/#v=${oid2}.${vk2}`,
+        managerCode: mk2,
         notificationTopics: {
           manager: `https://ntfy.sh/${nt2}m`,
+          officer: `https://ntfy.sh/${nt2}o`,
         },
       },
     ],

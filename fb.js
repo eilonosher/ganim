@@ -1,5 +1,5 @@
 // The database: Firebase (Auth + Firestore), isolated per environment via env-config.js.
-// DEV / localhost / preview hosts use gan-tiyulim-dev (never production gan-tiyulim-db).
+// DEV / localhost / preview hosts use eilontomerrest (never production gan-tiyulim-db).
 // The web key is public by design; what anyone may read or write is decided by firestore.rules.
 import { resolveEnv } from './env-config.js';
 

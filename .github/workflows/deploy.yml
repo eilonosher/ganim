@@ -1,5 +1,5 @@
 # Deploy pipeline:
-# 1. Every push to main runs all automated checks and deploys to DEV (gan-tiyulim-dev) only.
+# 1. Every push to main runs all automated checks and deploys to DEV (eilontomerrest) only.
 # 2. Production (gan-tiyulim-db) is NEVER deployed automatically: it requires manual workflow_dispatch
 #    with target=promote-prod AND explicit approval on the GitHub "production" environment.
 name: deploy
@@ -53,11 +53,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Authenticate to DEV Firebase project (gan-tiyulim-dev)
+      - name: Authenticate to DEV Firebase project (eilontomerrest)
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.DEV_WIF_PROVIDER }}
           service_account: ${{ vars.DEV_DEPLOY_SA }}
+      - name: Move OIDC credentials file outside Hosting public directory
+        run: |
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then
+            dest="${RUNNER_TEMP}/$(basename "$GOOGLE_APPLICATION_CREDENTIALS")"
+            mv "$GOOGLE_APPLICATION_CREDENTIALS" "$dest"
+            echo "GOOGLE_APPLICATION_CREDENTIALS=$dest" >> "$GITHUB_ENV"
+          fi
       - name: Install Firebase CLI
         run: npm install -g firebase-tools
       - name: Deploy Hosting, Firestore rules, and indexes to DEV
@@ -84,6 +91,13 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.PROD_WIF_PROVIDER }}
           service_account: ${{ vars.PROD_DEPLOY_SA }}
+      - name: Move OIDC credentials file outside Hosting public directory
+        run: |
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then
+            dest="${RUNNER_TEMP}/$(basename "$GOOGLE_APPLICATION_CREDENTIALS")"
+            mv "$GOOGLE_APPLICATION_CREDENTIALS" "$dest"
+            echo "GOOGLE_APPLICATION_CREDENTIALS=$dest" >> "$GITHUB_ENV"
+          fi
       - name: Install Firebase CLI
         run: npm install -g firebase-tools
       - name: Promote verified build to PROD

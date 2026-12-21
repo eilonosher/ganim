@@ -43,6 +43,8 @@
       "scripts/**",
       "env/**",
       "android/**",
+      "gha-creds-*.json",
+      "service-account*.json",
       "*.log"
     ],
     "headers": [

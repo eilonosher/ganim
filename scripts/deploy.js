@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Safe environment-gated deploy script for ganim.
-// - `node scripts/deploy.js dev`  -> runs checks, deploys only to DEV (gan-tiyulim-dev / ganim-app-dev).
+// - `node scripts/deploy.js dev`  -> runs checks, deploys only to DEV (eilontomerrest / ganim-app-dev).
 // - `node scripts/deploy.js prod --approve-prod` -> requires CONFIRM_PROD_DEPLOY=gan-tiyulim-db,
 //   verifies no debug APK is allowed on prod, runs checks, then deploys to PROD (gan-tiyulim-db / ganim-app).
 'use strict';
@@ -42,6 +42,17 @@ function verifyNoDebugApkForProd() {
   }
 }
 
+function verifyDevWebConfigReady() {
+  const envFile = path.join(ROOT, 'env-config.js');
+  const src = fs.readFileSync(envFile, 'utf8');
+  if (src.includes('DEV_FIREBASE_API_KEY_NOT_CONFIGURED') || src.includes('ganimdevnotconfigured')) {
+    throw new Error(
+      'SAFETY BLOCK: env-config.js still contains placeholder DEV Firebase credentials. ' +
+      'Run `npm run bootstrap:dev` and commit the updated DEV_FIREBASE_CONFIG before deploying DEV.'
+    );
+  }
+}
+
 function run(cmd, cmdArgs) {
   const pretty = `${cmd} ${cmdArgs.join(' ')}`;
   if (dryRun) {
@@ -59,6 +70,7 @@ try {
       url: 'https://ganim-app-dev.web.app',
       action: 'deploy dev',
     });
+    if (!dryRun) verifyDevWebConfigReady();
     if (!skipChecks) run('npm', ['test']);
     run('firebase', ['deploy', '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'dev']);
     console.log('\nDEV deploy succeeded: https://ganim-app-dev.web.app');

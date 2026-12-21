@@ -1,11 +1,11 @@
 {
   "projects": {
-    "default": "gan-tiyulim-dev",
-    "dev": "gan-tiyulim-dev",
+    "default": "eilontomerrest",
+    "dev": "eilontomerrest",
     "prod": "gan-tiyulim-db"
   },
   "targets": {
-    "gan-tiyulim-dev": {
+    "eilontomerrest": {
       "hosting": {
         "app": [
           "ganim-app-dev"

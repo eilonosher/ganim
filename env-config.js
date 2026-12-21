@@ -3,7 +3,7 @@
 // Any localhost, 127.*, Android emulator host (10.0.2.2), preview channel, or unknown host defaults to DEV/emulator.
 
 export const PROD_PROJECT_ID = 'gan-tiyulim-db';
-export const DEV_PROJECT_ID = 'gan-tiyulim-dev';
+export const DEV_PROJECT_ID = 'eilontomerrest';
 
 export const PROD_HOSTS = Object.freeze([
   'ganim-app.web.app',
@@ -15,17 +15,19 @@ export const PROD_HOSTS = Object.freeze([
 export const DEV_HOSTS = Object.freeze([
   'ganim-app-dev.web.app',
   'ganim-app-dev.firebaseapp.com',
-  'gan-tiyulim-dev.web.app',
-  'gan-tiyulim-dev.firebaseapp.com',
+  'eilontomerrest.web.app',
+  'eilontomerrest.firebaseapp.com',
 ]);
 
-// Populated by `node scripts/bootstrap-dev.js` once the Firebase DEV web app is created.
+// Dedicated DEV Firebase web app config (project: eilontomerrest, hosting site: ganim-app-dev).
 // Keeping DEV credentials separate guarantees DEV never falls back to PROD keys.
 export const DEV_FIREBASE_CONFIG = Object.freeze({
-  apiKey: 'DEV_FIREBASE_API_KEY_NOT_CONFIGURED',
+  apiKey: 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM',
   authDomain: `${DEV_PROJECT_ID}.firebaseapp.com`,
   projectId: DEV_PROJECT_ID,
-  appId: '1:000000000000:web:ganimdevnotconfigured',
+  appId: '1:877725793399:web:360c00fca8119cf544da72',
+  messagingSenderId: '877725793399',
+  storageBucket: `${DEV_PROJECT_ID}.firebasestorage.app`,
 });
 
 export const PROD_FIREBASE_CONFIG = Object.freeze({

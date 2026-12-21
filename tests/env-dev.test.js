@@ -8,7 +8,7 @@ const { chromium, devices } = require('playwright-core');
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
-const { PROD_PROJECT_ID, DEV_PROJECT_ID, assertNotProduction, isProductionTarget } = require('../scripts/env-guard');
+const { PROD_PROJECT_ID, DEV_PROJECT_ID, PROD_API_KEY, assertNotProduction, isProductionTarget } = require('../scripts/env-guard');
 const { loadAndroidConfig, validateBuildAllowed, formatGradleArgs } = require('../scripts/android-env');
 
 test('env-config resolves localhost, 127.*, 10.0.2.2, DEV and unknown hosts safely away from PROD', async () => {
@@ -39,13 +39,15 @@ test('env-config resolves localhost, 127.*, 10.0.2.2, DEV and unknown hosts safe
   }
 });
 
-test('env-guard blocks all production targets and non-dev projects', () => {
+test('env-guard blocks all production targets, prod API key, and non-dev projects', () => {
   assert.equal(isProductionTarget({ projectId: PROD_PROJECT_ID }), true);
   assert.equal(isProductionTarget({ url: 'https://ganim-app.web.app' }), true);
+  assert.equal(isProductionTarget({ apiKey: PROD_API_KEY }), true);
   assert.equal(isProductionTarget({ projectId: DEV_PROJECT_ID, url: 'https://ganim-app-dev.web.app' }), false);
 
   assert.throws(() => assertNotProduction({ projectId: PROD_PROJECT_ID, action: 'seed' }), /SAFETY BLOCK/);
   assert.throws(() => assertNotProduction({ url: 'https://ganim-app.web.app', action: 'acceptance' }), /SAFETY BLOCK/);
+  assert.throws(() => assertNotProduction({ projectId: DEV_PROJECT_ID, apiKey: PROD_API_KEY, action: 'seed' }), /SAFETY BLOCK/);
   assert.throws(() => assertNotProduction({ projectId: 'some-other-project', action: 'seed' }), /SAFETY BLOCK/);
   assert.doesNotThrow(() => assertNotProduction({ projectId: DEV_PROJECT_ID, url: 'https://ganim-app-dev.web.app', action: 'seed' }));
 });
@@ -94,7 +96,7 @@ test('android-env defaults to dev and blocks unsigned prod builds', () => {
   assert.equal(validateBuildAllowed(prod, { ANDROID_KEYSTORE_PATH: '/k.jks', ANDROID_KEY_ALIAS: 'rel' }), true);
 });
 
-test('seed-dev seeds fake council, officer, manager, groups, attendance, trips and ntfy topics against DEV emulator', () => {
+test('seed-dev seeds fake council, logo, officer, manager, rosters, attendance, alerts, trips, GPS loc and ntfy topics against DEV emulator', () => {
   const raw = execFileSync(process.execPath, [path.join(ROOT, 'scripts/seed-dev.js'), '--reset', '--confirm', '--json'], {
     env: { ...process.env, PROJECT: DEV_PROJECT_ID },
     encoding: 'utf8',
@@ -102,11 +104,16 @@ test('seed-dev seeds fake council, officer, manager, groups, attendance, trips a
   const s = JSON.parse(raw);
   assert.equal(s.project, DEV_PROJECT_ID);
   assert.equal(s.council.id, 'devcouncil01');
+  assert.equal(s.council.hasLogo, true);
   assert.ok(s.accounts.officer.email.endsWith('@ganim-dev.test'));
   assert.ok(s.accounts.manager.email.endsWith('@ganim-dev.test'));
   assert.equal(s.daycares.length, 2);
   assert.ok(s.daycares[0].notificationTopics.manager.includes('gandevtopic'));
   assert.equal(s.daycares[0].activeTrips.length, 2);
+  assert.deepEqual(s.daycares[0].activeTripLocs, ['devtripactive01']);
+  assert.equal(s.daycares[0].rosters.length, 3);
+  assert.equal(s.daycares[0].attendanceDocs.length, 2);
+  assert.deepEqual(s.daycares[0].alertPolicies.sort(), ['attendance', 'fewer_children', 'late_return', 'stale_gps']);
 });
 
 test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and disables unpublished APK', async () => {

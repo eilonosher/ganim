@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// One-time idempotent provisioning script for the isolated Firebase DEV project (gan-tiyulim-dev).
+// One-time idempotent provisioning script for the isolated Firebase DEV project (eilontomerrest).
 // Verified against Firebase CLI v15 help (`firebase <cmd> --help`).
 // Never touches production (gan-tiyulim-db).
 //
 // Prerequisites:
-//   firebase login   (or GOOGLE_APPLICATION_CREDENTIALS with Firebase Admin + Project Creator permissions)
+//   firebase login   (account with Owner/Editor access to eilontomerrest)
 //
 // Usage:
 //   node scripts/bootstrap-dev.js --dry-run   # preview exact commands
-//   node scripts/bootstrap-dev.js             # create/configure DEV project & deploy DEV
+//   node scripts/bootstrap-dev.js             # configure DEV resources & deploy DEV
 'use strict';
 
 const fs = require('node:fs');
@@ -18,7 +18,8 @@ const { DEV_PROJECT_ID, assertNotProduction } = require('./env-guard');
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const DEV_SITE = 'ganim-app-dev';
-const DEV_LOCATION = process.env.DEV_FIRESTORE_LOCATION || 'eur3';
+const DEV_APP_NAME = 'ganim-dev-web';
+const DEV_LOCATION = process.env.DEV_FIRESTORE_LOCATION || 'me-west1';
 const ROOT = path.join(__dirname, '..');
 
 assertNotProduction({
@@ -67,11 +68,27 @@ function updateDevWebConfig(sdkJson) {
   console.log('Updated DEV_FIREBASE_CONFIG in env-config.js');
 }
 
-function main() {
-  // 1. Create Firebase DEV project (idempotent if already created)
-  runFirebase(['projects:create', DEV_PROJECT_ID, '--display-name', 'Ganim DEV'], { allowFail: true });
+function findOrCreateWebApp() {
+  if (DRY_RUN) {
+    console.log(`[dry-run] firebase apps:list WEB --project ${DEV_PROJECT_ID} --json`);
+    console.log(`[dry-run] (if no web app exists) firebase apps:create WEB ${DEV_APP_NAME} --project ${DEV_PROJECT_ID}`);
+    return '<WEB_APP_ID>';
+  }
+  const listRaw = runFirebase(['apps:list', 'WEB', '--project', DEV_PROJECT_ID, '--json']);
+  const apps = JSON.parse(listRaw)?.result || [];
+  const existing = apps.find(a => a.displayName === DEV_APP_NAME) || apps[0];
+  if (existing?.appId) {
+    console.log(`Reusing existing DEV web app: ${existing.displayName || existing.appId} (${existing.appId})`);
+    return existing.appId;
+  }
+  const createRaw = runFirebase(['apps:create', 'WEB', DEV_APP_NAME, '--project', DEV_PROJECT_ID, '--json']);
+  const createdId = JSON.parse(createRaw)?.result?.appId;
+  if (!createdId) throw new Error(`Could not read appId from firebase apps:create output: ${createRaw}`);
+  return createdId;
+}
 
-  // 2. Create default Firestore database in DEV project
+function main() {
+  // 1. Ensure default Firestore database exists in DEV project (idempotent)
   runFirebase([
     'firestore:databases:create', '(default)',
     '--project', DEV_PROJECT_ID,
@@ -79,15 +96,15 @@ function main() {
     '--edition', 'standard',
   ], { allowFail: true });
 
-  // 3. Create dedicated DEV Hosting site
+  // 2. Ensure dedicated DEV Hosting site exists (idempotent)
   runFirebase(['hosting:sites:create', DEV_SITE, '--project', DEV_PROJECT_ID], { allowFail: true });
 
-  // 4. Create Web App in DEV project
-  runFirebase(['apps:create', 'WEB', 'ganim-dev-web', '--project', DEV_PROJECT_ID], { allowFail: true });
+  // 3. Reuse existing Web App or create one if missing (idempotent on reruns)
+  const appId = findOrCreateWebApp();
 
-  // 5. Fetch Web SDK config and write into env-config.js
+  // 4. Fetch Web SDK config for the exact appId and write into env-config.js
   if (!DRY_RUN) {
-    const raw = runFirebase(['apps:sdkconfig', 'WEB', '--project', DEV_PROJECT_ID, '--json']);
+    const raw = runFirebase(['apps:sdkconfig', 'WEB', appId, '--project', DEV_PROJECT_ID, '--json']);
     const parsed = JSON.parse(raw);
     const sdk = parsed?.result?.sdkConfig || parsed?.sdkConfig || parsed;
     if (!sdk?.apiKey || !sdk?.appId) {
@@ -95,15 +112,15 @@ function main() {
     }
     updateDevWebConfig(sdk);
   } else {
-    console.log(`[dry-run] firebase apps:sdkconfig WEB --project ${DEV_PROJECT_ID} --json -> update env-config.js`);
+    console.log(`[dry-run] firebase apps:sdkconfig WEB ${appId} --project ${DEV_PROJECT_ID} --json -> update env-config.js`);
   }
 
-  // 6. Deploy rules, indexes, and hosting to DEV only
-  runFirebase(['deploy', '--only', 'hosting,firestore:rules,firestore:indexes', '--project', DEV_PROJECT_ID]);
+  // 5. Deploy rules, indexes, and hosting to DEV only
+  runFirebase(['deploy', '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'dev']);
 
   console.log(`\nDEV bootstrap complete! DEV URL: https://${DEV_SITE}.web.app`);
   console.log(`Install page: https://${DEV_SITE}.web.app/install.html`);
-  console.log('Next: Enable Email/Password and Anonymous providers in Firebase Console -> Authentication for gan-tiyulim-dev.');
+  console.log(`Next: Enable Email/Password and Anonymous providers in Firebase Console -> Authentication for ${DEV_PROJECT_ID}.`);
 }
 
 try {

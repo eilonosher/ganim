@@ -4,7 +4,7 @@
 
 | | סביבת בדיקות (DEV) | סביבת ייצור (PROD) |
 |---|---|---|
-| Firebase Project | `gan-tiyulim-dev` (ברירת המחדל ב-`.firebaserc`) | `gan-tiyulim-db` |
+| Firebase Project | `eilontomerrest` (ברירת המחדל ב-`.firebaserc`) | `gan-tiyulim-db` |
 | כתובת האפליקציה | `https://ganim-app-dev.web.app` | `https://ganim-app.web.app` |
 | דף התקנת אנדרואיד | `https://ganim-app-dev.web.app/install.html` | רק לאחר APK חתום (Release) |
 | מאגר נתונים וחשבונות | Firestore + Auth נפרדים, נתוני דמה בלבד | נתוני אמת של גנים ומעונות |
@@ -14,8 +14,8 @@
 ---
 
 ## הגנות בטיחות (מניעת גישה לייצור בבדיקות)
-1. **ברירת מחדל בטוחה ב-Web (`env-config.js`):** כל כתובת מקומית (`localhost`, `127.*`, `10.0.2.2`), ערוץ Preview או דומיין לא מוכר מתחברים אוטומטית ל-`gan-tiyulim-dev` (אמולטור או DEV). ייצור נבחר **רק** בדומיינים המפורשים של `PROD_HOSTS`.
-2. **ברירת מחדל בטוחה ב-CLI (`.firebaserc`):** פרויקט `default` הוא `gan-tiyulim-dev`. הרצת `firebase deploy` בלי `-P prod` לעולם לא תיגע בייצור.
+1. **ברירת מחדל בטוחה ב-Web (`env-config.js`):** כל כתובת מקומית (`localhost`, `127.*`, `10.0.2.2`), ערוץ Preview או דומיין לא מוכר מתחברים אוטומטית ל-`eilontomerrest` (אמולטור או DEV). ייצור נבחר **רק** בדומיינים המפורשים של `PROD_HOSTS`.
+2. **ברירת מחדל בטוחה ב-CLI (`.firebaserc`):** פרויקט `default` הוא `eilontomerrest`. הרצת `firebase deploy` בלי `-P prod` לעולם לא תיגע בייצור.
 3. **חסימת סקריפטים הרסניים (`scripts/env-guard.js`):** `seed-dev.js`, `reset`, ו-`acceptance.js` זורקים שגיאה ויוצאים מיד אם מועבר `gan-tiyulim-db` או כתובת ייצור — גם דרך משתני סביבה.
 4. **אנדרואיד (`env/android-config.json`, `scripts/android-env.js`):** ברירת המחדל היא `dev`. בנייה/פרסום לייצור חסומים ללא חתימת Release, ו-`scripts/deploy.js prod` חוסם פריסה אם קיים קובץ Debug APK בתיקיית `apk/`.
 
@@ -27,12 +27,12 @@
 # 1. התחברות ל-Firebase CLI (במחשב עם הרשאות יצירת פרויקט)
 firebase login
 
-# 2. הקמה אוטומטית של gan-tiyulim-dev, Firestore, Hosting, Web SDK ופריסה ראשונה ל-DEV
+# 2. הקמה אוטומטית של eilontomerrest, Firestore, Hosting, Web SDK ופריסה ראשונה ל-DEV
 node scripts/bootstrap-dev.js --dry-run   # תצוגה מקדימה
 npm run bootstrap:dev                     # הרצה בפועל
 ```
 
-לאחר מכן, פעם אחת ב-Firebase Console של `gan-tiyulim-dev`:
+לאחר מכן, פעם אחת ב-Firebase Console של `eilontomerrest`:
 - **Authentication → Sign-in method:** להפעיל `Email/Password` ו-`Anonymous`.
 
 ופעם אחת ב-GitHub Repo Settings:
@@ -44,7 +44,7 @@ npm run bootstrap:dev                     # הרצה בפועל
 ## עבודה שוטפת על DEV (ללא מעורבות יומיומית של בעל המערכת)
 
 1. כל מיזוג ל-`main` מפעיל אוטומטית את `.github/workflows/deploy.yml`:
-   - מריץ את כל הבדיקות האוטומטיות (`npm test`) מול אמולטורים של `gan-tiyulim-dev`.
+   - מריץ את כל הבדיקות האוטומטיות (`npm test`) מול אמולטורים של `eilontomerrest`.
    - פורס אוטומטית **ל-DEV בלבד** (`https://ganim-app-dev.web.app`) ומריץ Smoke Check.
 2. זריעת נתוני דמה (מועצה, קב"ט, מנהלת, גננות, קבוצות, נוכחות, טיולים פעילים/באיחור, ערוצי ntfy):
    ```bash
@@ -54,7 +54,7 @@ npm run bootstrap:dev                     # הרצה בפועל
 
    # מול DEV בענן (לעולם לא עובד מול PROD)
    GOOGLE_TOKEN="$(gcloud auth print-access-token)" \
-   DEV_FIREBASE_API_KEY="<web-api-key-of-gan-tiyulim-dev>" \
+   DEV_FIREBASE_API_KEY="<web-api-key-of-eilontomerrest>" \
    node scripts/seed-dev.js --target=dev --reset --confirm
    ```
 3. הרצת בדיקת קבלה מרובת מכשירים (קב"ט + מנהלת + 2 גננות + התראות ntfy + אמולטור אנדרואיד אופציונלי):

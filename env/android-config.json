@@ -3,7 +3,7 @@
   "environments": {
     "dev": {
       "env": "dev",
-      "firebaseProjectId": "gan-tiyulim-dev",
+      "firebaseProjectId": "eilontomerrest",
       "applicationId": "il.ganim.app.dev",
       "applicationIdSuffix": ".dev",
       "appName": "טיולים (DEV)",
@@ -16,7 +16,7 @@
     },
     "emulator": {
       "env": "emulator",
-      "firebaseProjectId": "gan-tiyulim-dev",
+      "firebaseProjectId": "eilontomerrest",
       "applicationId": "il.ganim.app.dev",
       "applicationIdSuffix": ".dev",
       "appName": "טיולים (LOCAL)",

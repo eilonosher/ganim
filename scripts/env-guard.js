@@ -2,7 +2,8 @@
 'use strict';
 
 const PROD_PROJECT_ID = 'gan-tiyulim-db';
-const DEV_PROJECT_ID = 'gan-tiyulim-dev';
+const DEV_PROJECT_ID = 'eilontomerrest';
+const PROD_API_KEY = 'AIzaSyAPYghAqkjQskLZN1Cq_Xl3cBcI6hTEPQg';
 
 const PROD_HOSTS = Object.freeze([
   'ganim-app.web.app',
@@ -14,8 +15,8 @@ const PROD_HOSTS = Object.freeze([
 const DEV_HOSTS = Object.freeze([
   'ganim-app-dev.web.app',
   'ganim-app-dev.firebaseapp.com',
-  'gan-tiyulim-dev.web.app',
-  'gan-tiyulim-dev.firebaseapp.com',
+  'eilontomerrest.web.app',
+  'eilontomerrest.firebaseapp.com',
 ]);
 
 function extractHost(rawUrl) {
@@ -27,10 +28,11 @@ function extractHost(rawUrl) {
   }
 }
 
-function isProductionTarget({ projectId, url, firestoreUrl, authUrl } = {}) {
+function isProductionTarget({ projectId, url, firestoreUrl, authUrl, apiKey } = {}) {
   const pid = String(projectId || '').trim().toLowerCase();
   if (pid === PROD_PROJECT_ID) return true;
   if (pid.includes('prod') && pid !== DEV_PROJECT_ID) return true;
+  if (apiKey && String(apiKey).trim() === PROD_API_KEY) return true;
 
   for (const candidate of [url, firestoreUrl, authUrl]) {
     if (!candidate) continue;
@@ -42,8 +44,8 @@ function isProductionTarget({ projectId, url, firestoreUrl, authUrl } = {}) {
   return false;
 }
 
-function assertNotProduction({ projectId, url, firestoreUrl, authUrl, action = 'operation' } = {}) {
-  if (isProductionTarget({ projectId, url, firestoreUrl, authUrl })) {
+function assertNotProduction({ projectId, url, firestoreUrl, authUrl, apiKey, action = 'operation' } = {}) {
+  if (isProductionTarget({ projectId, url, firestoreUrl, authUrl, apiKey })) {
     throw new Error(
       `SAFETY BLOCK: Refusing to run "${action}" against production (${PROD_PROJECT_ID}). ` +
       `Received projectId=${projectId || '(none)'}, url=${url || '(none)'}, firestoreUrl=${firestoreUrl || '(none)'}.`
@@ -59,6 +61,7 @@ function assertNotProduction({ projectId, url, firestoreUrl, authUrl, action = '
 module.exports = {
   PROD_PROJECT_ID,
   DEV_PROJECT_ID,
+  PROD_API_KEY,
   PROD_HOSTS,
   DEV_HOSTS,
   isProductionTarget,

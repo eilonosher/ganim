@@ -5,7 +5,7 @@
 // without touching real garden data or production.
 //
 // Usage:
-//   firebase emulators:exec --only auth,firestore --project gan-tiyulim-dev "node scripts/acceptance.js --local"
+//   firebase emulators:exec --only auth,firestore --project eilontomerrest "node scripts/acceptance.js --local"
 //   node scripts/acceptance.js --url=https://ganim-app-dev.web.app --seed-file=.dev-seed-output.json
 //   node scripts/acceptance.js --local --android
 'use strict';
@@ -185,8 +185,6 @@ async function main() {
     await teacher1.page.fill('#kids', '11');
     await teacher1.page.fill('#staff', '2');
     await teacher1.page.tap('#go');
-    await until(() => teacher1.net.wa.length > 0, 'teacher1 WhatsApp message triggered');
-    await teacher1.page.goBack();
     await screenIs(teacher1.page, 'trip');
 
     // Verify live sync to both Manager and Officer devices
@@ -206,11 +204,11 @@ async function main() {
     await teacher2.page.locator('.name', { hasText: 'יעל (בדיקה)' }).tap();
     await screenIs(teacher2.page, 'home');
 
-    // Teacher 1 reports return with 1 missing child -> triggers urgent DEV ntfy alert to manager
+    // Teacher 1 reports return with 1 missing child -> confirm sheet -> triggers urgent DEV ntfy alert to manager
     await teacher1.page.fill('#kidsBack', '10');
     await teacher1.page.tap('#back');
-    await until(() => teacher1.net.wa.length >= 2, 'teacher1 return WhatsApp triggered');
-    await teacher1.page.goBack();
+    const okBtn = await teacher1.page.waitForSelector('#sheetOk', { timeout: 5000 });
+    await okBtn.tap();
     await screenIs(teacher1.page, 'done');
     if (LOCAL) {
       await until(
