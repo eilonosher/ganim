@@ -987,7 +987,7 @@ async function flushAlerts() {
 }
 window.addEventListener('online', flushAlerts);
 // Web Push through the alerts service: works on Android/desktop browsers and on an iPhone once the app is on the home screen
-const pushRelay = () => !DEMO && fb?.env?.ntfyRelay && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? fb.env.ntfyRelay : '';
+const pushRelay = () => !DEMO && !DEV_SLOT && fb?.env?.ntfyRelay && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? fb.env.ntfyRelay : '';
 const pushReady = () => !!pushRelay() && (!isIOS || standalone());
 const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(k.length / 4) * 4, '=')), c => c.charCodeAt(0));
 async function pushRegister(topics = [], ask = false) {
