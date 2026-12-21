@@ -188,7 +188,8 @@ window.__ganimAndroidGeo = st => {
     geoPaint();
     if (st === 'off' || st === 'none') {
       const t = getTrip();
-      if (t && t.id === geo.tid) rearmStaleGps(t, t.start || Date.now(), Date.now(), true);
+      const armKey = oid && t ? `gpsArm:${oid}:${t.id || POL.tripKey(t)}` : '';
+      if (t && t.id === geo.tid && armKey && !LS.get(armKey)) rearmStaleGps(t, t.start || Date.now(), Date.now(), true);
     }
   }
 };
