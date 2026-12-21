@@ -212,6 +212,8 @@ test('tenant isolation and security rules: other org, viewer-only officer, bad c
   await M.locator('.sheet #sheetOk').tap();
   await toastIs(M, 'דנה הוצאה');
   await until(async () => (await T2.evaluate(() => document.body.dataset.screen)) === 'joining', 'revoked teacher disconnected');
+  const cachedLeft = await T2.evaluate(o => Object.keys(localStorage).filter(k => k.includes('rosters:' + o) || k.includes('att:' + o + ':')), oid1);
+  assert.deepEqual(cachedLeft, [], 'revoked teacher local attendance cache is cleared');
   assert.equal(await denied(T2, async o => {
     await fb.putRoster(o, 'g_default', { grp: '', kids: [], at: Date.now(), by: 'דנה', uid: fb.user().uid });
   }, oid1), 'permission-denied', 'revoked teacher cannot write roster');

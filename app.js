@@ -140,6 +140,17 @@ async function saveAttDoc(grp, roster, marks) {
   await fb.putAttendance(oid, attId(day, grp), doc);
   return doc;
 }
+function clearAttCache(id) {
+  if (!id) return;
+  store.del('rosters:' + id);
+  const pfx = 'att:' + id + ':';
+  for (const k of Object.keys(mem)) if (k.startsWith(pfx)) delete mem[k];
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(NS + pfx)) keys.push(k); }
+    keys.forEach(k => localStorage.removeItem(k));
+  } catch { /* blocked */ }
+}
 const newTripId = () => Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 function setOrg(o, r) {
   if (o !== oid) { oid = o; store.set('oid', o); org = LS.get('org:' + o); cfg = toCfg(org); }
@@ -162,6 +173,7 @@ function watch() {
   }, e => {
     // the manager disconnected the teachers' phones, or the security officer took this manager out
     if (e?.code !== 'permission-denied' || oid !== mine) return;
+    clearAttCache(mine);
     store.del('oid'); LS.set('org:' + mine, null); oid = ''; org = null; cfg = null; mtab = 'dash';
     if (role() === 'teacher') { setRole(null); joinErr = store.get('myCode') ? 'הקוד שלך כבר לא פעיל. אם זו טעות, מבקשים מהמנהלת לשלוח אותו שוב' : 'הגישה לגן הוחלפה. צריך לפתוח את הקישור החדש שהמנהלת שלחה'; store.del('myCode'); }
     else toast('אין לך יותר גישה למקום הזה');
@@ -737,7 +749,7 @@ function orgsScreen() {
 async function signOutAll() {
   if (!await ask({ title: 'לצאת מהחשבון?', text: 'רק בטלפון הזה. אפשר להיכנס שוב עם המייל והסיסמה', ok: 'יציאה מהחשבון' })) return;
   watch.off?.(); await fb.signOut().catch(() => {});
-  if (oid) store.del('org:' + oid);
+  if (oid) { store.del('org:' + oid); clearAttCache(oid); }
   store.del('oid'); oid = ''; org = null; cfg = null; setRole(null); fresh = false; mtab = 'dash';
   render();
 }
@@ -1019,9 +1031,10 @@ function homeScreen() {
   let alive = true, offs = [];
   const startWatch = f => {
     if (!alive || !f?.user() || !oid) return;
+    const mine = oid, onErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
     offs = [
-      f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + oid, l); syncAtt(); }, () => {}),
-      f.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + oid + ':' + today, l); syncAtt(); }, () => {}),
+      f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); syncAtt(); }, onErr),
+      f.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + mine + ':' + today, l); syncAtt(); }, onErr),
     ];
   };
   if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
@@ -1189,9 +1202,10 @@ function attScreen() {
   let alive = true, offs = [];
   const startWatch = f => {
     if (!alive || !f?.user() || !oid) return;
+    const mine = oid, onErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
     offs = [
-      f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + oid, l); draw(); }, () => {}),
-      f.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + oid + ':' + today, l); draw(); }, () => {}),
+      f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onErr),
+      f.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + mine + ':' + today, l); draw(); }, onErr),
     ];
   };
   if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
@@ -1529,10 +1543,11 @@ function dashScreen() {
     scrollTo(0, y);
   };
   draw();
+  const mine = oid, onAttErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
   const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
     fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {}),
-    fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + oid, l); draw(); }, () => {}),
-    fb.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + oid + ':' + today, l); draw(); }, () => {})];
+    fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onAttErr),
+    fb.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr)];
   render.off = () => offs.forEach(x => x());
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
   dashScreen.draw = draw;
