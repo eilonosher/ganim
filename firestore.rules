@@ -24,6 +24,8 @@ service cloud.firestore {
     // a teacher in by her own code stays in while that code is hers
     function codeOk(oid, m) { return !('n' in m) || m.key in keys(oid).get('pc', {}); }
     function writer(oid) { return admin(oid) || (signed() && mem(oid).role == 'teacher' && codeOk(oid, mem(oid))); }
+    function officer(oid) { return account() && member(oid) && mem(oid).role == 'viewer'; }
+    function boardMgr(oid) { return admin(oid) || officer(oid); }
     function str(v, a, b) { return v is string && v.size() >= a && v.size() <= b; }
     function num(v, a, b) { return v is int && v >= a && v <= b; }
     function ms(v) { return v is int && v > 1577836800000 && v < 4102444800000; }
@@ -59,21 +61,23 @@ service cloud.firestore {
         && (!('alerts' in d) || okAlerts(d.alerts));
     }
     function okTrip(d) {
-      return d.keys().hasOnly(['by', 'grp', 'age', 'dest', 'kids', 'staff', 'start', 'eta', 'r', 'status', 'back', 'at', 'month', 'uid'])
+      return d.keys().hasOnly(['by', 'grp', 'age', 'dest', 'kids', 'staff', 'start', 'eta', 'r', 'status', 'back', 'at', 'month', 'uid', 'closedBy', 'closedAt', 'closedRole', 'ackBy', 'ackAt', 'ackRole'])
         && d.keys().hasAll(['by', 'grp', 'age', 'dest', 'kids', 'staff', 'start', 'eta', 'r', 'status', 'back', 'at', 'month', 'uid'])
         && str(d.by, 1, 40) && str(d.grp, 0, 40) && str(d.age, 0, 20) && str(d.dest, 1, 80)
         && num(d.kids, 1, 300) && num(d.staff, 1, 300) && ms(d.start) && (d.eta == null || ms(d.eta)) && ms(d.r)
         && d.status in ['out', 'back', 'cancel'] && (d.back == null || num(d.back, 0, 300)) && ms(d.at)
-        && d.month is string && d.month.matches('[0-9]{4}-[0-9]{2}') && d.uid is string;
+        && d.month is string && d.month.matches('[0-9]{4}-[0-9]{2}') && d.uid is string
+        && (!('closedBy' in d) || str(d.closedBy, 1, 60)) && (!('closedAt' in d) || ms(d.closedAt)) && (!('closedRole' in d) || d.closedRole in ['manager', 'officer'])
+        && (!('ackBy' in d) || str(d.ackBy, 1, 60)) && (!('ackAt' in d) || ms(d.ackAt)) && (!('ackRole' in d) || d.ackRole in ['manager', 'officer']);
     }
-    // out -> out (corrections), out -> back, out -> cancel; back and cancel are final
+    // out -> out (corrections or board ack), out -> back, out -> cancel; back and cancel are final (except board ack)
     function okMove(was, now) {
       let a = now.diff(was).affectedKeys();
       return (was.status == 'out' && (
-          (now.status == 'out' && now.back == null && a.hasOnly(['eta', 'kids', 'staff', 'dest', 'r', 'at', 'grp', 'age']))
-          || (now.status == 'back' && now.back != null && a.hasOnly(['status', 'back', 'at']))
-          || (now.status == 'cancel' && now.back == null && a.hasOnly(['status', 'at']))))
-        || (was.status != 'out' && now.status == was.status && a.hasOnly(['at']));
+          (now.status == 'out' && now.back == null && (a.hasOnly(['eta', 'kids', 'staff', 'dest', 'r', 'at', 'grp', 'age']) || a.hasOnly(['ackBy', 'ackAt', 'ackRole'])))
+          || (now.status == 'back' && now.back != null && a.hasOnly(['status', 'back', 'at', 'closedBy', 'closedAt', 'closedRole']))
+          || (now.status == 'cancel' && now.back == null && a.hasOnly(['status', 'at', 'closedBy', 'closedAt', 'closedRole']))))
+        || (was.status != 'out' && now.status == was.status && (a.hasOnly(['at']) || a.hasOnly(['ackBy', 'ackAt', 'ackRole'])));
     }
     function okLoc(d) {
       return d.keys().hasOnly(['lat', 'lng', 'acc', 'at', 'uid']) && d.keys().hasAll(['lat', 'lng', 'acc', 'at', 'uid'])
@@ -156,12 +160,21 @@ service cloud.firestore {
         allow read: if admin(oid) || member(oid);
         allow create: if writer(oid) && tid.matches('[a-z0-9]{8,40}') && okTrip(request.resource.data)
           && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'out' && request.resource.data.back == null
+          && !('closedBy' in request.resource.data) && !('closedAt' in request.resource.data) && !('closedRole' in request.resource.data)
+          && !('ackBy' in request.resource.data) && !('ackAt' in request.resource.data) && !('ackRole' in request.resource.data)
           && (admin(oid) || mem(oid).get('n', request.resource.data.by) == request.resource.data.by);
-        allow update: if writer(oid) && okTrip(request.resource.data)
-          && (resource.data.uid == request.auth.uid || admin(oid))
+        allow update: if okTrip(request.resource.data)
           && request.resource.data.uid == resource.data.uid && request.resource.data.start == resource.data.start
           && request.resource.data.month == resource.data.month && request.resource.data.by == resource.data.by
-          && okMove(resource.data, request.resource.data);
+          && okMove(resource.data, request.resource.data)
+          && (admin(oid)
+            || (writer(oid) && resource.data.uid == request.auth.uid
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedBy', 'closedAt', 'closedRole', 'ackBy', 'ackAt', 'ackRole']))
+            || (officer(oid) && (
+              (resource.data.status == 'out' && request.resource.data.status in ['back', 'cancel']
+                && 'closedBy' in request.resource.data && 'closedAt' in request.resource.data && request.resource.data.get('closedRole', '') == 'officer')
+              || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ackBy', 'ackAt', 'ackRole'])
+                && 'ackBy' in request.resource.data && 'ackAt' in request.resource.data && request.resource.data.get('ackRole', '') == 'officer'))));
         // the history stays whole: old trips are deleted only by the nightly clean-up, which runs outside these rules
         allow delete: if false;
       }
@@ -173,7 +186,7 @@ service cloud.firestore {
           && exists(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid))
           && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.uid == request.auth.uid
           && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.status == 'out';
-        allow delete: if signed() && (resource.data.uid == request.auth.uid || admin(oid));
+        allow delete: if signed() && (resource.data.uid == request.auth.uid || boardMgr(oid));
       }
       // per-group children roster (orgs/{oid}/rosters/{gid}): isolated to this daycare's managers and active teachers
       match /rosters/{gid} {

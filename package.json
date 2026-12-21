@@ -2,7 +2,7 @@
   "name": "ganim",
   "private": true,
   "scripts": {
-    "test": "firebase emulators:exec --only auth,firestore --project eilontomerrest \"node --test --test-concurrency=1 tests/policies.test.js tests/policies.e2e.test.js tests/e2e.test.js tests/edge.test.js tests/deep.test.js tests/strict.test.js tests/android.test.js tests/demo.test.js tests/theme.test.js tests/attendance.test.js tests/logo.test.js tests/backup.test.js tests/env-dev.test.js tests/dev-qa.test.js tests/lab.test.js tests/relay.test.js tests/relay-server.test.js tests/worker.test.js tests/alerts-enablement.test.js tests/security-audit.test.js tests/mgr-onboarding-dev.test.js\"",
+    "test": "firebase emulators:exec --only auth,firestore --project eilontomerrest \"node --test --test-concurrency=1 tests/policies.test.js tests/policies.e2e.test.js tests/boards.e2e.test.js tests/e2e.test.js tests/edge.test.js tests/deep.test.js tests/strict.test.js tests/android.test.js tests/demo.test.js tests/theme.test.js tests/attendance.test.js tests/logo.test.js tests/backup.test.js tests/env-dev.test.js tests/dev-qa.test.js tests/lab.test.js tests/relay.test.js tests/relay-server.test.js tests/worker.test.js tests/alerts-enablement.test.js tests/security-audit.test.js tests/mgr-onboarding-dev.test.js\"",
     "seed:dev": "node scripts/seed-dev.js",
     "reset:dev": "node scripts/seed-dev.js --reset --confirm",
     "bootstrap:dev": "node scripts/bootstrap-dev.js",
