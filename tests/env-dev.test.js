@@ -96,7 +96,7 @@ test('android-env defaults to dev and blocks unsigned prod builds', () => {
   assert.equal(validateBuildAllowed(prod, { ANDROID_KEYSTORE_PATH: '/k.jks', ANDROID_KEY_ALIAS: 'rel' }), true);
 });
 
-test('seed-dev seeds fake council, logo, officer, manager, rosters, attendance, alerts, trips, GPS loc and ntfy topics against DEV emulator', () => {
+test('seed-dev seeds fake council, logo, officer, manager, rosters, attendance, alerts, trips, GPS loc and ntfy topics against DEV emulator', async () => {
   const raw = execFileSync(process.execPath, [path.join(ROOT, 'scripts/seed-dev.js'), '--reset', '--confirm', '--json'], {
     env: { ...process.env, PROJECT: DEV_PROJECT_ID },
     encoding: 'utf8',
@@ -114,6 +114,23 @@ test('seed-dev seeds fake council, logo, officer, manager, rosters, attendance, 
   assert.equal(s.daycares[0].rosters.length, 3);
   assert.equal(s.daycares[0].attendanceDocs.length, 2);
   assert.deepEqual(s.daycares[0].alertPolicies.sort(), ['attendance', 'fewer_children', 'late_return', 'stale_gps']);
+
+  // Verify seeded roster entries use { id, n } objects and attendance marks are keyed by child ID (as app.js attStats requires)
+  const fsBase = `http://127.0.0.1:8085/v1/projects/${DEV_PROJECT_ID}/databases/(default)/documents`;
+  const rDoc = await (await fetch(`${fsBase}/orgs/${s.daycares[0].oid}/rosters/${s.daycares[0].rosters[0]}`, {
+    headers: { Authorization: 'Bearer owner' },
+  })).json();
+  const kids = rDoc.fields.kids.arrayValue.values.map(v => ({
+    id: v.mapValue.fields.id.stringValue,
+    n: v.mapValue.fields.n.stringValue,
+  }));
+  assert.equal(kids.length, 4);
+  assert.equal(kids[0].id, 'kdev01');
+  const aDoc = await (await fetch(`${fsBase}/orgs/${s.daycares[0].oid}/attendance/${s.daycares[0].attendanceDocs[0]}`, {
+    headers: { Authorization: 'Bearer owner' },
+  })).json();
+  const markKeys = Object.keys(aDoc.fields.marks.mapValue.fields).sort();
+  assert.deepEqual(markKeys, kids.map(k => k.id).sort());
 });
 
 test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and disables unpublished APK', async () => {

@@ -275,34 +275,48 @@ async function seed() {
     docWrite(`orgs/${oid1}/members/${manager.uid}`, { role: 'manager', key: mk1, at: now }),
     docWrite(`orgs/${oid1}/members/${officer.uid}`, { role: 'viewer', key: vk1, at: now }),
 
-    // Per-group children rosters (conforms to firestore.rules okRoster)
+    // Per-group children rosters (conforms to firestore.rules okRoster and app.js attStats)
     docWrite(`orgs/${oid1}/rosters/${gidHatzav}`, {
       grp: 'חצב',
-      kids: ['ילד דמה 1', 'ילד דמה 2', 'ילד דמה 3', 'ילד דמה 4'],
+      kids: [
+        { id: 'kdev01', n: 'ילד דמה 1' },
+        { id: 'kdev02', n: 'ילד דמה 2' },
+        { id: 'kdev03', n: 'ילד דמה 3' },
+        { id: 'kdev04', n: 'ילד דמה 4' },
+      ],
       at: now - 3600000,
       by: 'מנהלת בדיקה (DEV)',
       uid: manager.uid,
     }),
     docWrite(`orgs/${oid1}/rosters/${gidRimon}`, {
       grp: 'רימון',
-      kids: ['ילד דמה 5', 'ילד דמה 6', 'ילד דמה 7', 'ילד דמה 8'],
+      kids: [
+        { id: 'kdev05', n: 'ילד דמה 5' },
+        { id: 'kdev06', n: 'ילד דמה 6' },
+        { id: 'kdev07', n: 'ילד דמה 7' },
+        { id: 'kdev08', n: 'ילד דמה 8' },
+      ],
       at: now - 3600000,
       by: 'מנהלת בדיקה (DEV)',
       uid: manager.uid,
     }),
     docWrite(`orgs/${oid1}/rosters/${gidTamar}`, {
       grp: 'תמר',
-      kids: ['ילד דמה 9', 'ילד דמה 10', 'ילד דמה 11'],
+      kids: [
+        { id: 'kdev09', n: 'ילד דמה 9' },
+        { id: 'kdev10', n: 'ילד דמה 10' },
+        { id: 'kdev11', n: 'ילד דמה 11' },
+      ],
       at: now - 3600000,
       by: 'מנהלת בדיקה (DEV)',
       uid: manager.uid,
     }),
 
-    // Daily attendance per group (conforms to firestore.rules okAttendance)
+    // Daily attendance per group (conforms to firestore.rules okAttendance and app.js attStats)
     docWrite(`orgs/${oid1}/attendance/${today}_${gidHatzav}`, {
       day: today,
       grp: 'חצב',
-      marks: { 'ילד דמה 1': 'in', 'ילד דמה 2': 'in', 'ילד דמה 3': 'in', 'ילד דמה 4': 'out' },
+      marks: { kdev01: 'in', kdev02: 'in', kdev03: 'in', kdev04: 'out' },
       present: 3,
       absent: 1,
       total: 4,
@@ -314,7 +328,7 @@ async function seed() {
     docWrite(`orgs/${oid1}/attendance/${today}_${gidRimon}`, {
       day: today,
       grp: 'רימון',
-      marks: { 'ילד דמה 5': 'in', 'ילד דמה 6': 'in' },
+      marks: { kdev05: 'in', kdev06: 'in' },
       present: 2,
       absent: 0,
       total: 4,
