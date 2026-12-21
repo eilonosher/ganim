@@ -130,6 +130,7 @@ function watch() {
   watch.off = fb.watchOrg(oid, o => {
     if (oid !== mine || !o) return;
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
+    if (role() === 'teacher' || role() === 'manager') armAttendance(orgForPolicies());
     // the security officer's number reaches the manager's settings by itself
     if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
     // a manager's change shows on the teachers' phones by itself; never while someone is typing
@@ -201,7 +202,7 @@ function geoSend(force) {
   // the trip itself may not be in the database yet (weak signal): try again soon, then less often
   const again = () => { if (geo.tid !== t.id) return; geo.sent = 0; clearTimeout(geo.re); geo.re = setTimeout(() => geoSend(true), Math.min(60000, 3000 * 2 ** geo.fail++)); };
   if ((LS.get('fbq') || []).some(q => q.tid === t.id && q.op === 'put')) return again();
-  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: Math.min(now, geo.last.t), uid: fb.user().uid }).then(() => { geo.fail = 0; }, again);
+  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: Math.min(now, geo.last.t), uid: fb.user().uid }).then(() => { geo.fail = 0; rearmStaleGps(t, Math.min(now, geo.last.t), now); }, again);
 }
 async function awake(on) {
   try {
@@ -382,18 +383,106 @@ function queueAlerts(items, allowAnyTopic = false) {
   const valid = items.filter(a => a && a.tp && a.sid);
   if (!valid.length) return;
   const made = Date.now(), dels = valid.filter(a => a.del).map(a => a.sid);
-  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && made - a.made < KEEP_H * 3600000);
-  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, made }))].slice(-40));
+  const newKeys = new Set(valid.map(a => `${a.sid}:${a.del ? 1 : 0}`));
+  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && !newKeys.has(`${a.sid}:${a.del ? 1 : 0}`) && made - a.made < KEEP_H * 3600000);
+  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, made }))].slice(-80));
   flushAlerts();
+}
+function markArmedSids(pid, addSids = [], dropSids = [], now = Date.now()) {
+  if (!pid) return {};
+  const key = 'armed:' + pid;
+  const cur = {};
+  for (const [k, ts] of Object.entries(LS.get(key) || {})) if (typeof ts === 'number' && now - ts < 72 * 3600000) cur[k] = ts;
+  for (const s of dropSids) delete cur[s];
+  for (const s of addSids) cur[s] = now;
+  LS.set(key, cur);
+  return cur;
+}
+function rearmStaleGps(t, refAt, now = Date.now(), force = false) {
+  const o = orgForPolicies();
+  if (!o.oid || !o.nt || !t || t.status === 'back' || t.status === 'cancel') return { armed: false, throttled: false, ops: [] };
+  const trip = { ...t, status: 'out' };
+  const armKey = `gpsArm:${o.oid}:${trip.id || POL.tripKey(trip)}`;
+  const lastRearmAt = +(LS.get(armKey) || 0);
+  const res = POL.rearmStaleGpsDeadman(o, trip, refAt, o.alerts, now, lastRearmAt, { force });
+  if (!res.armed) return res;
+  LS.set(armKey, now);
+  const items = [
+    ...res.dels,
+    ...res.posts.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() })),
+  ];
+  markArmedSids(o.oid, res.posts.map(a => a.sid), [], now);
+  if (items.length) queueAlerts(items);
+  return res;
+}
+function cancelStaleGps(t) {
+  const o = orgForPolicies();
+  if (!o.oid || !t) return [];
+  const dels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
+  LS.set(`gpsArm:${o.oid}:${t.id || POL.tripKey(t)}`, null);
+  markArmedSids(o.oid, [], dels.map(d => d.sid));
+  if (dels.length) queueAlerts(dels);
+  return dels;
+}
+function armAttendance(targetOrg = orgForPolicies(), now = Date.now(), force = false) {
+  const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
+  if (!pid || !nt) return [];
+  const pol = POL.normalizePolicies(targetOrg.alerts);
+  const today = POL.dateKey(now);
+  const sig = `${today}|${JSON.stringify(pol.attendance)}|${(targetOrg.groups || []).map(g => `${g?.n}:${(g?.t || []).join(',')}`).join(';')}|${(targetOrg.teachers || []).join(',')}`;
+  const cacheKey = `attArm:${pid}`;
+  if (!force && LS.get(cacheKey) === sig) return [];
+  const planned = POL.planAttendanceSchedule({ ...targetOrg, oid: pid, nt }, pol, now, { days: 2 });
+  LS.set(cacheKey, sig);
+  const items = planned.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+  markArmedSids(pid, planned.map(a => a.sid), [], now);
+  if (items.length) queueAlerts(items, true);
+  return planned;
+}
+function cancelAttendance(groupName, dateStr = POL.dateKey(Date.now()), targetOrg = orgForPolicies()) {
+  const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
+  if (!pid || !nt) return [];
+  const dels = POL.cancelAttendanceAlerts({ ...targetOrg, oid: pid, nt }, groupName, dateStr, targetOrg.alerts);
+  markArmedSids(pid, [], dels.map(d => d.sid));
+  if (dels.length) queueAlerts(dels, true);
+  return dels;
 }
 function scheduleAlerts(t, now = Date.now()) {
   const planned = POL.planTripLateAlerts(orgForPolicies(), t, cfg?.alerts, now);
   const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
   if (ntfyItems.length) queueAlerts(ntfyItems);
+  rearmStaleGps(t, t.start || now, now, true);
 }
 const cancelAlerts = t => {
   const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
   if (dels.length) queueAlerts(dels);
+  cancelStaleGps(t);
+};
+// Bridge hook for native Android TripLocationService (PR #11) and attendance completion callers.
+// When the WebView is alive, TripLocationService can call onNativeLocationSaved(oid, tripId, locAt);
+// when the WebView is killed in background, TripLocationService can read getStaleGpsArmSpec(oid, tripId, locAt)
+// on trip start or reproduce the same sequence_ids to DELETE+POST directly to ntfy.
+globalThis.GanimAlerts = {
+  armAttendance: (now = Date.now(), force = false) => armAttendance(orgForPolicies(), now, force),
+  cancelAttendance: (groupName, dateStr = POL.dateKey(Date.now())) => cancelAttendance(groupName, dateStr, orgForPolicies()),
+  onNativeLocationSaved(targetOid, tripId, locAt, now = Date.now()) {
+    const t = getTrip();
+    if (!t || (targetOid && targetOid !== oid) || (tripId && t.id !== tripId)) return { armed: false, throttled: false, reason: 'no_matching_trip', ops: [] };
+    return rearmStaleGps(t, typeof locAt === 'number' ? locAt : now, now, false);
+  },
+  getStaleGpsArmSpec(targetOid, tripId, locAt, now = Date.now()) {
+    const o = orgForPolicies();
+    const t = getTrip();
+    if (!o.oid || !o.nt || !t || (targetOid && targetOid !== o.oid) || (tripId && t.id !== tripId)) return null;
+    const throttleMs = POL.staleRearmThrottleMs(o.alerts);
+    return {
+      ntfyBase: NTFY,
+      throttleMs,
+      dels: POL.cancelStaleGpsDeadman(o, t, o.alerts),
+      posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, locAt || now, o.alerts, now, { throttleMs }),
+    };
+  },
+  cancelStaleGps: t => cancelStaleGps(t || getTrip()),
 };
 function triggerFewerChildrenAlerts(t, back, now = Date.now()) {
   const planned = POL.planFewerChildrenAlerts(orgForPolicies(), { ...t, back }, cfg?.alerts, now);
@@ -403,20 +492,22 @@ function triggerFewerChildrenAlerts(t, back, now = Date.now()) {
   for (const a of planned) if (!a.scheduled && a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid);
 }
 const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: appLink() }]);
-// Tenant-safe deduplicated escalation evaluator for live boards (stale GPS, attendance) and fake-time tests
-function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, now = Date.now(), policies = null, include = ['stale_gps', 'attendance'] } = {}) {
+// Tenant-safe deduplicated escalation evaluator for live boards (dedup-safe fallback sharing sequence_ids with dead-man's switch)
+function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, now = Date.now(), policies = null, include = ['stale_gps', 'attendance'], armedSids = null, skipNtfyPolicies = [] } = {}) {
   const pid = targetOrg?.oid || oid;
   if (!pid || !targetOrg) return [];
   const key = 'esc:' + pid;
   const rawFired = LS.get(key) || {};
   const fired = {};
   for (const [k, ts] of Object.entries(rawFired)) if (typeof ts === 'number' && now - ts < KEEP_H * 3600000) fired[k] = ts;
-  const res = POL.evaluateEscalations({ org: { ...targetOrg, oid: pid }, trips, locs, attendance, policies: policies || targetOrg.alerts, now, fired });
+  const mergedArmed = armedSids || LS.get('armed:' + pid) || null;
+  const res = POL.evaluateEscalations({ org: { ...targetOrg, oid: pid }, trips, locs, attendance, policies: policies || targetOrg.alerts, now, fired, armedSids: mergedArmed });
   const due = res.due.filter(a => !include || include.includes(a.policy));
   if (!due.length) return [];
   for (const a of due) fired[a.dedupKey] = now;
   LS.set(key, fired);
-  const ntfyItems = due.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
+  const skipSet = new Set(skipNtfyPolicies || []);
+  const ntfyItems = due.filter(a => !skipSet.has(a.policy) && a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
   if (ntfyItems.length) queueAlerts(ntfyItems, true);
   const curRole = role() === 'viewer' ? 'officer' : role();
   for (const a of due) if (a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid);
@@ -1457,7 +1548,7 @@ function dashScreen() {
     const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
     const sp = spots({ oid, name: cfg?.gan || '', alerts: cfg?.alerts }, ts, locs, now);
-    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, now, include: ['stale_gps'] });
+    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, now, include: ['stale_gps'], skipNtfyPolicies: ['stale_gps'] });
     const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
     const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
@@ -1564,7 +1655,7 @@ function kabatScreen() {
     const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : miss ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
     spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now, pings[x.p.oid] || [], true); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
-    for (const x of all) if (x.loaded) runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], now, include: ['stale_gps'] });
+    for (const x of all) if (x.loaded) runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], now, include: ['stale_gps'], skipNtfyPolicies: ['stale_gps'] });
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
     // with many classes, the list shows only what is out or needs attention; the squares above show the rest
     const compact = us.length > 12 && !f.p && !f.q && f.s !== 'in';

@@ -17,6 +17,8 @@
   const MAX_THRESHOLD_MIN = 240;
   const MIN_COOLDOWN_MIN = 1;
   const MAX_COOLDOWN_MIN = 120;
+  const STALE_REARM_MS = 150000; // 2.5 min throttle for ntfy dead-man's switch re-arming
+  const NTFY_MAX_DELAY_MS = 70 * 3600 * 1000; // safely within ntfy.sh 3-day scheduled delivery limit
 
   const POLICY_META = {
     attendance: {
@@ -212,6 +214,11 @@
     return normalizePolicies(policies).stale_gps.pingCooldown * 60000;
   }
 
+  function staleRearmThrottleMs(policies) {
+    const thMs = staleThresholdMs(policies);
+    return Math.min(STALE_REARM_MS, Math.max(30000, Math.floor(thMs / 2)));
+  }
+
   function lateGraceMs(policies) {
     const p = normalizePolicies(policies).late_return;
     const mgr = p.steps.find(s => s.role === 'manager');
@@ -371,7 +378,8 @@
       if (!refAt) continue;
       const staleAt = refAt + p.threshold * 60000;
       if (now < staleAt) continue;
-      const entityId = String(t.id || tripKey(t)) + '-' + Math.floor(refAt / 60000).toString(36);
+      // Share deterministic sequence_id (sid) with planStaleGpsDeadman so live-board fallback never double-sends
+      const entityId = String(t.id || tripKey(t));
       p.steps.forEach((step, idx) => {
         const dueAt = staleAt + step.after * 60000;
         if (now < dueAt) return;
@@ -393,11 +401,88 @@
           grp: t.grp || '',
           title: copy.title,
           message: copy.message,
-          dedupKey: `${oid}:stale_gps:${t.id || tripKey(t)}:${refAt}:s${idx}`,
+          dedupKey: `${oid}:stale_gps:${entityId}:${refAt}:s${idx}`,
         });
       });
     }
     return out;
+  }
+
+  // Dead-man's switch for stale_gps: teacher's phone pre-schedules ntfy delayed alerts relative to last location fix.
+  // If the phone dies or stops sending, ntfy delivers every stage even with zero boards open.
+  function planStaleGpsDeadman(org, trip, refAt, policies, now = Date.now(), opts = {}) {
+    const resolved = normalizePolicies(policies || org?.alerts);
+    const p = resolved.stale_gps;
+    const nt = orgTopic(org), oid = orgIdOf(org);
+    if (!p.enabled || !trip || trip.status !== 'out') return [];
+    const baseRef = typeof refAt === 'number' && refAt > 0 ? refAt : (trip.start || now);
+    const throttleMs = typeof opts.throttleMs === 'number' ? opts.throttleMs : staleRearmThrottleMs(resolved);
+    // Compensate delay by throttleMs so throttled location fixes never trigger a false alarm
+    const padMs = opts.compensate === false ? 0 : throttleMs;
+    const entityId = String(trip.id || tripKey(trip));
+    const staleAt = baseRef + p.threshold * 60000 + padMs;
+    const out = [];
+    p.steps.forEach((step, idx) => {
+      const tp = topicFor(nt, step.role, trip.by);
+      if (!tp && !step.channels.includes('browser')) return;
+      const dueAt = staleAt + step.after * 60000;
+      const copy = buildStaleGpsCopy(step.role, trip.grp || '', typeof refAt === 'number' ? refAt : null);
+      out.push({
+        oid,
+        policy: 'stale_gps',
+        stepIndex: idx,
+        role: step.role,
+        channels: [...step.channels],
+        tp,
+        sid: stepSid(oid, 'stale_gps', entityId, idx),
+        at: dueAt,
+        dueAt,
+        scheduled: true,
+        padMs,
+        tripId: trip.id,
+        grp: trip.grp || '',
+        title: copy.title,
+        message: copy.message,
+        dedupKey: `${oid}:stale_gps:${entityId}:${baseRef}:s${idx}`,
+        plannedAt: now,
+      });
+    });
+    return out;
+  }
+
+  function cancelStaleGpsDeadman(org, trip, policies) {
+    const p = normalizePolicies(policies || org?.alerts).stale_gps;
+    const nt = orgTopic(org), oid = orgIdOf(org);
+    if (!nt || !trip) return [];
+    const entityId = String(trip.id || tripKey(trip));
+    const out = [];
+    p.steps.forEach((step, idx) => {
+      const tp = topicFor(nt, step.role, trip.by);
+      if (!tp) return;
+      out.push({ tp, sid: stepSid(oid, 'stale_gps', entityId, idx), del: 1 });
+    });
+    return out;
+  }
+
+  function rearmStaleGpsDeadman(org, trip, refAt, policies, now = Date.now(), lastRearmAt = 0, opts = {}) {
+    const resolved = normalizePolicies(policies || org?.alerts);
+    const throttleMs = typeof opts.throttleMs === 'number' ? opts.throttleMs : staleRearmThrottleMs(resolved);
+    if (!opts.force && typeof lastRearmAt === 'number' && lastRearmAt > 0 && (now - lastRearmAt) < throttleMs) {
+      return { armed: false, throttled: true, nextRearmAt: lastRearmAt + throttleMs, dels: [], posts: [], ops: [] };
+    }
+    const dels = cancelStaleGpsDeadman(org, trip, resolved);
+    const posts = planStaleGpsDeadman(org, trip, refAt, resolved, now, { ...opts, throttleMs });
+    const ntfyPosts = posts.filter(a => a.channels.includes('ntfy') && a.tp);
+    return {
+      armed: ntfyPosts.length > 0,
+      throttled: false,
+      armedAt: now,
+      nextRearmAt: now + throttleMs,
+      throttleMs,
+      dels,
+      posts,
+      ops: [...dels, ...ntfyPosts],
+    };
   }
 
   function planManualPing(org, trip, role, policies, now = Date.now(), lastPingAt = 0, senderLabel = 'קב"ט') {
@@ -524,6 +609,112 @@
     return out;
   }
 
+  // Pre-schedule attendance dead-man's switch alerts for today + tomorrow (within ntfy max delay),
+  // idempotent via deterministic sequence_ids shared with planAttendanceAlerts.
+  function planAttendanceSchedule(org, policies, now = Date.now(), { days = 2, completedByDate = null } = {}) {
+    const p = normalizePolicies(policies || org?.alerts).attendance;
+    const nt = orgTopic(org), oid = orgIdOf(org);
+    if (!p.enabled || !nt) return [];
+    const groups = Array.isArray(org?.groups) && org.groups.length
+      ? org.groups.filter(g => g && typeof g.n === 'string' && g.n)
+      : [{ n: '', t: Array.isArray(org?.teachers) ? org.teachers : [] }];
+    const out = [];
+    for (let d = 0; d < Math.max(1, Math.min(3, days)); d++) {
+      const dayMs = now + d * 86400000;
+      const dKey = dateKey(dayMs);
+      const cutoffMs = todayAt(dayMs, p.at);
+      const doneSet = new Set(Array.isArray(completedByDate?.[dKey]) ? completedByDate[dKey] : []);
+      for (const g of groups) {
+        if (g.n && doneSet.has(g.n)) continue;
+        const gKey = g.n ? nameKey(g.n) : 'all';
+        const gTeachers = Array.isArray(g.t) && g.t.length ? g.t : (Array.isArray(org?.teachers) ? org.teachers : []);
+        p.steps.forEach((step, idx) => {
+          const dueAt = cutoffMs + step.after * 60000;
+          if (dueAt <= now || dueAt - now > NTFY_MAX_DELAY_MS) return;
+          if (!step.channels.includes('ntfy')) return;
+          const copy = buildAttendanceCopy(step.role, g.n, p.at);
+          if (step.role === 'teacher') {
+            const targets = gTeachers.length ? gTeachers : [''];
+            for (const teacherName of targets) {
+              const tp = topicFor(nt, 'teacher', teacherName);
+              if (!tp) continue;
+              const tTag = teacherName ? nameKey(teacherName) : 't';
+              out.push({
+                oid,
+                policy: 'attendance',
+                stepIndex: idx,
+                role: 'teacher',
+                channels: [...step.channels],
+                tp,
+                sid: stepSid(oid, 'attendance', `${dKey}-${gKey}-${tTag}`, idx),
+                at: dueAt,
+                dueAt,
+                scheduled: true,
+                date: dKey,
+                grp: g.n,
+                title: copy.title,
+                message: copy.message,
+                dedupKey: `${oid}:attendance:${dKey}:${gKey}:${tTag}:s${idx}`,
+              });
+            }
+          } else {
+            const tp = topicFor(nt, step.role, '');
+            if (!tp) return;
+            out.push({
+              oid,
+              policy: 'attendance',
+              stepIndex: idx,
+              role: step.role,
+              channels: [...step.channels],
+              tp,
+              sid: stepSid(oid, 'attendance', `${dKey}-${gKey}`, idx),
+              at: dueAt,
+              dueAt,
+              scheduled: true,
+              date: dKey,
+              grp: g.n,
+              title: copy.title,
+              message: copy.message,
+              dedupKey: `${oid}:attendance:${dKey}:${gKey}:${step.role}:s${idx}`,
+            });
+          }
+        });
+      }
+    }
+    return out;
+  }
+
+  function cancelAttendanceAlerts(org, groupName, dateStr, policies) {
+    const p = normalizePolicies(policies || org?.alerts).attendance;
+    const nt = orgTopic(org), oid = orgIdOf(org);
+    if (!nt || !dateStr) return [];
+    const allGroups = Array.isArray(org?.groups) && org.groups.length
+      ? org.groups.filter(g => g && typeof g.n === 'string' && g.n)
+      : [{ n: '', t: Array.isArray(org?.teachers) ? org.teachers : [] }];
+    const targets = groupName ? allGroups.filter(g => g.n === groupName) : allGroups;
+    const out = [];
+    for (const g of targets) {
+      const gKey = g.n ? nameKey(g.n) : 'all';
+      const gTeachers = Array.isArray(g.t) && g.t.length ? g.t : (Array.isArray(org?.teachers) ? org.teachers : []);
+      p.steps.forEach((step, idx) => {
+        if (step.role === 'teacher') {
+          const tList = gTeachers.length ? gTeachers : [''];
+          for (const teacherName of tList) {
+            const tp = topicFor(nt, 'teacher', teacherName);
+            if (!tp) continue;
+            const tTag = teacherName ? nameKey(teacherName) : 't';
+            out.push({ tp, sid: stepSid(oid, 'attendance', `${dateStr}-${gKey}-${tTag}`, idx), del: 1 });
+          }
+        } else {
+          const tp = topicFor(nt, step.role, '');
+          if (!tp) return;
+          out.push({ tp, sid: stepSid(oid, 'attendance', `${dateStr}-${gKey}`, idx), del: 1 });
+        }
+      });
+    }
+    return out;
+  }
+
   function hasFired(fired, key) {
     if (!fired) return false;
     if (fired instanceof Set) return fired.has(key);
@@ -533,7 +724,8 @@
   }
 
   // Unified pure evaluator across all policies at timestamp `now`.
-  function evaluateEscalations({ org, trips = [], locs = [], attendance = null, policies = null, now = Date.now(), fired = null } = {}) {
+  // `armedSids` prevents duplicate ntfy sends when a dead-man's switch already scheduled the same sequence_id.
+  function evaluateEscalations({ org, trips = [], locs = [], attendance = null, policies = null, now = Date.now(), fired = null, armedSids = null } = {}) {
     const resolved = normalizePolicies(policies || org?.alerts);
     const all = [
       ...planAttendanceAlerts(org, attendance, resolved, now),
@@ -553,7 +745,7 @@
         if (now >= a.dueAt) all.push({ ...a, at: null, scheduled: false });
       }
     }
-    const due = all.filter(a => !hasFired(fired, a.dedupKey));
+    const due = all.filter(a => !hasFired(fired, a.dedupKey) && !hasFired(fired, a.sid) && !hasFired(armedSids, a.sid));
     return { due, all, policies: resolved, now };
   }
 
@@ -570,6 +762,8 @@
     MAX_THRESHOLD_MIN,
     MIN_COOLDOWN_MIN,
     MAX_COOLDOWN_MIN,
+    STALE_REARM_MS,
+    NTFY_MAX_DELAY_MS,
     defaultPolicies,
     normalizePolicies,
     validatePolicies,
@@ -582,15 +776,21 @@
     topicFor,
     stepSid,
     staleThresholdMs,
+    staleRearmThrottleMs,
     pingCooldownMs,
     lateGraceMs,
     planTripLateAlerts,
     cancelTripLateAlerts,
     planFewerChildrenAlerts,
     planStaleGpsAlerts,
+    planStaleGpsDeadman,
+    cancelStaleGpsDeadman,
+    rearmStaleGpsDeadman,
     planManualPing,
     planManualTeacherPing,
     planAttendanceAlerts,
+    planAttendanceSchedule,
+    cancelAttendanceAlerts,
     evaluateEscalations,
   };
 

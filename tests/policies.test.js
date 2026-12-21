@@ -271,3 +271,153 @@ test('tenant isolation and privacy: separate topics/keys per tenant and no PII i
     assert.ok(!/רינה|הספרייה|12|10/.test(text), `PII leaked in ${alert.policy}: ${text}`);
   }
 });
+
+// Minimal fake-time ntfy broker implementing sequence_id-keyed delayed delivery & DELETE cancellation
+function makeFakeNtfyBroker() {
+  const pending = new Map(); // `${tp}:${sid}` -> msg
+  const delivered = [];
+  let postCount = 0, deleteCount = 0;
+  return {
+    pending,
+    delivered,
+    stats: () => ({ postCount, deleteCount, pendingCount: pending.size }),
+    apply(ops, now) {
+      for (const op of ops) {
+        const key = `${op.tp}:${op.sid}`;
+        if (op.del) { deleteCount++; pending.delete(key); }
+        else if (op.at && op.at > now) { postCount++; pending.set(key, { ...op }); }
+        else { postCount++; delivered.push({ ...op, deliveredAt: now }); }
+      }
+    },
+    advanceTo(now) {
+      const due = [...pending.entries()].filter(([, m]) => m.at <= now).sort((a, b) => a[1].at - b[1].at);
+      for (const [k, m] of due) { pending.delete(k); delivered.push({ ...m, deliveredAt: m.at }); }
+      return due.map(([, m]) => m);
+    },
+  };
+}
+
+test('dead-man switch stale_gps: fires all stages with NO board open when phone dies', () => {
+  const broker = makeFakeNtfyBroker();
+  const t0 = atTime(2026, 5, 10, 10, 0);
+  const trip = { id: 'deadman1', by: 'רינה', grp: 'חצב', dest: 'הספרייה', kids: 12, staff: 2, start: t0, r: t0 + 120 * 60000, status: 'out', back: null };
+
+  // On trip start, teacher's phone arms stale_gps dead-man's switch (10m threshold + 2.5m throttle compensation = 12.5m)
+  const armed = POL.rearmStaleGpsDeadman(ORG_A, trip, t0, null, t0, 0, { force: true });
+  assert.equal(armed.armed, true);
+  broker.apply(armed.ops, t0);
+  assert.equal(broker.pending.size, 3);
+
+  // Phone dies immediately. No manager/officer board is open.
+  // Before 10:12:30 -> nothing delivered
+  assert.equal(broker.advanceTo(t0 + 12 * 60000 + 29000).length, 0);
+
+  // At 10:12:30 -> teacher alerted to reopen app
+  const d1 = broker.advanceTo(t0 + 12 * 60000 + 30000);
+  assert.deepEqual(d1.map(m => m.role), ['teacher']);
+  assert.equal(d1[0].tp, POL.topicFor(ORG_A.nt, 'teacher', 'רינה'));
+
+  // At 10:22:30 (+10m) -> manager alerted
+  const d2 = broker.advanceTo(t0 + 22 * 60000 + 30000);
+  assert.deepEqual(d2.map(m => m.role), ['manager']);
+  assert.equal(d2[0].tp, ORG_A.nt + 'm');
+
+  // At 10:32:30 (+20m) -> officer alerted
+  const d3 = broker.advanceTo(t0 + 32 * 60000 + 30000);
+  assert.deepEqual(d3.map(m => m.role), ['officer']);
+  assert.equal(d3[0].tp, ORG_A.nt + 'o');
+});
+
+test('dead-man switch stale_gps: throttled location updates keep pushing alerts back, and return/cancel deletes them', () => {
+  const broker = makeFakeNtfyBroker();
+  const t0 = atTime(2026, 5, 10, 10, 0);
+  const trip = { id: 'deadman2', by: 'רינה', grp: 'חצב', dest: 'הספרייה', kids: 12, staff: 2, start: t0, r: t0 + 120 * 60000, status: 'out', back: null };
+
+  // Initial arm at 10:00
+  let lastRearm = 0;
+  let rearmCount = 0;
+  const init = POL.rearmStaleGpsDeadman(ORG_A, trip, t0, null, t0, lastRearm, { force: true });
+  broker.apply(init.ops, t0);
+  lastRearm = init.armedAt;
+  rearmCount++;
+
+  // Phone writes location every 60s for 20 minutes (10:01..10:20)
+  for (let m = 1; m <= 20; m++) {
+    const now = t0 + m * 60000;
+    assert.equal(broker.advanceTo(now).length, 0, `no false alarm at minute ${m}`);
+    const r = POL.rearmStaleGpsDeadman(ORG_A, trip, now, null, now, lastRearm);
+    if (r.armed) {
+      broker.apply(r.ops, now);
+      lastRearm = r.armedAt;
+      rearmCount++;
+    }
+  }
+  // Throttled: 20 minutes of 60s fixes caused <= 8 re-arms (not 21!)
+  assert.ok(rearmCount <= 8, `re-arming was throttled (rearmCount=${rearmCount})`);
+  assert.equal(broker.delivered.length, 0, 'zero alerts fired while phone kept updating');
+
+  // Return or cancel at 10:21 -> deletes all scheduled stale_gps alerts
+  const cancelAt = t0 + 21 * 60000;
+  broker.apply(POL.cancelStaleGpsDeadman(ORG_A, trip), cancelAt);
+  assert.equal(broker.pending.size, 0);
+
+  // Advance 2 hours -> zero alerts ever fire after return/cancel
+  assert.equal(broker.advanceTo(t0 + 140 * 60000).length, 0);
+  assert.equal(broker.delivered.length, 0);
+});
+
+test('dead-man switch attendance: schedules today+tomorrow idempotently, fires with no board open, and deletes on save', () => {
+  const broker = makeFakeNtfyBroker();
+  const openAt = atTime(2026, 5, 10, 7, 30);
+
+  // App opened at 07:30 -> schedules today (May 10) + tomorrow (May 11)
+  const sched1 = POL.planAttendanceSchedule(ORG_A, null, openAt, { days: 2 });
+  assert.ok(sched1.length > 0);
+  assert.ok(sched1.some(a => a.date === '2026-05-10'));
+  assert.ok(sched1.some(a => a.date === '2026-05-11'));
+  for (const a of sched1) assert.ok(a.at - openAt <= POL.NTFY_MAX_DELAY_MS, 'within ntfy max delay');
+  broker.apply(sched1, openAt);
+  const countAfterFirst = broker.pending.size;
+
+  // Re-opening at 07:45 is idempotent via sequence_id (no duplicate pending alerts)
+  const sched2 = POL.planAttendanceSchedule(ORG_A, null, atTime(2026, 5, 10, 7, 45), { days: 2 });
+  broker.apply(sched2, atTime(2026, 5, 10, 7, 45));
+  assert.equal(broker.pending.size, countAfterFirst);
+
+  // Group חצב saves attendance at 08:30 -> deletes חצב's scheduled alerts for 2026-05-10
+  const dels = POL.cancelAttendanceAlerts(ORG_A, 'חצב', '2026-05-10');
+  assert.equal(dels.length, 2); // teacher + manager for חצב
+  broker.apply(dels, atTime(2026, 5, 10, 8, 30));
+
+  // Nobody has a board open: at 09:00 only רימון teacher fires; at 09:30 only רימון manager fires
+  const at900 = broker.advanceTo(atTime(2026, 5, 10, 9, 0));
+  assert.deepEqual(at900.map(m => `${m.grp}:${m.role}`), ['רימון:teacher']);
+  const at930 = broker.advanceTo(atTime(2026, 5, 10, 9, 30));
+  assert.deepEqual(at930.map(m => `${m.grp}:${m.role}`), ['רימון:manager']);
+  assert.ok(!broker.delivered.some(m => m.grp === 'חצב'), 'cancelled group received zero alerts');
+
+  // Tomorrow (2026-05-11) alerts are still armed for both groups
+  assert.ok([...broker.pending.values()].some(m => m.date === '2026-05-11' && m.grp === 'חצב'));
+});
+
+test('no duplicate when a live board is also open: dead-man switch and live-board share exact sequence_ids', () => {
+  const t0 = atTime(2026, 5, 10, 8, 0);
+  const trip = { id: 'sharedsid1', by: 'רינה', grp: 'חצב', dest: 'הספרייה', kids: 12, staff: 2, start: t0, r: t0 + 180 * 60000, status: 'out', back: null };
+  const loc = { id: 'sharedsid1', lat: 32.7, lng: 35.4, acc: 10, at: t0 };
+
+  const gpsDeadman = POL.planStaleGpsDeadman(ORG_A, trip, t0, null, t0);
+  const attDeadman = POL.planAttendanceSchedule(ORG_A, null, t0, { days: 1 });
+  const armedSids = new Set([...gpsDeadman.map(a => a.sid), ...attDeadman.map(a => a.sid)]);
+
+  // Live board evaluates at 09:35 (all stale_gps & attendance stages would be due)
+  const evalTime = atTime(2026, 5, 10, 9, 35);
+  const liveAll = POL.evaluateEscalations({ org: ORG_A, trips: [trip], locs: [loc], attendance: { date: '2026-05-10', completedGroups: [] }, now: evalTime });
+  const gpsLiveSids = liveAll.all.filter(a => a.policy === 'stale_gps').map(a => a.sid);
+  const attLiveSids = liveAll.all.filter(a => a.policy === 'attendance').map(a => a.sid);
+  assert.deepEqual(gpsLiveSids, gpsDeadman.map(a => a.sid), 'stale_gps shares exact sequence_ids');
+  assert.deepEqual(new Set(attLiveSids), new Set(attDeadman.map(a => a.sid)), 'attendance shares exact sequence_ids');
+
+  // With armedSids present, live board produces ZERO duplicate ntfy sends
+  const liveDedup = POL.evaluateEscalations({ org: ORG_A, trips: [trip], locs: [loc], attendance: { date: '2026-05-10', completedGroups: [] }, now: evalTime, armedSids });
+  assert.equal(liveDedup.due.filter(a => a.policy === 'stale_gps' || a.policy === 'attendance').length, 0);
+});

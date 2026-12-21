@@ -279,6 +279,40 @@ test('fake-time escalations dispatch to teacher, manager, and officer via ntfy +
   assert.equal(later.length, 3, 'earlier teacher steps were deduplicated');
 });
 
+test('dead-man switch E2E: trip start arms stale_gps, native bridge hook throttles & re-arms, return & attendance save DELETE', async () => {
+  const tPosts = () => T.net.ntfy.filter(r => r.method === 'POST').map(r => JSON.parse(r.body));
+  const tDels = () => T.net.ntfy.filter(r => r.method === 'DELETE').map(r => r.url);
+  const tid = await T.evaluate(() => getTrip().id);
+
+  // 1) Trip start already armed stale_gps dead-man's switch (teacher, manager, officer) with delay & sequence_id
+  await until(() => tPosts().filter(a => a.sequence_id?.includes('-gps-' + tid)).length >= 3, 'trip start armed 3 stale_gps stages');
+  const armed = tPosts().filter(a => a.sequence_id?.includes('-gps-' + tid));
+  assert.ok(armed.every(a => Number(a.delay) > Math.floor(Date.now() / 1000)), 'stale_gps stages scheduled with future ntfy delay');
+
+  // 2) Android TripLocationService bridge hook: immediate update within throttle window is throttled
+  const now = Date.now();
+  const rThrottled = await T.evaluate(({ id, now }) => GanimAlerts.onNativeLocationSaved(oid, id, now + 30000, now + 30000), { id: tid, now });
+  assert.equal(rThrottled.throttled, true);
+  assert.equal(rThrottled.armed, false);
+
+  // After throttle window (+3m), native bridge hook re-arms (DELETE + POST with pushed-back delay)
+  const delBefore = tDels().length;
+  const rRearmed = await T.evaluate(({ id, now }) => GanimAlerts.onNativeLocationSaved(oid, id, now + 180000, now + 180000), { id: tid, now });
+  assert.equal(rRearmed.armed, true);
+  await until(() => tDels().length >= delBefore + 3, 're-arm sent DELETE for previous stale_gps sequence_ids');
+
+  // 3) Attendance dead-man's switch: cancelAttendance sends DELETE for group's sequence_ids
+  const delAttBefore = tDels().length;
+  await T.evaluate(() => GanimAlerts.cancelAttendance('חצב', '2026-05-10'));
+  await until(() => tDels().filter(u => u.includes('-att-2026-05-10')).length >= 2, 'attendance save deleted group sequence_ids');
+  assert.ok(tDels().length >= delAttBefore + 2);
+
+  // 4) Cancelling/ending the trip deletes all stale_gps sequence_ids
+  const delEndBefore = tDels().length;
+  await T.evaluate(() => cancelAlerts(getTrip()));
+  await until(() => tDels().length >= delEndBefore + 3, 'trip end deleted stale_gps sequence_ids');
+});
+
 test('no uncaught page errors', () => {
   assert.deepEqual(errors, []);
   return Promise.all([M1?.ctx.close(), M2?.ctx.close(), K?.ctx.close(), T?.ctx.close()]);
