@@ -390,9 +390,9 @@ function ring() {
   if (!t.top) {
     const f = fr(t.w), fb = f.getBoundingClientRect(), k = fb.width / (f.clientWidth || 1);
     const vh = f.contentWindow.innerHeight, hit = t.el.ownerDocument.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-    const out = b.top < 60 || b.bottom > vh - 90 || !(hit && (hit === t.el || t.el.contains(hit) || hit.contains(t.el)));
+    const out = t.w === 'w' ? b.top < 0 || b.bottom > vh : b.top < 60 || b.bottom > vh - 90 || !(hit && (hit === t.el || t.el.contains(hit) || hit.contains(t.el)));
     if (G.seen !== t.el) { G.seen = t.el; G.tries = 0; }
-    if (out && t.w !== 'w' && G.tries < 2 && Date.now() - G.st > 900) { G.tries++; G.st = Date.now(); t.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    if (out && G.tries < 2 && Date.now() - G.st > 900) { G.tries++; G.st = Date.now(); t.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
     b = { left: fb.left + b.left * k, top: fb.top + b.top * k, width: b.width * k, height: b.height * k };
     if (b.top + b.height < fb.top || b.top > fb.bottom) { r.style.display = 'none'; return; }
   }
