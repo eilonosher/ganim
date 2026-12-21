@@ -392,7 +392,8 @@ test('GPS: on a trip her phone sends where the group is; the manager and the off
   await M.tap('[data-tab="dash"]'); await screenIs(M, 'dash');
   await until(() => M.locator('.lmk', { hasText: 'חצב' }).count(), 'on the manager\'s map');
   await M.locator('.lmk', { hasText: 'חצב' }).click();
-  assert.match(plain(await M.locator('.lpop').innerText()), /12 ילדים · גננת: שירה[\s\S]*היער[\s\S]*המיקום עודכן/);
+  assert.match(plain(await M.locator('.lpop').innerText()), /גננת: שירה[\s\S]*היער[\s\S]*המיקום עודכן/);
+  assert.doesNotMatch(plain(await M.locator('.lmap').innerText()), /ילד/, 'no children on the map');
   await K.tap('[data-ktab="dash"]'); await screenIs(K, 'kabat');
   await until(() => K.locator('.lmk', { hasText: 'חצב' }).count(), 'on the officer\'s map');
   // she walks on: the new place follows by itself
@@ -408,6 +409,17 @@ test('GPS: on a trip her phone sends where the group is; the manager and the off
   assert.equal(await put(G, { names: ['יוסי'] }), 'permission-denied', 'nothing else is stored');
   assert.equal(await put(G, { lat: 'x' }), 'permission-denied');
   assert.equal(await put(M), 'permission-denied', 'a manager does not write a place either');
+  // the trip card and the pin say how fresh the place is
+  for (const p of [M, K]) await until(async () => /המיקום עודכן (עכשיו|לפני)/.test(plain(await p.locator('.gc', { hasText: 'היער' }).innerText())) && await p.locator('.lmk:not(.old)', { hasText: 'חצב' }).count(), 'fresh on the card and the pin');
+  // her phone stops sending (no signal, or the screen went off): 11 minutes later both boards say since when, in grey
+  await ctx.setOffline(true);
+  const skip = (p, ms) => p.evaluate(ms => { window.__now ||= Date.now; Date.now = () => window.__now() + ms; render(); }, ms);
+  for (const p of [M, K]) {
+    await skip(p, 11 * 60000);
+    await until(async () => /המיקום לא מתעדכן · עודכן ב-\d\d:\d\d/.test(plain(await p.locator('.gc', { hasText: 'היער' }).innerText())) && await p.locator('.lmk.old', { hasText: 'עודכן ב-' }).count(), 'went quiet: since when, in grey');
+    await skip(p, 0);
+  }
+  await ctx.setOffline(false);
   // back: off the map, and her phone can no longer write it
   await G.tap('#back'); await screenIs(G, 'done');
   await until(async () => (await where(M)) === null, 'the place is deleted on return');

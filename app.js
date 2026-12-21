@@ -1100,10 +1100,11 @@ function doneScreen() {
 
 const isLate = (t, now = Date.now()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + GRACE;
 const missing = t => t.status === 'back' && t.back != null && t.back < t.kids;
-const tripCard = (t, now = Date.now()) => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
+const tripCard = (t, now = Date.now(), l) => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
     <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
     <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
       : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
+    ${l === undefined ? '' : l ? (f => `<div class="gl ${f.old ? 'old' : ''}">${I.pin}<span>${f.txt}</span></div>`)(locAge(l.at, now)) : `<div class="gl none">${I.pin}<span>עוד אין מיקום מהטלפון</span></div>`}
   </article>`;
 const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
 // ---------- dashboards: numbers, filters and a colored tile for every class ----------
@@ -1199,11 +1200,13 @@ const leaflet = () => LF ||= new Promise((ok, no) => {
   document.head.appendChild(js);
 });
 const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 60 ? `לפני ${m} דקות` : m < 120 ? 'לפני שעה' : `לפני ${Math.floor(m / 60)} שעות`; };
+// how fresh a group's place is: minutes while it is live, the exact time once it is older than 10 minutes
+const locAge = (at, now = Date.now()) => now - at > STALE ? { old: true, txt: `המיקום לא מתעדכן · עודכן ב-${hhmm(at)}`, short: `עודכן ב-${hhmm(at)}` } : { old: false, txt: `המיקום עודכן ${ago(at, now)}`, short: ago(at, now) };
 // the open trips of one place, with where they are and those whose phone sent nothing yet
 function spots(p, ts, ls, now) {
   const at = new Map((ls || []).map(l => [l.id, l])), out = (ts || []).filter(t => t.status === 'out');
   const name = t => t.grp ? grpLabel(t.grp, t.age) : t.by;
-  const one = t => ({ id: p.oid + '/' + t.id, name: name(t), place: p.name || '', by: t.by, kids: t.kids, dest: t.dest, late: isLate(t, now) });
+  const one = t => ({ id: p.oid + '/' + t.id, name: name(t), place: p.name || '', by: t.by, dest: t.dest, late: isLate(t, now) });
   return {
     on: out.filter(t => at.has(t.id)).map(t => { const l = at.get(t.id); return { ...one(t), lat: l.lat, lng: l.lng, acc: l.acc, at: l.at, old: now - l.at > STALE }; }),
     none: out.filter(t => !at.has(t.id)).map(one),
@@ -1221,8 +1224,8 @@ function mapHtml(sp, many) {
 const MAP = { el: null, m: null, L: null, mk: new Map(), keys: '', items: [], many: false };
 const mTone = x => x.late ? 'late' : x.old ? 'old' : 'out';
 const mPop = (x, now) => `<div class="lpop" dir="rtl"><b>${esc(x.name)}</b>${MAP.many ? `<small>${esc(x.place)}</small>` : ''}
-  <span>${x.kids} ילדים · גננת: ${esc(x.by)}</span><span>יעד: ${esc(x.dest)}</span>
-  <span class="t ${mTone(x)}">${x.late ? 'מאחרים לחזור · ' : ''}המיקום עודכן ${ago(x.at, now)}</span>
+  <span>גננת: ${esc(x.by)}</span><span>יעד: ${esc(x.dest)}</span>
+  <span class="t ${mTone(x)}">${x.late ? 'מאחרים לחזור · ' : ''}${locAge(x.at, now).txt}</span>
   <button type="button" class="link" data-nav="${x.lat},${x.lng}">${I.pin}ניווט לשם</button></div>`;
 function mapFit() {
   const { m, L, items } = MAP;
@@ -1260,7 +1263,7 @@ async function mapMount(items, many) {
     seen.add(x.id);
     // groups in the same spot are stacked one above the other, so each can be tapped
     const spot = x.lat.toFixed(4) + ',' + x.lng.toFixed(4), o = at.get(spot) || 0; at.set(spot, o + 1);
-    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><b>${esc(x.name)}</b></div>`;
+    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><span class="lt"><b>${esc(x.name)}</b><small>${locAge(x.at, now).short}</small></span></div>`;
     let k = MAP.mk.get(x.id);
     if (!k) {
       k = { m: L.marker([x.lat, x.lng], { icon: L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] }), title: x.name, riseOnHover: true }).addTo(MAP.m).bindPopup('', { closeButton: true, autoPanPadding: [20, 20] }),
@@ -1301,7 +1304,7 @@ function dashScreen() {
       <div class="cols"><div>
       <h2 class="dh2">${(cfg?.g || []).length ? GW.many : 'מצב'}</h2>${shown.length ? `<section class="rl" id="grpBoard">${shown.map(([u, i]) => unitRow(u, i)).join('')}</section>` : '<p class="hint" id="grpBoard">אין כיתות שמתאימות לסינון</p>'}
       </div><div>
-      ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}` : ''}
+      ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now, (locs || []).find(l => l.id === t.id) || null)).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}
       </div></div>` : ''}
     </div>${tabs('dash')}`);
@@ -1401,7 +1404,7 @@ function kabatScreen() {
       ${filterHtml(us, f, places)}
       ${!shown.length ? '<p class="hint">אין כיתות שמתאימות לסינון</p>' : `<div class="cols">${list.map(p => { const mine = shown.filter(([u]) => u.pid === p.oid && (!compact || u.st !== 'in')), x = all.find(y => y.p === p);
         return `<div class="pl"><h2 class="dh2">${esc(p.name)}${p.phone && p.owner !== uid ? ` <small>טלפון: <span dir="ltr">${esc(telShow(p.phone))}</span></small>` : ''}</h2>
-          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}${mine.some(([u]) => u.miss.length) ? `<section class="rl">${mine.flatMap(([u]) => u.miss).map(backRow).join('')}</section>` : ''}${mgrWa(p, mine.map(([u]) => u), now)}`}</div>`; }).join('')}</div>
+          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now, (locs[p.oid] || []).find(l => l.id === t.id) || null)).join('')}${mine.some(([u]) => u.miss.length) ? `<section class="rl">${mine.flatMap(([u]) => u.miss).map(backRow).join('')}</section>` : ''}${mgrWa(p, mine.map(([u]) => u), now)}`}</div>`; }).join('')}</div>
       ${calm ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>${calm === 1 ? 'עוד גן אחד: כולם בגן' : `עוד ${calm} גנים ומעונות: כולם בגן`}</b><span>לוחצים על ריבוע ירוק, או על "במעון", כדי לראות אותם</span></div></div></section>` : ''}`}`}`;
   };
   // a class is late or came back short: one tap opens WhatsApp to the place's manager, with what happened

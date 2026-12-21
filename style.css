@@ -346,7 +346,7 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .lmk{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 7px - var(--o,0) * 40px));display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;background:#fff;border:2px solid var(--k);box-shadow:0 3px 10px rgba(17,24,39,.25);white-space:nowrap;cursor:pointer;direction:rtl;--k:var(--warn)}
 .lmk:after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:7px solid transparent;border-top-color:var(--k);border-bottom:0}
 .lmk i{width:24px;height:24px;border-radius:50%;background:var(--k);color:#fff;display:grid;place-items:center;font-size:14px;font-style:normal}
-.lmk b{font-size:13px;font-weight:700;color:var(--ink)}
+.lmk .lt{display:flex;flex-direction:column;line-height:1.15}.lmk b{font-size:13px;font-weight:700;color:var(--ink)}.lmk small{font-size:11px;color:var(--muted)}.lmk.old small{color:#374151;font-weight:700}
 .lmk.late{--k:var(--bad);animation:lp 1.6s infinite}.lmk.old{--k:#6b7280;opacity:.85}
 @keyframes lp{50%{box-shadow:0 0 0 6px rgba(190,18,60,.25),0 3px 10px rgba(17,24,39,.25)}}
 .lpop{display:flex;flex-direction:column;gap:2px;font-family:Rubik,Arial,sans-serif;font-size:14px;min-width:170px}
@@ -355,5 +355,8 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .lpop .link{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:0;font-size:14px}
 .lfit{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:8px;padding:7px 10px;background:#fff;color:var(--brand-ink);box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
 .mlgd{margin-top:8px}.mdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--warn);vertical-align:-1px}.mdot.late{background:var(--bad)}.mdot.old{background:#6b7280}
-.lmap.dense .lmk:not(.late) b{display:none}.lmap.dense .lmk:not(.late){padding:3px}
-.lmap.dense .lmk:not(.late):hover b{display:block}
+.lmap.dense .lmk:not(.late):not(.old) .lt{display:none}.lmap.dense .lmk:not(.late):not(.old){padding:3px}
+.lmap.dense .lmk:not(.late):not(.old):hover .lt{display:flex}
+.gl{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--muted)}.gl svg{width:16px;height:16px;flex:none}
+.gl.old{color:#374151;font-weight:700;background:#e5e7eb;border-radius:8px;padding:6px 8px}
+.gc.late .gl.old{color:var(--bad);background:#fff}

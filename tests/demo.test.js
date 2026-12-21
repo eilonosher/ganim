@@ -52,8 +52,10 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   const at = () => F('m').locator('.lmk', { hasText: 'בוגרים' }).boundingBox();
   const b0 = await at();
   await F('m').locator('.lmk', { hasText: 'בוגרים' }).click();
-  assert.match(await F('m').locator('.lpop').innerText(), /12 ילדים · גננת: רינה[\s\S]*בריכת הדגים[\s\S]*המיקום עודכן/);
-  await F('m').locator('.leaflet-popup-close-button').click();
+  assert.match(await F('m').locator('.lpop').innerText(), /גננת: רינה[\s\S]*בריכת הדגים[\s\S]*המיקום עודכן/);
+  assert.doesNotMatch(await F('m').locator('.lmap').innerText(), /ילד/, 'no children on the map');
+  assert.match(await F('k').locator('.lmk.old').first().innerText(), /עודכן ב-\d\d:\d\d/, 'a quiet phone shows since when');
+  await F('m').locator('.leaflet-popup-close-button').dispatchEvent('click');
   assert.ok(await until(async () => { const b = await at(); return b && b0 && Math.hypot(b.x - b0.x, b.y - b0.y) > 1; }, 12000), 'her group moves on the map');
 
   await F('t').locator('#resend').click();
