@@ -191,8 +191,8 @@ const demoGeo = () => ({
 function geoSend(force) {
   const t = getTrip(), now = Date.now();
   if (!t || t.id !== geo.tid || !geo.last || !fb?.user() || !oid) return;
-  // a fix the phone has not renewed is not sent again as new: the boards then show it as old
-  if (now - geo.last.t > 2 * GEO_EVERY) return geo.ask?.();
+  // a fix the phone has not renewed keeps its own time, so the boards show it as old; a fresh one is asked for
+  if (now - geo.last.t > 2 * GEO_EVERY) geo.ask?.();
   const moved = geo.prev && metres(geo.prev, geo.last) > 40 && now - geo.sent > 15000;
   if (!force && now - geo.sent < GEO_EVERY && !moved) return;
   geo.sent = now; geo.prev = { ...geo.last };
@@ -200,7 +200,7 @@ function geoSend(force) {
   // the trip itself may not be in the database yet (weak signal): try again soon, then less often
   const again = () => { if (geo.tid !== t.id) return; geo.sent = 0; clearTimeout(geo.re); geo.re = setTimeout(() => geoSend(true), Math.min(60000, 3000 * 2 ** geo.fail++)); };
   if ((LS.get('fbq') || []).some(q => q.tid === t.id && q.op === 'put')) return again();
-  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: now, uid: fb.user().uid }).then(() => { geo.fail = 0; }, again);
+  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: Math.min(now, geo.last.t), uid: fb.user().uid }).then(() => { geo.fail = 0; }, again);
 }
 async function awake(on) {
   try {
