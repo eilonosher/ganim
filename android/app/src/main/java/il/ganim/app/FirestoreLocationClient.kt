@@ -65,7 +65,13 @@ class FirestoreLocationClient(
     }
 
     fun checkTripStatus(session: TripSession): TripRemoteStatus {
-        val (code, body) = sendRequest("GET", tripDocumentUrl(session), session.idToken, null)
+        var (code, body) = sendRequest("GET", tripDocumentUrl(session), session.idToken, null)
+        if (code == 401 && session.refreshToken.isNotEmpty() && session.apiKey.isNotEmpty()) {
+            val newToken = refreshIdToken(session) ?: return TripRemoteStatus.ERROR
+            val retried = sendRequest("GET", tripDocumentUrl(session), newToken, null)
+            code = retried.first
+            body = retried.second
+        }
         return when (code) {
             200 -> {
                 try {
