@@ -31,9 +31,16 @@ async function until(fn, what, ms = 20000) {
   assert.fail('timed out: ' + what);
 }
 
-async function openPhone(url = BASE, { androidBridge = false } = {}) {
+async function openPhone(url = BASE, { androidBridge = false, ntfyLog = null } = {}) {
   const ctx = await browser.newContext({ ...devices['Pixel 5'], serviceWorkers: 'block', reducedMotion: 'reduce' });
-  await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
+  await ctx.route(/ntfy\.sh/, r => {
+    if (ntfyLog) {
+      let body = null;
+      try { body = r.postDataJSON(); } catch {}
+      ntfyLog.push({ method: r.request().method(), url: r.request().url(), body });
+    }
+    return r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } });
+  });
   await ctx.route(/wa\.me|whatsapp/, r => r.fulfill({ body: 'whatsapp', contentType: 'text/html' }));
   await ctx.route(/tile\.openstreetmap\.org/, r => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
   if (androidBridge) {
@@ -119,7 +126,8 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   await screenIs(M, 'dash');
 
   // 2. Teacher opens invite inside the Android APK WebView
-  const T = await openPhone(inv, { androidBridge: true });
+  const tNtfy = [];
+  const T = await openPhone(inv, { androidBridge: true, ntfyLog: tNtfy });
   await screenIs(T, 'pick');
   await T.locator('.name', { hasText: 'שירה' }).first().tap();
   await screenIs(T, 'home');
@@ -146,6 +154,19 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   assert.match(s.tripId, /^[a-z0-9]{8,40}$/);
   assert.ok(s.uid && s.idToken && s.projectId === 'gan-tiyulim-db');
   assert.equal(s.firestoreOrigin, 'http://127.0.0.1:8085');
+
+  // Stale-GPS dead-man's switch arm spec passed from GanimAlerts.getStaleGpsArmSpec to native service
+  assert.ok(s.staleGpsArm, 'startTrip must include staleGpsArm spec');
+  assert.equal(s.staleGpsArm.ntfyBase, 'https://ntfy.sh/');
+  assert.ok(s.staleGpsArm.throttleMs >= 30000, 'throttleMs passed to native');
+  assert.ok(Array.isArray(s.staleGpsArm.dels) && s.staleGpsArm.dels.length >= 2, 'dels passed to native');
+  assert.ok(Array.isArray(s.staleGpsArm.posts) && s.staleGpsArm.posts.length >= 2, 'posts passed to native');
+  assert.ok(s.staleGpsArm.posts.every(p => p.sid.includes('-gps-' + s.tripId) && p.at > s.staleGpsArm.refAt), 'posts have trip stale_gps sids and future timestamps');
+
+  // Single owner (native): WebView must NOT double-arm stale_gps alerts to ntfy
+  await sleep(400);
+  const webviewStalePosts = tNtfy.filter(r => r.method === 'POST' && r.body?.sequence_id?.includes('-gps-' + s.tripId));
+  assert.equal(webviewStalePosts.length, 0, 'WebView must not double-arm stale_gps when Android bridge is active');
 
   // Wait until the trip document is written to Firestore before native REST PATCH
   await until(async () => (await M.locator('.gc').count()) >= 1, 'trip visible on manager board');
@@ -197,6 +218,11 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   assert.equal(stopCall.data.drop, true);
   assert.equal(stopCall.data.tripId, s.tripId);
 
+  // Single owner (native): WebView must NOT send duplicate stale_gps DELETEs on return
+  await sleep(300);
+  const webviewStaleDels = tNtfy.filter(r => r.method === 'DELETE' && r.url.includes('-gps-' + s.tripId));
+  assert.equal(webviewStaleDels.length, 0, 'WebView must not duplicate stale_gps DELETEs on return when native owns tracking');
+
   // Pin disappears from manager's map
   await until(async () => (await M.locator('.lmk').count()) === 0, 'pin removed after return');
 
@@ -234,6 +260,10 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
     return calls.find(c => c.fn === 'stopTrip') || null;
   }, 'stopTrip called on cancel');
   assert.equal(stopCall2.data.drop, true);
+  assert.ok(s2.staleGpsArm && s2.staleGpsArm.dels.length >= 2, 'second trip also passes staleGpsArm');
+  await sleep(300);
+  const webviewStaleDels2 = tNtfy.filter(r => r.method === 'DELETE' && r.url.includes('-gps-' + s2.tripId));
+  assert.equal(webviewStaleDels2.length, 0, 'WebView must not duplicate stale_gps DELETEs on cancel when native owns tracking');
 
   await until(async () => (await M.locator('.lmk').count()) === 0, 'pin removed after cancel');
   assert.equal((await restPatchLoc(s2, { lat: 32.72, lng: 35.46 })).status, 403, 'cannot write location after cancel');

@@ -35,6 +35,9 @@ class TripLocationService : Service() {
         const val EXTRA_SESSION_JSON = "session_json"
         const val EXTRA_DROP_LOC = "drop_loc"
 
+        internal const val LOCATION_MIN_TIME_MS = 15_000L
+        internal const val LOCATION_MIN_DISTANCE_M = 0f
+
         private const val CHANNEL_ID = "ganim_trip_location"
         private const val NOTIF_ID = 4101
         private const val HEARTBEAT_SEC = 20L
@@ -79,6 +82,7 @@ class TripLocationService : Service() {
     }
 
     private val client = FirestoreLocationClient()
+    private val deadman = StaleGpsRearmer()
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private var heartbeat: ScheduledFuture<*>? = null
 
@@ -193,15 +197,24 @@ class TripLocationService : Service() {
         }
         ServiceCompat.startForeground(this, NOTIF_ID, notif, fgType)
 
+        val sameTrip = session?.oid == newSession.oid && session?.tripId == newSession.tripId
         isRunning = true
         session = newSession
-        latestFix = null
-        lastSentFix = null
-        lastSentAtMs = 0L
+        if (!sameTrip) {
+            latestFix = null
+            lastSentFix = null
+            lastSentAtMs = 0L
+            deadman.reset()
+        }
         lastTokenRefreshMs = System.currentTimeMillis()
         failCount = 0
         nextRetryAtMs = 0L
         emitStatus("wait")
+
+        if (!sameTrip && newSession.staleGpsArm != null) {
+            val spec = newSession.staleGpsArm
+            worker.execute { deadman.rearmIfDue(spec, spec.refAtMs, System.currentTimeMillis(), force = true) }
+        }
 
         registerLocationUpdates()
 
@@ -237,7 +250,7 @@ class TripLocationService : Service() {
         for (p in providers) {
             try {
                 if (!lm.allProviders.contains(p)) continue
-                lm.requestLocationUpdates(p, 15_000L, 10f, locationListener, Looper.getMainLooper())
+                lm.requestLocationUpdates(p, LOCATION_MIN_TIME_MS, LOCATION_MIN_DISTANCE_M, locationListener, Looper.getMainLooper())
                 subscribed++
                 val last = lm.getLastKnownLocation(p)
                 if (last != null && now - last.time <= 120_000L) {
@@ -299,6 +312,10 @@ class TripLocationService : Service() {
                 failCount = 0
                 nextRetryAtMs = 0L
                 emitStatus("on")
+                s.staleGpsArm?.let { spec ->
+                    val writtenAtMs = LocationThrottle.clampAt(fix.timeMs, now)
+                    deadman.rearmIfDue(spec, writtenAtMs, now, force = false)
+                }
             }
             is LocationWriteResult.Forbidden -> {
                 val activeSession = if (res.refreshedToken != null) {
@@ -356,11 +373,16 @@ class TripLocationService : Service() {
                 try {
                     client.deleteLocation(toDelete)
                 } catch (_: Exception) {
+                }
+                try {
+                    toDelete.staleGpsArm?.let { deadman.cancel(it) }
+                } catch (_: Exception) {
                 } finally {
                     stopSelf()
                 }
             }
         } else {
+            deadman.reset()
             stopSelf()
         }
     }

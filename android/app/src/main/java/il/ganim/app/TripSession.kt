@@ -15,6 +15,7 @@ data class TripSession(
     val authOrigin: String,
     val dest: String = "",
     val grp: String = "",
+    val staleGpsArm: StaleGpsArmSpec? = null,
 ) {
     companion object {
         private val ID_REGEX = Regex("^[a-z0-9]{8,40}$")
@@ -49,6 +50,8 @@ data class TripSession(
             if (!isAllowedFirestoreOrigin(firestoreOrigin, allowLocalhost)) return null
             if (!isAllowedAuthOrigin(authOrigin, allowLocalhost)) return null
 
+            val staleGpsArm = StaleGpsArmSpec.fromJson(obj.optJSONObject("staleGpsArm"), allowLocalhost = allowLocalhost)
+
             return TripSession(
                 oid = oid,
                 tripId = tripId,
@@ -61,6 +64,7 @@ data class TripSession(
                 authOrigin = authOrigin,
                 dest = dest,
                 grp = grp,
+                staleGpsArm = staleGpsArm,
             )
         }
 

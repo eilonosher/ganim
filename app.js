@@ -230,7 +230,9 @@ function nativeStart(t) {
     if (!geo.native || geo.tid !== t.id || document.hidden) return;
     if (!oid || !s) return retry();
     try {
-      ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s }));
+      const staleGpsArm = globalThis.GanimAlerts?.getStaleGpsArmSpec?.(oid, t.id, t.start || Date.now()) || null;
+      if (staleGpsArm?.posts?.length) markArmedSids(oid, staleGpsArm.posts.map(p => p.sid));
+      ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s, ...(staleGpsArm ? { staleGpsArm } : {}) }));
       geo.fail = 0;
       const st = ng.getStatus?.();
       if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
@@ -499,11 +501,21 @@ function scheduleAlerts(t, now = Date.now()) {
   const planned = POL.planTripLateAlerts(orgForPolicies(), t, cfg?.alerts, now);
   const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
   if (ntfyItems.length) queueAlerts(ntfyItems);
-  rearmStaleGps(t, t.start || now, now, true);
+  // In the Android APK, TripLocationService is the single owner of stale_gps dead-man's switch re-arming.
+  if (!nativeGeo()) rearmStaleGps(t, t.start || now, now, true);
 }
 const cancelAlerts = t => {
   const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
   if (dels.length) queueAlerts(dels);
+  if (nativeGeo() && geo.native) {
+    const o = orgForPolicies();
+    if (o.oid && t) {
+      const staleDels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
+      LS.set(`gpsArm:${o.oid}:${t.id || POL.tripKey(t)}`, null);
+      markArmedSids(o.oid, [], staleDels.map(d => d.sid));
+    }
+    return;
+  }
   cancelStaleGps(t);
 };
 // Bridge hook for native Android TripLocationService (PR #11) and attendance completion callers.
@@ -523,11 +535,14 @@ globalThis.GanimAlerts = {
     const t = getTrip();
     if (!o.oid || !o.nt || !t || (targetOid && targetOid !== o.oid) || (tripId && t.id !== tripId)) return null;
     const throttleMs = POL.staleRearmThrottleMs(o.alerts);
+    const refAt = locAt || now;
     return {
       ntfyBase: NTFY,
       throttleMs,
+      refAt,
+      click: appLink(),
       dels: POL.cancelStaleGpsDeadman(o, t, o.alerts),
-      posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, locAt || now, o.alerts, now, { throttleMs }),
+      posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, refAt, o.alerts, now, { throttleMs }),
     };
   },
   cancelStaleGps: t => cancelStaleGps(t || getTrip()),

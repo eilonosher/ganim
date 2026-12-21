@@ -38,4 +38,35 @@ class LocationThrottleTest {
         // Moved ~111m after 20s -> send
         assertTrue(LocationThrottle.shouldSend(moved, a, t0, t0 + 20_000L))
     }
+
+    @Test
+    fun stationaryHeartbeatAdvancesAtEveryIntervalWhileFixesArrive() {
+        assertEquals(15_000L, TripLocationService.LOCATION_MIN_TIME_MS)
+        assertEquals(0f, TripLocationService.LOCATION_MIN_DISTANCE_M, 0f)
+
+        val t0 = 1_700_000_000_000L
+        var lastSentFix: LocationFix? = null
+        var lastSentAt = 0L
+        val writtenAts = mutableListOf<Long>()
+
+        // Simulate stationary phone receiving fixes every 15s for 135s
+        for (sec in 0..135 step 15) {
+            val now = t0 + sec * 1000L
+            val fix = LocationFix(32.70000, 35.44000, 10f, now)
+            if (LocationThrottle.shouldSend(fix, lastSentFix, lastSentAt, now)) {
+                writtenAts.add(LocationThrottle.clampAt(fix.timeMs, now))
+                lastSentFix = fix
+                lastSentAt = now
+            }
+        }
+
+        // Expect writes at t0, t0+60s, t0+120s with strictly advancing `at`
+        assertEquals(listOf(t0, t0 + 60_000L, t0 + 120_000L), writtenAts)
+
+        // Heartbeat firing between fixes (fix arrived at +135s, heartbeat at +185s) also writes fresh `at`
+        val fixAt135 = LocationFix(32.70000, 35.44000, 10f, t0 + 135_000L)
+        val heartbeatNow = t0 + 185_000L
+        assertTrue(LocationThrottle.shouldSend(fixAt135, lastSentFix, lastSentAt, heartbeatNow))
+        assertEquals(t0 + 135_000L, LocationThrottle.clampAt(fixAt135.timeMs, heartbeatNow))
+    }
 }
