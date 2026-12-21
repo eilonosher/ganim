@@ -12,7 +12,7 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Rubik,Heebo,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:17px;line-height:1.4;-webkit-font-smoothing:antialiased}
 body{overflow-wrap:anywhere}
 main{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
-body[data-screen=home] main,body[data-screen=trip] main,body[data-screen=done] main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+body[data-screen=home] main,body[data-screen=trip] main,body[data-screen=done] main,body[data-screen=att]:has(.dock) main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
 body:has(.tabs) main{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 svg{width:1em;height:1em;flex:none}
 button{font-family:inherit}
@@ -362,3 +362,41 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .gl{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--muted)}.gl svg{width:16px;height:16px;flex:none}
 .gl.old{color:#374151;font-weight:700;background:#e5e7eb;border-radius:8px;padding:6px 8px}
 .gc.late .gl.old{color:var(--bad);background:#fff}
+
+/* daily named attendance */
+.att-card{width:100%;display:flex;align-items:center;gap:12px;text-align:right;background:#fff;border:1.5px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:12px;cursor:pointer;color:var(--ink);font:inherit;box-shadow:var(--shadow)}
+.att-card:active{background:var(--field)}
+.att-card.ok{border-color:var(--ok-line);background:var(--ok-soft)}
+.att-card.warn{border-color:var(--warn-line);background:var(--warn-soft)}
+.att-card>span:not(.chi){flex:1;min-width:0}
+.att-card b{display:block;font-size:15.5px;font-weight:700}
+.att-card small{display:block;font-size:13.5px;color:var(--muted);margin-top:2px}
+.att-note{margin:-6px 0 14px;font-size:13.5px;color:var(--ok);font-weight:500;line-height:1.4}
+.att-grps{margin-bottom:12px}
+.att-grps .adot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-inline-end:6px;vertical-align:1px}
+.att-grps button.on .adot{background:#fff}
+.att-sum.done{border-color:var(--ok-line);background:var(--ok-soft)}
+.att-counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.ac{background:var(--field);border-radius:var(--rs);padding:8px 6px;text-align:center}
+.att-sum.done .ac{background:rgba(255,255,255,.75)}
+.ac b{display:block;font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}
+.ac span{font-size:12.5px;color:var(--muted)}
+.ac.in b{color:var(--ok)}.ac.out b{color:var(--bad)}
+.att-st{display:flex;align-items:center;gap:6px;margin:0;font-size:14px;color:var(--muted)}
+.att-sum.done .att-st{color:var(--ok);font-weight:600}
+.att-all{margin:12px 0 0;min-height:44px;font-size:15.5px}
+.att-list{padding:0 12px}
+.att-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);min-width:0}
+.att-row:first-child{border-top:0}
+.att-name{flex:1;min-width:0;font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-btns{display:flex;align-items:center;gap:6px;flex:none}
+.att-b{min-height:40px;padding:6px 10px;border-radius:999px;border:1.5px solid #d1d5db;background:#fff;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.att-b svg{width:15px;height:15px}
+.att-b.in.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.att-b.out.on{background:var(--bad);border-color:var(--bad);color:#fff}
+.att-rm{width:34px;height:34px;border-radius:50%;border:0;background:var(--field);color:var(--bad);display:grid;place-items:center;cursor:pointer;flex:none;font-size:14px}
+button.rr.att-mgr{width:100%;border:0;background:none;font:inherit;text-align:right;cursor:pointer;color:var(--ink)}
+button.rr.att-mgr:active{background:var(--field)}
+.rk.muted{background:var(--field);color:var(--muted)}
+.att-pill{flex:none;font-style:normal;font-size:13.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:var(--field);color:var(--ink);font-variant-numeric:tabular-nums}
+.att-pill.ok{background:var(--ok-soft);color:var(--ok)}
