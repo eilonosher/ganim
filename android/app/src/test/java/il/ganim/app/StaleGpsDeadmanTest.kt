@@ -197,6 +197,16 @@ class StaleGpsDeadmanTest {
             assertFalse(rearmer.rearmIfDue(spec, locAtMs = loc2, nowMs = loc2 + 1_200_000L))
             assertEquals(0, recorded.size)
 
+            // 3c) Partial overdue rearm only deletes stages that are actually being re-posted (never deletes stage 0 without replacing it)
+            recorded.clear()
+            val freshRearmer = StaleGpsRearmer(NtfyDeadmanClient())
+            assertTrue(freshRearmer.rearmIfDue(spec, locAtMs = t0, nowMs = t0 + 800_000L, force = true))
+            assertEquals(2, recorded.size)
+            assertEquals("DELETE", recorded[0].method)
+            assertEquals("/ganim-mgr/org1-gps-trip1-s1", recorded[0].path)
+            assertEquals("POST", recorded[1].method)
+            assertEquals("org1-gps-trip1-s1", JSONObject(recorded[1].body).getString("sequence_id"))
+
             // 4) Return/cancel -> ONLY DELETEs, zero POSTs
             recorded.clear()
             assertTrue(rearmer.cancel(spec))

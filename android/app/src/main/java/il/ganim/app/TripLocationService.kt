@@ -217,7 +217,14 @@ class TripLocationService : Service() {
 
         if (!sameTrip && newSession.staleGpsArm != null) {
             val spec = newSession.staleGpsArm
-            worker.execute { deadman.rearmIfDue(spec, spec.refAtMs, System.currentTimeMillis(), force = true) }
+            worker.execute {
+                val now = System.currentTimeMillis()
+                // Only force-arm from departure refAt when all stages are still in the future;
+                // on a mid-trip service restart, keep existing pending alerts until a fresh fix arrives.
+                if (spec.posts.all { spec.refAtMs + it.offsetMs > now }) {
+                    deadman.rearmIfDue(spec, spec.refAtMs, now, force = true)
+                }
+            }
         }
 
         registerLocationUpdates()

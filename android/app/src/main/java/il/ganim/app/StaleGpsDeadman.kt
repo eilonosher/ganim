@@ -147,8 +147,11 @@ class NtfyDeadmanClient(
     fun rearm(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long): Boolean {
         val futurePosts = spec.posts.filter { locAtMs + it.offsetMs > nowMs }
         if (futurePosts.isEmpty()) return false
+        val futureSids = futurePosts.map { it.sid }.toSet()
         for (del in spec.dels) {
-            send("DELETE", deleteUrl(spec, del), null)
+            if (del.sid in futureSids) {
+                send("DELETE", deleteUrl(spec, del), null)
+            }
         }
         var allOk = true
         for (post in futurePosts) {
