@@ -514,7 +514,7 @@ function watchTripPing(t) {
     geo.pingSeen = p.at;
     LS.set(seenKey, p.at);
     toast(`התראה מ${p.by}: נא לחדש עדכון GPS`);
-    showBrowserNotif('התראה מהקב"ט — נא לפתוח את האפליקציה', 'הקב"ט ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת', `ping-${t.id}`);
+    hasActivePushFor(alertTopic(me())).then(on => { if (!on) showBrowserNotif('התראה מהקב"ט — נא לפתוח את האפליקציה', 'הקב"ט ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת', `ping-${t.id}`); });
     geo.ask?.();
   }, () => {});
 }
@@ -973,7 +973,7 @@ async function flushAlerts() {
       if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
       LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
       // ntfy.sh refuses publishes straight from a browser: alerts go through the alerts service (env ntfyRelay) with the member's sign-in; without it the Android app sends them itself
-      const relay = fb?.env?.ntfyRelay || '', n = relay ? null : nativeAlerts(), base = relay || NTFY;
+      const relay = alertsRelay(), n = relay ? null : nativeAlerts(), base = relay || NTFY;
       const tok = relay ? await Promise.resolve(fb?.user?.()?.getIdToken()).catch(() => '') : '';
       if (relay && !tok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
       const ao = a.oid || oid, headers = tok ? { Authorization: 'Bearer ' + tok, ...(ao ? { 'X-Ganim-Org': ao } : {}) } : undefined;
@@ -987,10 +987,81 @@ async function flushAlerts() {
 }
 window.addEventListener('online', flushAlerts);
 // Web Push through the alerts service: works on Android/desktop browsers and on an iPhone once the app is on the home screen
-const pushRelay = () => !DEMO && fb?.env?.ntfyRelay && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? fb.env.ntfyRelay : '';
-const pushReady = () => !!pushRelay() && (!isIOS || standalone());
+const alertsRelay = () => !DEMO ? ((!fb?.isProd && window.GANIM_ALERTS_RELAY) || fb?.env?.ntfyRelay || '') : '';
+const hasWebPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushRelay = () => alertsRelay() && hasWebPush() ? alertsRelay() : '';
+const isIOSSafariTab = () => isIOS && !standalone();
+const pushReady = () => !!pushRelay() && !isIOSSafariTab();
 const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(k.length / 4) * 4, '=')), c => c.charCodeAt(0));
-async function pushRegister(topics = [], ask = false) {
+async function getPushSub() {
+  if (!hasWebPush()) return null;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration?.();
+    return reg?.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
+  } catch { return null; }
+}
+async function hasActivePushFor(tp) {
+  if (!tp || !pushReady() || Notification.permission !== 'granted') return false;
+  if (!(LS.get('pushTopics') || []).includes(tp)) return false;
+  return !!(await getPushSub());
+}
+function syncAlertState(topics = []) {
+  const list = [...new Set((topics || []).filter(Boolean))];
+  if (!list.length) return { code: 'empty', tone: '', via: '', label: 'עוד אין גנים להפעלת התראות' };
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const pushList = LS.get('pushTopics') || [];
+  const allPush = pushReady() && perm === 'granted' && list.every(t => pushList.includes(t));
+  const allPushVerified = allPush && list.every(t => LS.get('alertVerified:' + t)?.via === 'push');
+  const allNtfyVerified = list.every(t => LS.get('alertVerified:' + t)?.via === 'ntfy');
+  const anyNtfyPending = list.some(t => !!LS.get('ntfyPending:' + t));
+  if (allPushVerified) return { code: 'on', tone: 'ok', via: 'push', label: 'מופעלות בטלפון הזה (אושר)' };
+  if (allNtfyVerified) return { code: 'on', tone: 'ok', via: 'ntfy', label: 'מופעלות דרך ntfy (אושר)' };
+  if (allPush) return { code: 'untested', tone: 'warn', via: 'push', label: 'הופעלו — נותר לשלוח בדיקה ולאשר קבלה' };
+  if (perm === 'denied' && !isIOSSafariTab()) return { code: 'denied', tone: 'bad', via: '', label: 'חסומות בהגדרות הדפדפן' };
+  if (isIOSSafariTab()) return { code: 'ios_safari', tone: 'warn', via: '', label: 'באייפון יש להוסיף למסך הבית' };
+  if (anyNtfyPending) return { code: 'pending', tone: 'warn', via: 'ntfy', label: 'נפתח ntfy — ממתין לבדיקה ואישור קבלה' };
+  return { code: 'off', tone: '', via: '', label: 'לא מופעלות בטלפון הזה' };
+}
+async function checkDeviceAlerts(topics = []) {
+  const list = [...new Set((topics || []).filter(Boolean))];
+  const base = syncAlertState(list);
+  const sub = pushReady() && 'Notification' in window && Notification.permission === 'granted' ? await getPushSub() : null;
+  if ((base.code === 'on' || base.code === 'untested') && base.via === 'push' && !sub) {
+    // browser push subscription was revoked or cleared — do not claim active
+    const cur = (LS.get('pushTopics') || []).filter(t => !list.includes(t));
+    LS.set('pushTopics', cur);
+    const next = syncAlertState(list);
+    return { ...next, subActive: false, iosTab: isIOSSafariTab(), canPush: pushReady(), hasRelay: !!alertsRelay(), nativeApp: !!nativeAlerts() };
+  }
+  return { ...base, subActive: !!sub, iosTab: isIOSSafariTab(), canPush: pushReady(), hasRelay: !!alertsRelay(), nativeApp: !!nativeAlerts() };
+}
+function escalationSummary(r = 'manager', policies = null) {
+  const pol = POL.normalizePolicies(policies || cfg?.alerts);
+  const stepMin = rule => {
+    const s = (rule?.steps || []).find(x => x.role === r);
+    return s ? s.after : null;
+  };
+  const parts = [];
+  if (pol.late_return.enabled) {
+    const m = stepMin(pol.late_return);
+    if (m != null) parts.push(m === 0 ? 'מיד כשעובר זמן החזרה' : `באיחור בחזרה (אחרי ${m} דק')`);
+  }
+  if (pol.stale_gps.enabled) {
+    const m = stepMin(pol.stale_gps);
+    if (m != null) {
+      const tot = pol.stale_gps.threshold + m;
+      parts.push(`כשאין עדכון מיקום מעל ${tot} דק'`);
+    }
+  }
+  if (pol.fewer_children.enabled) {
+    const m = stepMin(pol.fewer_children);
+    if (m != null) parts.push(m === 0 ? 'מיד אם חזרו פחות ילדים' : `אחרי ${m} דק' אם חזרו פחות ילדים`);
+  }
+  if (!parts.length) return 'מתי הטלפון מצלצל? לפי כללי ההסלמה שהוגדרו למעון.';
+  const joined = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} או ${parts.at(-1)}`;
+  return `מתי הטלפון מצלצל? ${joined}.`;
+}
+async function pushRegister(topics = [], ask = false, targetOid = oid) {
   const relay = pushRelay();
   if (!relay || !pushReady()) return false;
   if (Notification.permission !== 'granted') {
@@ -1005,7 +1076,8 @@ async function pushRegister(topics = [], ask = false) {
   LS.set('pushKey', publicKey);
   const tok = await fb?.user?.()?.getIdToken();
   if (!tok) return false;
-  const post = list => fetch(relay + 'sub', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, ...(oid ? { 'X-Ganim-Org': oid } : {}) }, body: JSON.stringify({ topics: list, sub: sub.toJSON() }) });
+  const ao = targetOid || oid;
+  const post = list => fetch(relay + 'sub', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, ...(ao ? { 'X-Ganim-Org': ao } : {}) }, body: JSON.stringify({ topics: list, sub: sub.toJSON() }) });
   const all = [...new Set([...(LS.get('pushTopics') || []), ...topics])].slice(-12);
   let r = await post(all);
   // a topic this user may no longer follow (left a facility) is dropped, the rest stay
@@ -1014,50 +1086,214 @@ async function pushRegister(topics = [], ask = false) {
   return r.ok;
 }
 const pushRefresh = () => { if ((LS.get('pushTopics') || []).length && pushReady() && Notification.permission === 'granted') pushRegister().catch(() => {}); };
-function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName = '') {
-  const tp = alertTopic(who, r, nt);
-  if (!tp) return;
-  const mine = r === 'officer' ? `של הקב"ט${placeName ? ' · ' + placeName : ''}` : who ? `של ${who}` : 'של המנהלת';
+async function sendTestAlert(tp, { oid: targetOid = oid, roleLabel = '' } = {}) {
+  const relay = alertsRelay();
+  const sid = 'test' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const title = 'בדיקת התראות — יוצאים לטיול';
+  const message = `התראת בדיקה${roleLabel ? ' (' + roleLabel + ')' : ''}. אם הודעה זו הגיעה לטלפון, ההתראות פועלות.`;
+  const link = appLink();
+  const click = link.startsWith('https://') ? link : '';
+  if (relay) {
+    const tok = await Promise.resolve(fb?.user?.()?.getIdToken()).catch(() => '');
+    if (!tok) return { ok: false, reason: 'auth', text: 'צריך להתחבר מחדש כדי לשלוח התראת בדיקה' };
+    const ao = targetOid || oid;
+    const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, ...(ao ? { 'X-Ganim-Org': ao } : {}) };
+    const body = { topic: tp, sequence_id: sid, title, message, tags: ['warning'], priority: 5, ...(click ? { click } : {}) };
+    try {
+      const r = await fetch(relay, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (r.ok) return { ok: true, via: 'worker' };
+      if (r.status === 401 || r.status === 403) return { ok: false, status: r.status, reason: 'auth', text: 'אין הרשאה לשלוח התראה לערוץ הזה' };
+      if (r.status === 429) return { ok: false, status: r.status, reason: 'rate', text: 'נשלחו יותר מדי הודעות. מנסים שוב בעוד דקה' };
+      return { ok: false, status: r.status, reason: 'server', text: 'שרת ההתראות החזיר שגיאה. מנסים שוב בעוד רגע' };
+    } catch {
+      return { ok: false, reason: 'network', text: 'אין חיבור לשרת ההתראות. בודקים את האינטרנט ומנסים שוב' };
+    }
+  }
+  const n = nativeAlerts();
+  if (n) {
+    const code = await nativeSend(n, { tp, sid, title, message, click: click || link });
+    return code >= 200 && code < 300 ? { ok: true, via: 'native' } : { ok: false, status: code, reason: 'native', text: 'לא הצלחנו לשלוח התראת בדיקה. בודקים את החיבור' };
+  }
+  return { ok: false, reason: 'no_relay', text: 'שירות ההתראות אינו מוגדר בסביבה זו' };
+}
+function alertBtnLabel(st, r = 'manager') {
+  if (st.code === 'on') return 'התראות בטלפון הזה: מופעלות';
+  if (st.code === 'untested') return 'התראות הופעלו — נדרשת בדיקה';
+  if (st.code === 'pending') return 'התראות: ממתין לאישור קבלה';
+  if (st.code === 'denied') return 'התראות חסומות בדפדפן הזה';
+  if (st.code === 'ios_safari') return 'התראות באייפון: להוסיף למסך הבית';
+  if (st.code === 'empty') return 'התראות קב"ט בטלפון הזה';
+  return r === 'teacher' ? 'התראה לטלפון אם שכחתי לסמן חזרה' : 'הפעלת התראות בטלפון הזה';
+}
+function alertsBarHtml(id, topics, r = 'officer') {
+  const st = syncAlertState(topics);
+  const cls = st.tone === 'ok' ? ' ok' : st.tone === 'bad' ? ' bad' : '';
+  const title = r === 'officer' ? 'התראות קב"ט בטלפון הזה' : 'התראות מנהלת בטלפון הזה';
+  return `<button type="button" class="al-bar${cls}" id="${id}" data-al-role="${r}"><span class="al-ic">${I.bell}</span><span><b>${title}: ${esc(st.label)}</b><small>${st.code === 'on' ? 'לחיצה לשליחת הודעת בדיקה או רענון' : 'לחיצה להפעלה, בדיקה ואישור קבלה'}</small></span>${I.chev}</button>`;
+}
+function alertsCardHtml(id, btnId, topics, r = 'manager', policies = null) {
+  const st = syncAlertState(topics);
+  const tone = st.tone ? ' ' + st.tone : '';
+  const title = r === 'officer' ? 'התראות קב"ט בטלפון הזה' : 'התראות בטלפון הזה';
+  const sub = r === 'officer' ? 'הסלמות מכל הגנים והמעונות שלך ישירות לטלפון הזה' : 'קבלת התראה לטלפון הזה באיחור, אובדן GPS או חסר ילדים';
+  return `<section class="card" id="${id}">
+    ${head(I.bell, title, sub, st.tone === 'ok' ? 'g' : st.tone === 'bad' ? 'r' : 'o')}
+    <div class="al-st${tone}" data-al-st><div><b>מצב בטלפון הזה: ${esc(st.label)}</b></div></div>
+    <p class="al-exp">${esc(escalationSummary(r, policies))}</p>
+    <button type="button" class="btn ${st.code === 'on' ? 'sec' : 'ok'}" id="${btnId}">${I.bell}${esc(st.code === 'on' ? 'בדיקת התראה וניהול' : 'הפעלה ובדיקת התראות')}</button>
+  </section>`;
+}
+function refreshAlertEl(el, topics, r = 'manager', kind = 'btn') {
+  if (!el) return;
+  checkDeviceAlerts(topics).then(st => {
+    if (!el.isConnected) return;
+    if (kind === 'bar') {
+      el.classList.toggle('ok', st.tone === 'ok');
+      el.classList.toggle('bad', st.tone === 'bad');
+      const b = el.querySelector('b'), sm = el.querySelector('small');
+      if (b) b.textContent = `${r === 'officer' ? 'התראות קב"ט בטלפון הזה' : 'התראות מנהלת בטלפון הזה'}: ${st.label}`;
+      if (sm) sm.textContent = st.code === 'on' ? 'לחיצה לשליחת הודעת בדיקה או רענון' : 'לחיצה להפעלה, בדיקה ואישור קבלה';
+    } else if (kind === 'card') {
+      const box = el.querySelector('[data-al-st]');
+      if (box) { box.className = 'al-st' + (st.tone ? ' ' + st.tone : ''); box.innerHTML = `<div><b>מצב בטלפון הזה: ${esc(st.label)}</b></div>`; }
+      const btn = el.querySelector('button');
+      if (btn) { btn.className = 'btn ' + (st.code === 'on' ? 'sec' : 'ok'); btn.innerHTML = I.bell + esc(st.code === 'on' ? 'בדיקת התראה וניהול' : 'הפעלה ובדיקת התראות'); }
+    } else {
+      el.classList.toggle('on', st.code === 'on');
+      el.innerHTML = I.bell + esc(alertBtnLabel(st, r));
+    }
+  }).catch(() => {});
+}
+function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName = '', opts = {}) {
+  const items = Array.isArray(opts.items) ? opts.items.filter(x => x?.tp) : [];
+  const singleTp = !items.length ? alertTopic(who, r, nt) : '';
+  const topics = items.length ? items.map(x => x.tp) : (singleTp ? [singleTp] : []);
+  const primaryTp = topics[0] || '';
+  const primaryOid = items[0]?.oid || opts.oid || oid || '';
+  const roleLabel = r === 'officer' ? 'קב"ט' : who ? who : 'מנהלת';
+  const mine = r === 'officer' ? `של הקב"ט${placeName ? ' · ' + placeName : items.length > 1 ? ` (${items.length} גנים)` : items[0]?.name ? ' · ' + items[0].name : ''}` : who ? `של ${who}` : 'של המנהלת';
   const subTxt = r === 'officer'
-    ? 'הטלפון יצלצל בהסלמות קב"ט: מיקום GPS שלא מתעדכן, איחורים או חזרה עם פחות ילדים'
-    : who ? 'אם עבר זמן החזרה ועוד לא סימנת "חזרנו לגן", הטלפון יצלצל' : 'הטלפון יצלצל כשקבוצה לא חזרה בזמן, כשהמיקום לא מתעדכן, או כשחזרו פחות ילדים';
+    ? (items.length > 1 ? `הפעלה ובדיקה לכל ${items.length} הגנים והמעונות שלך בטלפון הזה` : `הפעלה ובדיקה בטלפון הזה${placeName ? ' · ' + placeName : ''}`)
+    : who ? 'הפעלה ובדיקה בטלפון הזה כדי לקבל תזכורת בזמן' : 'הפעלה ובדיקה בטלפון הזה להתראות מהמעון';
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
   sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'קבלת התראות');
-  sheet.innerHTML = `<div class="card"><div class="grab"></div>
-    ${head(I.bell, 'התראות לטלפון', subTxt, 'o')}
-    ${pushRelay() ? (pushReady() ? `<div class="center"><button class="btn ok" id="push">${I.bell}הפעלת התראות בטלפון הזה</button></div>`
-      : `<p class="hint">באייפון: קודם לוחצים על כפתור השיתוף ואז <b>הוספה למסך הבית</b>, פותחים את האפליקציה משם ולוחצים כאן שוב.</p>`) : ''}
-    ${pushRelay() ? '<details><summary>או דרך האפליקציה ntfy</summary>' : ''}
-    <ol class="steps">
-      <li><span>מתקינים את האפליקציה החינמית <b>ntfy</b>. פעם אחת בלבד.</span>
-        <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
-      <li><span>חוזרים לכאן ולוחצים:</span>
-        ${isIOS ? `<button class="btn ok" id="sub">${I.copy}העתקת שם הערוץ</button><small class="hint">ב-ntfy לוחצים על <b>+</b>, מדביקים ולוחצים Subscribe</small>`
-          : `<a class="btn ok" id="sub" href="ntfy://ntfy.sh/${esc(encodeURIComponent(tp))}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}הפעלת ההתראות</a>`}</li>
-    </ol>
-    ${pushRelay() ? '</details>' : ''}
-    <div class="center"><button class="link" id="subNo">סגירה</button></div></div>`;
+  let testSent = false;
+  let lastVia = '';
+  const renderSheet = st => {
+    const tone = st.tone ? ' ' + st.tone : '';
+    const hasPlaces = topics.length > 0;
+    const canTest = hasPlaces && (st.hasRelay || st.nativeApp) && (st.via === 'push' || st.code === 'pending' || st.code === 'on' || !st.canPush);
+    const ntfyOpen = !st.canPush && !st.iosTab;
+    sheet.innerHTML = `<div class="card"><div class="grab"></div>
+      ${head(I.bell, 'התראות לטלפון הזה', subTxt, st.tone === 'ok' ? 'g' : st.tone === 'bad' ? 'r' : 'o')}
+      <div class="al-st${tone}" id="alStatus"><div><b>מצב בטלפון הזה: ${esc(st.label)}</b><small>${
+        st.code === 'on' ? 'התראות מאושרות ופועלות במכשיר הזה'
+          : st.code === 'untested' ? 'שלחו הודעת בדיקה ולחצו "קיבלתי" כדי להשלים את האימות'
+          : st.code === 'pending' ? 'לאחר לחיצה על Subscribe ב-ntfy, שלחו הודעת בדיקה ואשרו שקיבלתם'
+          : st.code === 'denied' ? 'יש לפתוח את הגדרות האתר בדפדפן ולאפשר התראות (Notifications)'
+          : st.code === 'ios_safari' ? 'התראות דחיפה עובדות באייפון רק מתוך האפליקציה במסך הבית'
+          : st.code === 'empty' ? 'פתחו גן חדש או קבלו קישור צפייה ממנהלת, ואז הפעילו התראות כאן'
+          : 'כדי לקבל התראות במכשיר הזה, מפעילים, שולחים בדיקה ומאשרים קבלה'
+      }</small></div></div>
+      <p class="al-exp" id="alExp">${esc(escalationSummary(r, opts.policies))}</p>
+      ${st.iosTab ? `<div class="al-ios" id="iosGuide">
+        <b>בדפדפן Safari באייפון אי אפשר לקבל התראות דחיפה (Web Push).</b>
+        <ol class="steps">
+          <li><span>לוחצים על כפתור השיתוף (<b>שתף</b>) בתחתית המסך.</span></li>
+          <li><span>בוחרים <b>הוספה למסך הבית</b> ולוחצים <b>הוסף</b>.</span></li>
+          <li><span>פותחים את האפליקציה מהאייקון במסך הבית וחוזרים לכאן להפעיל התראות.</span></li>
+        </ol>
+      </div>` : ''}
+      ${hasPlaces ? `<div class="al-acts">
+        ${st.canPush ? `<button type="button" class="btn ${st.via === 'push' ? 'sec' : 'ok'}" id="push">${I.bell}${st.via === 'push' ? 'רענון חיבור התראות בטלפון הזה' : 'הפעלת התראות בטלפון הזה'}</button>` : ''}
+        ${st.hasRelay || st.nativeApp ? `<button type="button" class="btn ${st.code === 'untested' || st.code === 'pending' ? 'ok' : 'sec'}" id="testAlert"${canTest ? '' : ' disabled'}>${I.bell}שליחת התראת בדיקה</button>` : ''}
+        ${testSent && st.code !== 'on' ? `<button type="button" class="btn ok" id="confirmAlert">${I.check}קיבלתי את ההתראה</button>` : ''}
+      </div>` : ''}
+      <div class="al-msg" id="alMsg" hidden></div>
+      ${hasPlaces ? `<details class="al-det"${ntfyOpen ? ' open' : ''}><summary>${st.canPush || st.iosTab ? 'או דרך האפליקציה ntfy' : 'הפעלה דרך האפליקציה ntfy'}</summary>
+        ${items.length > 1 ? '<p class="hint">לרישום ב-ntfy לכל גן בנפרד, בוחרים גן בלשונית "גנים וקודים". כאן נפתח הערוץ של הגן הראשון.</p>' : ''}
+        <ol class="steps">
+          <li><span>מתקינים את האפליקציה החינמית <b>ntfy</b>. פעם אחת בלבד.</span>
+            <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
+          <li><span>חוזרים לכאן, נרשמים ב-ntfy, ואז שולחים התראת בדיקה ומאשרים "קיבלתי":</span>
+            ${isIOS ? `<button type="button" class="btn soft" id="sub">${I.copy}העתקת שם הערוץ ל-ntfy</button><small class="hint">ב-ntfy לוחצים על <b>+</b>, מדביקים ולוחצים Subscribe — ואז חוזרים לכאן לבדיקה</small>`
+              : `<a class="btn soft" id="sub" href="ntfy://ntfy.sh/${esc(encodeURIComponent(primaryTp))}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}פתיחת הערוץ ב-ntfy</a>`}</li>
+        </ol>
+      </details>` : ''}
+      <div class="center"><button type="button" class="link" id="subNo">סגירה</button></div></div>`;
+    const msgEl = sheet.querySelector('#alMsg');
+    const showMsg = (text, cls = '') => { if (!msgEl) return; msgEl.textContent = text; msgEl.className = 'al-msg' + (cls ? ' ' + cls : ''); msgEl.hidden = false; };
+    sheet.querySelector('#subNo').onclick = close;
+    const subBtn = sheet.querySelector('#sub');
+    if (subBtn) subBtn.addEventListener('click', () => {
+      // Never mark "מופעלות" just from tapping the ntfy link — wait for test + user confirmation
+      for (const t of topics) LS.set('ntfyPending:' + t, Date.now());
+      lastVia = 'ntfy';
+      if (isIOS) copyText(primaryTp, 'הועתק. מדביקים ב-ntfy, לוחצים Subscribe וחוזרים לבדיקה');
+      opts.onUpdate?.();
+      checkDeviceAlerts(topics).then(next => {
+        renderSheet(next);
+        showMsg('נפתח ntfy. אחרי שלוחצים Subscribe באפליקציה, לוחצים כאן על "שליחת התראת בדיקה" ואז "קיבלתי את ההתראה".');
+      });
+    });
+    const pushBtn = sheet.querySelector('#push');
+    if (pushBtn) pushBtn.onclick = async () => {
+      pushBtn.disabled = true;
+      const ok = await pushRegister(topics, true, primaryOid).catch(() => false);
+      pushBtn.disabled = false;
+      if (ok) {
+        lastVia = 'push';
+        opts.onUpdate?.();
+        const next = await checkDeviceAlerts(topics);
+        renderSheet(next);
+        showMsg('ההתראות הופעלו בטלפון הזה! עכשיו לוחצים על "שליחת התראת בדיקה" כדי לוודא שההתראה באמת מגיעה.', 'ok');
+      } else {
+        const denied = 'Notification' in window && Notification.permission === 'denied';
+        const next = await checkDeviceAlerts(topics);
+        renderSheet(next);
+        showMsg(denied ? 'ההתראות חסומות בהגדרות הדפדפן. צריך לאשר אותן שם ולנסות שוב.' : 'לא הצלחנו להפעיל. בודקים את החיבור ומנסים שוב.', 'bad');
+      }
+    };
+    const testBtn = sheet.querySelector('#testAlert');
+    if (testBtn) testBtn.onclick = async () => {
+      testBtn.disabled = true;
+      showMsg('שולח התראת בדיקה דרך השרת…');
+      const res = await sendTestAlert(primaryTp, { oid: primaryOid, roleLabel });
+      testBtn.disabled = false;
+      if (res.ok) {
+        testSent = true;
+        if (!lastVia) lastVia = st.via || (st.canPush && st.subActive ? 'push' : 'ntfy');
+        const next = await checkDeviceAlerts(topics);
+        renderSheet(next);
+        showMsg('התראת בדיקה נשלחה דרך השרת! היא אמורה להופיע בטלפון תוך שניות. אם הגיעה, לחצו "קיבלתי את ההתראה".', 'ok');
+      } else {
+        showMsg(res.text || 'שליחת התראת הבדיקה נכשלה.', 'bad');
+      }
+    };
+    const confirmBtn = sheet.querySelector('#confirmAlert');
+    if (confirmBtn) confirmBtn.onclick = async () => {
+      const via = lastVia || (st.via === 'push' ? 'push' : 'ntfy');
+      const at = Date.now();
+      for (const t of topics) {
+        LS.set('alertVerified:' + t, { via, at });
+        LS.set('ntfyPending:' + t, null);
+      }
+      testSent = false;
+      opts.onUpdate?.();
+      const next = await checkDeviceAlerts(topics);
+      renderSheet(next);
+      showMsg('מעולה! ההתראות מאושרות ופועלות בטלפון הזה.', 'ok');
+      toast('ההתראות אושרו בטלפון הזה');
+    };
+  };
   document.body.appendChild(sheet);
   const close = () => { sheet.classList.add('out'); setTimeout(() => sheet.remove(), 200); };
   sheet.onclick = e => { if (e.target === sheet) close(); };
   sheet.onkeydown = e => { if (e.key === 'Escape') close(); };
-  $('#subNo').onclick = close;
-  const markOn = () => {
-    LS.set('alertsOn:' + tp, true);
-    const b = $('#alerts');
-    if (b) { b.classList.add('on'); b.innerHTML = I.bell + 'התראות על איחור: מופעלות'; }
-  };
-  $('#sub').addEventListener('click', () => { markOn(); if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy'); });
-  if ($('#push')) $('#push').onclick = async () => {
-    const b = $('#push');
-    b.disabled = true;
-    const ok = await pushRegister([tp], true).catch(() => false);
-    b.disabled = false;
-    if (ok) { markOn(); toast('ההתראות הופעלו בטלפון הזה'); close(); }
-    else toast(Notification.permission === 'denied' ? 'ההתראות חסומות בהגדרות הדפדפן. צריך לאשר אותן שם' : 'לא הצלחנו להפעיל. בודקים את החיבור ומנסים שוב');
-  };
-  ($('#push') || $('#store')).focus();
+  renderSheet({ ...syncAlertState(topics), subActive: false, iosTab: isIOSSafariTab(), canPush: pushReady(), hasRelay: !!alertsRelay(), nativeApp: !!nativeAlerts() });
+  checkDeviceAlerts(topics).then(st => { if (sheet.isConnected) renderSheet(st); }).catch(() => {});
+  (sheet.querySelector('#push') || sheet.querySelector('#testAlert') || sheet.querySelector('#store') || sheet.querySelector('#subNo'))?.focus();
 }
 
 const placeLines = t => t.grp ? `מעון: ${cfg.gan}\nגן: ${grpLabel(t.grp, t.age)}` : `גן: ${cfg.gan}`;
@@ -1422,14 +1658,14 @@ function setupScreen() {
         <div class="seg" id="seg">${REMIND.map(([m, t]) => `<button type="button" data-r="${m}">${t}</button>`).join('')}</div>
         <div class="hint">אם הגננת רושמת שעת חזרה משוערת, התזכורת תגיע בשעה הזו.</div>
       </section>
-      <h2 class="sec-t">מדיניות התראות והסלמה</h2>
+      <h2 class="sec-t">מדיניות התראות והסלמה (למעון הזה בלבד)</h2>
       <section class="card" id="policiesCard">
-        ${head(I.alert, 'כללי התראה והסלמה', 'מגדירים מי מקבל התראה ומתי. כל שינוי נכנס לתוקף בלי שינוי קוד', 'o')}
+        ${head(I.alert, 'כללי התראה והסלמה', c.name ? `הכללים חלים על ${esc(c.name)} בלבד, ואינם משפיעים על גנים אחרים במועצה` : 'הכללים חלים על המעון הזה בלבד, ואינם משפיעים על גנים אחרים במועצה', 'o')}
         <div class="pol-list" id="polList"></div>
         <div class="pol-reset"><button type="button" class="link" id="polReset">${I.refresh}איפוס לברירת מחדל</button></div>
       </section>
       <div class="savebar"><button class="btn" id="save">${isNew ? 'פתיחת המעון' : 'שמירת השינויים'}</button></div>
-      ${!isNew && cfg?.t ? `<button class="btn sec" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
+      ${!isNew && cfg?.t ? alertsCardHtml('mgrAlertsCard', 'alerts', [alertTopic()], 'manager', alerts) : ''}
       <div class="foot">
         ${installBtn()}
         ${isNew && oid && org ? '<button class="link" id="cancelNew">ביטול</button>' : ''}
@@ -1525,7 +1761,11 @@ function setupScreen() {
   $('#teachers').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNames(); } };
   $('#teachers').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addNames(t); } });
   $('#out').onclick = signOutAll;
-  if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
+  if ($('#alerts')) {
+    const syncMgrCard = () => refreshAlertEl($('#mgrAlertsCard'), [alertTopic()], 'manager', 'card');
+    syncMgrCard();
+    $('#alerts').onclick = () => alertSheet('', 'manager', cfg?.t, cfg?.gan, { oid, policies: alerts, onUpdate: syncMgrCard });
+  }
   if ($('#orgs')) $('#orgs').onclick = () => { watch.off?.(); store.del('oid'); oid = ''; org = null; cfg = null; render(); };
   if ($('#cancelNew')) $('#cancelNew').onclick = () => { fresh = false; render(); };
   $('#save').onclick = async () => {
@@ -1680,7 +1920,7 @@ function homeScreen() {
           <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
           ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
       </section>
-      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${installBtn()}</div>
+      <div class="foot">${cfg?.t ? (() => { const st = syncAlertState([alertTopic(me())]); return `<button class="link bell${st.code === 'on' ? ' on' : ''}" id="alerts">${I.bell}${esc(alertBtnLabel(st, 'teacher'))}</button>`; })() : ''}${installBtn()}</div>
     </div></div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
@@ -1735,7 +1975,11 @@ function homeScreen() {
   $('#kids').addEventListener('input', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); });
   app.querySelectorAll('[data-step="kids"]').forEach(b => b.addEventListener('click', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); }));
   if ($('#switch')) $('#switch').onclick = () => { setMe(null); render(); };
-  if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
+  if ($('#alerts')) {
+    const syncTeacherBtn = () => refreshAlertEl($('#alerts'), [alertTopic(me())], 'teacher', 'btn');
+    syncTeacherBtn();
+    $('#alerts').onclick = () => alertSheet(me(), 'teacher', cfg?.t, cfg?.gan, { oid, onUpdate: syncTeacherBtn });
+  }
   const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
   app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; store.set('grp', grp); kidsEdited = false; pick($('#grps'), b); syncAtt(); });
   app.querySelectorAll('[data-dest]').forEach(b => b.onclick = () => { $('#dest').value = b.dataset.dest; pick($('#dests'), b); });
@@ -2287,6 +2531,7 @@ function dashScreen() {
     const sub = !trips ? '' : shortN ? 'כדאי לבדוק מיד עם הגננת' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
     redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(err), '', cfg?.logo || '')}
       ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
+      ${cfg?.t ? alertsBarHtml('mgrDashAlerts', [alertTopic()], 'manager') : ''}
       ${trips ? `${kpisHtml(us, ts, f, now)}
       ${mapHtml(sp, false)}
       ${ATT_ON ? attBoardHtml() : ''}
@@ -2301,6 +2546,11 @@ function dashScreen() {
     </div>${tabs('dash')}`);
     bindTabs();
     bindFilters(f, draw);
+    if ($('#mgrDashAlerts')) {
+      const syncBar = () => refreshAlertEl($('#mgrDashAlerts'), [alertTopic()], 'manager', 'bar');
+      syncBar();
+      $('#mgrDashAlerts').onclick = () => alertSheet('', 'manager', cfg?.t, cfg?.gan, { oid, onUpdate: syncBar });
+    }
     app.querySelectorAll('[data-attg]').forEach(b => b.onclick = () => { attGrp = b.dataset.attg; mtab = 'att'; render(); });
     mapMount(sp.on, false);
     scrollTo(0, y);
@@ -2320,7 +2570,7 @@ function dashScreen() {
       seenMgrAt = latest.at;
       LS.set(seenMgrKey, seenMgrAt);
       toast(`התראה מ${latest.by}: מיקום GPS לא מתעדכן`);
-      showBrowserNotif('התראה מהקב"ט — מיקום GPS לא מתעדכן', 'הקב"ט ביקש לבדוק קבוצה שמיקומה לא מתעדכן. הפרטים באפליקציה', `mping-${latest.tripId}`);
+      hasActivePushFor(alertTopic()).then(on => { if (!on) showBrowserNotif('התראה מהקב"ט — מיקום GPS לא מתעדכן', 'הקב"ט ביקש לבדוק קבוצה שמיקומה לא מתעדכן. הפרטים באפליקציה', `mping-${latest.tripId}`); });
     }, () => {})];
   render.off = () => offs.forEach(x => x());
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
@@ -2376,6 +2626,8 @@ function kabatScreen() {
   const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
   const tab = () => ['dash', 'places', 'rep', 'settings'].includes(store.get('ktab')) ? store.get('ktab') : 'dash';
   const officerLogo = () => isSafeLogo(kabatScreen.logo) ? kabatScreen.logo : '';
+  const officerItems = () => (places || []).filter(p => p?.nt).map(p => ({ tp: alertTopic('', 'officer', p.nt), oid: p.oid, name: p.name, alerts: p.alerts }));
+  const officerTopics = () => officerItems().map(x => x.tp);
   const loadRep = async () => {
     const want = rep.m, list = places || [];
     rep.rows = null; rep.err = false; draw();
@@ -2410,6 +2662,7 @@ function kabatScreen() {
     });
     const list = compact ? order.filter(p => shown.some(([u]) => u.pid === p.oid && u.st !== 'in')) : order, calm = order.length - list.length;
     return `${strip(theme, late || miss ? I.alert : out ? I.bus : I.check, title, sub)}
+      ${alertsBarHtml('kabatDashAlerts', officerTopics(), 'officer')}
       ${!places ? '' : !places.length ? `<button class="btn soft" id="toPlaces">${I.plus}פתיחת גן או מעון חדש</button>` : `
       ${kpisHtml(us, ts, f, now)}
       ${mapHtml(spNow, places.length > 1)}
@@ -2432,17 +2685,22 @@ function kabatScreen() {
     return p.mph ? `<div class="acts2"><a class="btn sec" href="tel:+${esc(p.mph)}">${I.phone}חיוג למנהלת</a><button type="button" class="btn ok" data-mwa="${p.oid}">${I.wa}וואטסאפ</button></div>`
       : '<p class="hint">כדי לשלוח וואטסאפ למנהלת, היא צריכה להוסיף את המספר שלה בהגדרות</p>';
   };
+  const placeAlertBtn = p => {
+    if (!p?.nt) return '';
+    const st = syncAlertState([alertTopic('', 'officer', p.nt)]);
+    return `<button class="link${st.code === 'on' ? ' on' : ''}" data-kalert="${p.oid}">${I.bell}${st.code === 'on' ? 'התראות קב"ט: מופעלות' : 'התראות קב"ט'}</button>`;
+  };
   const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
         <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div>
         <div class="rr"><span class="rk">${I.phone}</span><div><b>מספר לשיחות חירום: <span dir="ltr" data-em="${p.oid}">${p.emergency ? esc(telShow(p.emergency)) : 'עוד אין מספר'}</span></b><span>מופיע בכפתור החירום אצל הגננות בטיול</span></div></div></section>
-      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי מספר דיווחים</button><button class="link" data-em-edit="${p.oid}">${I.phone}שינוי מספר חירום</button>${p.nt ? `<button class="link" data-kalert="${p.oid}">${I.bell}התראות קב"ט</button>` : ''}<button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
+      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי מספר דיווחים</button><button class="link" data-em-edit="${p.oid}">${I.phone}שינוי מספר חירום</button>${placeAlertBtn(p)}<button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   const placesHtml = () => {
     const q = pf.q.trim().toLowerCase(), list = (places || []).filter(p => !q || p.name.toLowerCase().includes(q) || (p.groups || []).some(g => String(g?.n).toLowerCase().includes(q)))
       .sort((a, b) => (b.owner === uid) - (a.owner === uid) || a.name.localeCompare(b.name, 'he'));
     return `<button class="btn soft" id="newPlace">${I.plus}פתיחת גן או מעון חדש</button>
       ${(places || []).length > 3 ? `<section class="flt">${inp(I.search, `<input id="pq" type="search" placeholder="חיפוש גן או מעון" value="${esc(pf.q)}" aria-label="חיפוש גן או מעון">`)}</section>` : ''}
       ${!places ? '<p class="hint">טוען…</p>' : `<div class="cols">${list.map(p => `<div class="pl"><h2 class="dh2">${esc(p.name)} <small>${(p.groups || []).length ? `${p.groups.length} כיתות` : 'בלי חלוקה לכיתות'}${p.owner === uid ? '' : ' · צפייה בלבד'}</small></h2>
-        ${p.owner === uid ? ownerRow(p) : `<section class="rl"><div class="rr"><span class="rk">${I.users}</span><div><b>קיבלת קישור צפייה מהמנהלת</b><span>${p.phone ? 'טלפון: <span dir="ltr">' + esc(telShow(p.phone)) + '</span>' : 'אין מספר טלפון'}</span></div></div></section>`}</div>`).join('')}</div>`}`;
+        ${p.owner === uid ? ownerRow(p) : `<section class="rl"><div class="rr"><span class="rk">${I.users}</span><div><b>קיבלת קישור צפייה מהמנהלת</b><span>${p.phone ? 'טלפון: <span dir="ltr">' + esc(telShow(p.phone)) + '</span>' : 'אין מספר טלפון'}</span></div></div></section>${p.nt ? `<div class="acts">${placeAlertBtn(p)}</div>` : ''}`}</div>`).join('')}</div>`}`;
   };
   const repHtml = () => {
     const list = (rep.rows || []).filter(t => t.status !== 'cancel' && (!rep.p || t.pid === rep.p)).sort((a, b) => b.start - a.start);
@@ -2453,7 +2711,10 @@ function kabatScreen() {
   };
   const settingsHtml = () => {
     const logo = officerLogo(), ownedCount = (places || []).filter(p => p.owner === uid).length;
-    return `<h2 class="sec-t">מיתוג המועצה</h2>
+    const items = officerItems();
+    return `<h2 class="sec-t">התראות בטלפון הזה</h2>
+      ${alertsCardHtml('kabatAlertsCard', 'kabatAlertsBtn', items.map(x => x.tp), 'officer', items[0]?.alerts)}
+      <h2 class="sec-t">מיתוג המועצה</h2>
       <section class="card" id="logoCard">
         ${head(I.home, 'לוגו המועצה', 'הלוגו מופיע בכל מסכי המועצה, המנהלות והגננות בגנים שפתחת')}
         <div class="clogo-row">
@@ -2475,9 +2736,16 @@ function kabatScreen() {
     if (t === 'rep' && !rep.rows && !rep.err && places && rep.m !== rep.loading) { rep.loading = rep.m; loadRep(); return; }
     redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות', settings: 'הגדרות' }[t], 'לוח קב"ט', live(err), '', officerLogo())}
       ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : t === 'rep' ? repHtml() : settingsHtml()}
-      <div class="foot">${installBtn()}<button class="link" id="out">יציאה מהחשבון</button></div>
+      <div class="foot">${(() => { const st = syncAlertState(officerTopics()); return `<button type="button" class="link bell${st.code === 'on' ? ' on' : ''}" id="alerts">${I.bell}${esc(alertBtnLabel(st, 'officer'))}</button>`; })()}${installBtn()}<button class="link" id="out">יציאה מהחשבון</button></div>
     </div>${ktabs(t)}`);
     $('#out').onclick = signOutAll;
+    const openOfficerAlerts = () => {
+      const items = officerItems();
+      alertSheet('', 'officer', '', '', { items, policies: items[0]?.alerts, onUpdate: draw });
+    };
+    if ($('#alerts')) { refreshAlertEl($('#alerts'), officerTopics(), 'officer', 'btn'); $('#alerts').onclick = openOfficerAlerts; }
+    if ($('#kabatDashAlerts')) { refreshAlertEl($('#kabatDashAlerts'), officerTopics(), 'officer', 'bar'); $('#kabatDashAlerts').onclick = openOfficerAlerts; }
+    if ($('#kabatAlertsBtn')) { refreshAlertEl($('#kabatAlertsCard'), officerTopics(), 'officer', 'card'); $('#kabatAlertsBtn').onclick = openOfficerAlerts; }
     app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); if (b.dataset.ktab === 'rep') Object.assign(rep, { rows: null, err: false, loading: null }); scrollTo(0, 0); draw(); });
     if ($('#toPlaces')) $('#toPlaces').onclick = () => { store.set('ktab', 'places'); draw(); };
     if (t === 'dash') { bindFilters(f, draw); mapMount(spNow.on, places && places.length > 1); }
@@ -2530,7 +2798,12 @@ function kabatScreen() {
       if ($('#csv')) $('#csv').onclick = () => csvDownload((rep.rows || []).filter(x => x.status !== 'cancel' && (!rep.p || x.pid === rep.p)).sort((a, b) => a.start - b.start), rep.m, true);
     }
     app.querySelectorAll('[data-mwa]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.mwa); if (p?.mph && mmsg[p.oid]) go('https://wa.me/' + p.mph + '?text=' + encodeURIComponent(mmsg[p.oid])); });
-    app.querySelectorAll('[data-kalert]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.kalert); if (p?.nt) alertSheet('', 'officer', p.nt, p.name); });
+    app.querySelectorAll('[data-kalert]').forEach(b => {
+      const p = places.find(q => q.oid === b.dataset.kalert);
+      if (!p?.nt) return;
+      refreshAlertEl(b, [alertTopic('', 'officer', p.nt)], 'officer', 'btn');
+      b.onclick = () => alertSheet('', 'officer', p.nt, p.name, { oid: p.oid, policies: p.alerts, onUpdate: draw });
+    });
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
     app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.tel), v = await ask({ title: 'לאן נשלחים הדיווחים?', text: `של ${esc(p.name)}. השינוי מגיע לכל הגננות והמנהלות לבד`, ok: 'שמירת המספר', input: { value: p.phone ? telShow(p.phone) : '', ph: '050-1234567', attrs: 'inputmode="tel" dir="ltr"' } });
