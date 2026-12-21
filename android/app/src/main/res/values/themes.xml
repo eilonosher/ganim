@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ganim" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#5A4CF5</item>
+        <item name="colorPrimaryDark">#4338CA</item>
+        <item name="colorAccent">#5A4CF5</item>
+        <item name="android:statusBarColor">#5A4CF5</item>
+        <item name="android:windowBackground">#F5F6FB</item>
+    </style>
+</resources>

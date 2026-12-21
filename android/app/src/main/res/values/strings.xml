@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">טיולים במעון</string>
+    <string name="notif_channel_name">מיקום בזמן טיול</string>
+    <string name="notif_channel_desc">התראה קבועה שמופיעה רק בזמן טיול פעיל, כדי לשלוח מיקום למנהלת ולקב״ט גם כשהמסך נעול. לא נשמר מסלול.</string>
+    <string name="notif_title">טיול פעיל — שולח מיקום למנהלת ולקב״ט</string>
+    <string name="notif_text">המיקום נשלח רק בזמן הטיול ונמחק מיד בחזרה. לא נשמר מסלול.</string>
+    <string name="notif_open_action">פתיחת הטיול</string>
+</resources>
