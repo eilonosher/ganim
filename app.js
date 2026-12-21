@@ -875,9 +875,10 @@ async function replanPolicies(prevOrg, nextOrg, now = Date.now()) {
       }
       if (gpsChanged) {
         cancelStaleGps(t, nextO);
-        if (localTrip && t.id === localTrip.id) {
-          if (nativeGeo()) nativeStart(localTrip);
-          else if (nextPol.stale_gps.enabled) rearmStaleGps(t, geo.last?.at || t.start || now, now, true);
+        if (localTrip && t.id === localTrip.id && nativeGeo()) {
+          nativeStart(localTrip);
+        } else if (nextPol.stale_gps.enabled) {
+          rearmStaleGps(t, (localTrip && t.id === localTrip.id ? geo.last?.at : null) || t.start || now, now, true);
         }
       }
     }
