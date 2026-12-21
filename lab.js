@@ -900,16 +900,23 @@ export const SCENARIOS = [
       await F.updateDoc(F.doc(db, 'orgs', oid), { alerts: nextAlerts, u: now });
       ctx.log('firestore', `עודכנה מדיניות נוכחות ב-${oid}: שעת יעד ${pastCutoff}`);
 
-      const attDoc = await saveRealAttendance(officer, oid, 'תמר', { kdev09: 'in' }, 3, {
+      const today = dayKey(now);
+      await saveRealAttendance(officer, oid, 'תמר', { kdev09: 'in' }, 3, {
         done: false,
         by: 'יעל (בדיקה)',
-        day: dayKey(now),
+        day: today,
       }, ctx.log);
 
       await ctx.pause(1200);
       ctx.step(2, 2, 'שולח התראת נוכחות שלא הושלמה (attendance) אמיתית דרך ה-Worker...');
+      const attSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'attendance'), F.where('day', '==', today)));
+      const completedGroups = attSnap.docs
+        .map(d => d.data())
+        .filter(d => d && d.done && typeof d.grp === 'string')
+        .map(d => d.grp);
       const updatedOrg = { ...org, alerts: nextAlerts };
-      const due = POL.planAttendanceAlerts(updatedOrg, [attDoc], nextAlerts, now)
+      const attSummary = { date: today, completed: false, completedGroups };
+      const due = POL.planAttendanceAlerts(updatedOrg, attSummary, nextAlerts, now)
         .filter(a => a.channels.includes('ntfy') && a.tp);
       const fallbackAlerts = due.length ? due : [{
         tp: POL.topicFor(org.nt, 'manager'),
