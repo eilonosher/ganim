@@ -369,4 +369,67 @@ test('"save to the home screen": one tap opens Android\'s own install prompt; on
   await d.ctx.close();
 });
 
+test('GPS: on a trip her phone sends where the group is; the manager and the officer see it on the map, no teacher reads it, and it is gone on return', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce', geolocation: { latitude: 32.7, longitude: 35.44, accuracy: 15 }, permissions: ['geolocation'] });
+  await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
+  await ctx.route(/wa\.me|whatsapp/, r => r.fulfill({ body: 'whatsapp', contentType: 'text/html' }));
+  const tile = r => r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64') });
+  for (const c of [ctx, M.ctx, K.ctx]) await c.route(/tile\.openstreetmap\.org/, tile);
+  const G = await ctx.newPage();
+  G.on('pageerror', e => errors.push(e.message));
+  await G.goto(inv);
+  await screenIs(G, 'pick'); await G.locator('.name', { hasText: 'שירה' }).first().tap(); await screenIs(G, 'home');
+  await fillOut(G, { grp: 'חצב', dest: 'היער' }); await screenIs(G, 'trip');
+  await until(() => G.evaluate(() => /רואים אתכם במפה/.test(document.querySelector('#geo')?.textContent)), 'her phone says it shares the place');
+  const tid = await G.evaluate(() => getTrip().id);
+  // one listener per phone that stays open, so it reads what the server has now and not a cached copy
+  const where = p => p.evaluate(([o, id]) => {
+    if (!window.__locs) { window.__locs = new Promise(r => fb.watchLocs(o, l => { window.__locsNow = l; r(); }, e => { window.__locsNow = e.code; r(); })); }
+    return window.__locs.then(() => typeof window.__locsNow === 'string' ? window.__locsNow : window.__locsNow.find(x => x.id === id) || null);
+  }, [pid, tid]);
+  const l0 = await until(() => where(M), 'the place reached the database');
+  assert.ok(Math.abs(l0.lat - 32.7) < 1e-4 && Math.abs(l0.lng - 35.44) < 1e-4 && l0.acc === 15, 'where she is');
+  await M.tap('[data-tab="dash"]'); await screenIs(M, 'dash');
+  await until(() => M.locator('.lmk', { hasText: 'חצב' }).count(), 'on the manager\'s map');
+  await M.locator('.lmk', { hasText: 'חצב' }).click();
+  assert.match(plain(await M.locator('.lpop').innerText()), /12 ילדים · גננת: שירה[\s\S]*היער[\s\S]*המיקום עודכן/);
+  await K.tap('[data-ktab="dash"]'); await screenIs(K, 'kabat');
+  await until(() => K.locator('.lmk', { hasText: 'חצב' }).count(), 'on the officer\'s map');
+  // she walks on: the new place follows by itself
+  await ctx.setGeolocation({ latitude: 32.705, longitude: 35.45, accuracy: 20 });
+  await until(async () => (await where(M))?.lat > 32.704, 'the new place', 45000);
+  // the rules: no teacher reads where the groups are, nobody writes for another phone's trip, nothing but the place is stored
+  // her phone's own copy of what it wrote may come first, from its cache; the server's answer follows it
+  const reads = p => p.evaluate(o => new Promise(r => { fb.watchLocs(o, () => {}, e => r(e.code)); setTimeout(() => r('the server let it read'), 8000); }), pid);
+  assert.equal(await reads(G), 'permission-denied', 'a teacher never reads the places');
+  assert.equal(await reads(T), 'permission-denied');
+  const put = (p, extra = {}) => p.evaluate(([o, id, x]) => fb.putLoc(o, id, { lat: 32.7, lng: 35.4, acc: 5, at: Date.now(), uid: fb.user().uid, ...x }).then(() => 'wrote', e => e.code), [pid, tid, extra]);
+  assert.equal(await put(T), 'permission-denied', 'not for another phone\'s trip');
+  assert.equal(await put(G, { names: ['יוסי'] }), 'permission-denied', 'nothing else is stored');
+  assert.equal(await put(G, { lat: 'x' }), 'permission-denied');
+  assert.equal(await put(M), 'permission-denied', 'a manager does not write a place either');
+  // back: off the map, and her phone can no longer write it
+  await G.tap('#back'); await screenIs(G, 'done');
+  await until(async () => (await where(M)) === null, 'the place is deleted on return');
+  await until(async () => (await M.locator('.lmk').count()) === 0 && (await K.locator('.lmk').count()) === 0, 'off both maps');
+  assert.equal(await put(G), 'permission-denied', 'no place after the trip');
+  await ctx.close();
+});
+
+test('GPS: a phone that does not share its place still reports, and says how to turn it on', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce', permissions: [] });
+  await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
+  const G = await ctx.newPage();
+  G.on('pageerror', e => errors.push(e.message));
+  await G.addInitScript(() => { navigator.geolocation.watchPosition = (ok, no) => { setTimeout(() => no({ code: 1 }), 100); return 1; }; });
+  await G.goto(inv);
+  await screenIs(G, 'pick'); await G.locator('.name', { hasText: 'שירה' }).first().tap(); await screenIs(G, 'home');
+  await fillOut(G, { grp: 'חצב', dest: 'המגרש' }); await screenIs(G, 'trip');
+  await until(() => G.evaluate(() => /המיקום כבוי/.test(document.querySelector('#geo')?.textContent) && !!document.querySelector('#geoAgain')), 'she is told the place is off');
+  await until(async () => (await trips(M, pid)).some(t => t.status === 'out' && t.dest === 'המגרש'), 'the trip is reported all the same');
+  await until(() => M.evaluate(() => /עוד אין מיקום מהטלפון של שירה/.test(document.querySelector('main').textContent)), 'the board says her phone sent no place');
+  await G.tap('#cancel'); await sheetOpen(G); await G.tap('#sheetOk'); await screenIs(G, 'home');
+  await ctx.close();
+});
+
 test('no page errors and no browser dialogs', () => { assert.deepEqual(errors, []); });

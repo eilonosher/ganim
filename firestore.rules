@@ -53,6 +53,11 @@ service cloud.firestore {
           || (now.status == 'cancel' && now.back == null && a.hasOnly(['status', 'at']))))
         || (was.status != 'out' && now.status == was.status && a.hasOnly(['at']));
     }
+    function okLoc(d) {
+      return d.keys().hasOnly(['lat', 'lng', 'acc', 'at', 'uid']) && d.keys().hasAll(['lat', 'lng', 'acc', 'at', 'uid'])
+        && (d.lat is float || d.lat is int) && d.lat >= -90 && d.lat <= 90 && (d.lng is float || d.lng is int) && d.lng >= -180 && d.lng <= 180
+        && (d.acc is float || d.acc is int) && d.acc >= 0 && d.acc <= 100000 && ms(d.at) && d.uid == request.auth.uid;
+    }
     match /orgs/{oid} {
       allow get: if (account() && request.auth.uid in resource.data.admins) || member(oid);
       allow list: if account() && (request.auth.uid in resource.data.admins || request.auth.uid in resource.data.get('viewers', []));
@@ -113,6 +118,16 @@ service cloud.firestore {
           && okMove(resource.data, request.resource.data);
         // the history stays whole: old trips are deleted only by the nightly clean-up, which runs outside these rules
         allow delete: if false;
+      }
+      // where a group on a trip is now (orgs/{oid}/locs/{trip id}): only the phone that opened the trip writes it, and only while it is out.
+      // The managers and the security officer read it; teachers never do. It is deleted when the trip ends.
+      match /locs/{tid} {
+        allow read: if admin(oid) || (member(oid) && mem(oid).role == 'viewer');
+        allow create, update: if writer(oid) && okLoc(request.resource.data)
+          && exists(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid))
+          && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.uid == request.auth.uid
+          && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.status == 'out';
+        allow delete: if signed() && (resource.data.uid == request.auth.uid || admin(oid));
       }
     }
     match /codes/{c} {

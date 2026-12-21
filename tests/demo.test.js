@@ -13,6 +13,8 @@ const BASE = `http://127.0.0.1:${PORT}/`;
 const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let server, browser;
+// the map's pictures are only drawn, never data: a blank tile stands in for OpenStreetMap's
+const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 
 before(async () => {
   server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1', '--directory', ROOT], { stdio: 'ignore' });
@@ -24,7 +26,8 @@ after(async () => { await browser?.close(); server?.kill(); });
 test('demo: report, optional message, late, fewer back, wide board and reset, all on made-up data', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' });
   const out = [], errors = [];
-  ctx.on('request', r => { if (!r.url().startsWith(BASE) && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) out.push(r.url()); });
+  ctx.on('request', r => { if (!r.url().startsWith(BASE) && !/fonts\.(googleapis|gstatic)\.com|tile\.openstreetmap\.org/.test(r.url())) out.push(r.url()); });
+  await ctx.route(/tile\.openstreetmap\.org/, r => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
   const p = await ctx.newPage();
   p.on('pageerror', e => errors.push(e.message));
   await p.goto(BASE + 'demo.html?free=1');
@@ -42,6 +45,16 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   assert.ok(await until(async () => await screenOf('t') === 'trip'));
   assert.ok(await until(async () => (await text('k')).includes('בריכת הדגים') && (await text('m')).includes('בריכת הדגים')), 'the report is on both boards without a message');
   assert.ok(await p.locator('.fake:not([hidden])').count() === 0, 'nothing opened by itself');
+  // the map: her group walks on both boards, the council's groups on the officer's; a quiet phone is grey
+  assert.ok(await until(async () => /המנהלת והקב"ט רואים אתכם במפה/.test(await text('t'))), 'her phone says it shares the place');
+  assert.ok(await until(async () => await F('m').locator('.lmk').count() === 2 && await F('k').locator('.lmk').count() > 8), 'the groups on the maps');
+  assert.ok(await F('k').locator('.lmk.old').count() > 0, 'a phone that went quiet shows grey');
+  const at = () => F('m').locator('.lmk', { hasText: 'בוגרים' }).boundingBox();
+  const b0 = await at();
+  await F('m').locator('.lmk', { hasText: 'בוגרים' }).click();
+  assert.match(await F('m').locator('.lpop').innerText(), /12 ילדים · גננת: רינה[\s\S]*בריכת הדגים[\s\S]*המיקום עודכן/);
+  await F('m').locator('.leaflet-popup-close-button').click();
+  assert.ok(await until(async () => { const b = await at(); return b && b0 && Math.hypot(b.x - b0.x, b.y - b0.y) > 1; }, 12000), 'her group moves on the map');
 
   await F('t').locator('#resend').click();
   await F('t').locator('.sheet [data-to="k"]').click();
@@ -58,6 +71,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   await F('t').locator('#kidsBack').fill('11'); await F('t').locator('#back').click();
   await F('t').locator('.sheet #sheetOk').click();
   assert.ok(await until(async () => (await text('k')).includes('11 מתוך 12')), 'fewer back on the board');
+  assert.ok(await until(async () => await F('m').locator('.lmk').count() === 1), 'back: off the map');
 
   await F('k').locator('[data-mwa]').first().click();
   await p.locator('.col[data-w="k"] .fake:not([hidden])').waitFor();
@@ -78,7 +92,8 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
 test('guided demo: the presenter signs in as the officer and walks the whole story, nothing leaves the page', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' });
   const out = [], errors = [];
-  ctx.on('request', r => { if (!r.url().startsWith(BASE) && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) out.push(r.url()); });
+  ctx.on('request', r => { if (!r.url().startsWith(BASE) && !/fonts\.(googleapis|gstatic)\.com|tile\.openstreetmap\.org/.test(r.url())) out.push(r.url()); });
+  await ctx.route(/tile\.openstreetmap\.org/, r => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
   const p = await ctx.newPage();
   p.on('pageerror', e => errors.push(e.message));
   p.on('dialog', d => d.accept());
@@ -129,6 +144,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   assert.match(await title(), /שליטה, בלי לתפעל/, 'reached the end, last at ' + await title());
   assert.ok(enterTried && boards && links > 0, 'links in the messages are buttons');
   assert.ok(titles.size >= 21, 'every part was shown: ' + titles.size);
+  assert.ok(titles.has('רואים את הקבוצה על המפה'), 'the map was shown');
   assert.ok(await until(async () => !(await p.locator('#ring').isVisible())), 'nothing left to tap');
   assert.ok((await p.frameLocator('#wd iframe').locator('#app').innerText()).length > 100);
   assert.equal(await screenOf('t'), 'done');

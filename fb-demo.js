@@ -104,6 +104,18 @@ export function watchTrips(oid, since, cb, err) {
   mine.add(off);
   return off;
 }
+// the boards' map: a phone writes only where its own open trip is; a teacher's phone never reads them
+const sees = o => o.data.admins?.includes(uid()) || o.data.viewers?.includes(uid());
+export async function putLoc(oid, tid, l) { const p = org(oid), t = p.trips[tid]; if (!t || t.status !== 'out') throw fail('permission-denied'); (p.locs ||= {})[tid] = S.own(l); S.emit('loc:' + oid); }
+export async function dropLoc(oid, tid) { const p = org(oid); if (p.locs?.[tid]) { delete p.locs[tid]; S.emit('loc:' + oid); } }
+export function watchLocs(oid, cb, err) {
+  const off = S.listen({ oid: 'loc:' + oid, fire() {
+    const o = D.orgs[oid]; if (!o || !sees(o)) return err?.(fail('permission-denied'));
+    cb(Object.entries(o.locs || {}).map(([id, l]) => ({ id, ...structuredClone(l) })));
+  } });
+  mine.add(off);
+  return off;
+}
 export async function monthTrips(oid, month) {
   await pause();
   const o = org(oid); if (!reads(o)) throw fail('permission-denied');
