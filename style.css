@@ -339,7 +339,7 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .geo.off,.geo.none{border-color:var(--warn-line);background:var(--warn-soft)}.geo.off .gpin,.geo.none .gpin{background:var(--warn);color:#fff}
 .geo .link{flex:none;padding:6px 0}
 @keyframes gp{0%{box-shadow:0 0 0 0 rgba(4,120,87,.45)}70%{box-shadow:0 0 0 12px rgba(4,120,87,0)}100%{box-shadow:0 0 0 0 rgba(4,120,87,0)}}
-.mapslot{border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:#e8eef3;box-shadow:var(--shadow)}
+.mapslot{position:relative;z-index:0;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:#e8eef3;box-shadow:var(--shadow)}
 .lmap{height:300px;width:100%;font-family:inherit;background:#e8eef3}
 .db.wide .lmap{height:420px}
 .lmk-w{background:none;border:0}
