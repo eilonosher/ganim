@@ -677,7 +677,7 @@ function fit() {
     const col = document.querySelector('.col.m-active') || document.querySelector('.col');
     const w = (col?.offsetWidth || 390) + 20, h = (col?.offsetHeight || 760) + 20;
     const s = Math.min(1, (innerWidth - 16) / w, (st.clientHeight - 8) / h);
-    r.style.transform = `scale(${Math.max(0.45, s)})`;
+    r.style.transform = `scale(${Math.max(0.1, s)})`;
     return;
   }
   const w = r.scrollWidth + 30, h = r.scrollHeight + 24;

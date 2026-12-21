@@ -225,6 +225,16 @@ test('mobile demo: one phone at a time with role tabs, skip/prev rescue, and quo
   assert.ok(overflow <= 2, `no horizontal overflow on mobile pricing (got ${overflow})`);
   await p.click('#pX');
 
+  // Short landscape viewport keeps the entire phone inside #stage without clipping bottom controls
+  await p.setViewportSize({ width: 844, height: 390 });
+  await sleep(150);
+  const fitInfo = await p.evaluate(() => {
+    const st = document.getElementById('stage').getBoundingClientRect();
+    const ph = document.querySelector('.col.m-active .ph').getBoundingClientRect();
+    return { phBottom: ph.bottom, stBottom: st.bottom };
+  });
+  assert.ok(fitInfo.phBottom <= fitInfo.stBottom + 2, `landscape phone must fit inside #stage (${fitInfo.phBottom} <= ${fitInfo.stBottom})`);
+
   assert.deepEqual(errors, []);
   await ctx.close();
 });
