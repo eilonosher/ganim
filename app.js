@@ -136,9 +136,9 @@ function attStats(roster, att) {
 const attQ = new Map();
 function saveAttDoc(grp, roster, patch, day = dayKey()) {
   if (!fb?.user() || !oid) return Promise.resolve(null);
-  const mine = oid, aid = attId(day, grp);
-  const run = () => fb.mergeAttendance(mine, aid, cur => {
-    const st = attStats(roster, { marks: { ...(cur?.marks || {}), ...patch } });
+  const mine = oid, gid = grpKey(grp), aid = `${day}_${gid}`;
+  const run = () => fb.mergeAttendance(mine, aid, gid, (cur, latestRoster) => {
+    const st = attStats(latestRoster || roster, { marks: { ...(cur?.marks || {}), ...patch } });
     return { day, grp: cleanName(grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: attActor(), at: Date.now(), uid: fb.user().uid };
   });
   const p = (attQ.get(aid) || Promise.resolve()).then(run, run);
