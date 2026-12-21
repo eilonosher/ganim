@@ -127,6 +127,14 @@ export function watchRosters(oid, cb, err) {
   return off;
 }
 export async function putAttendance(oid, aid, a) { const p = org(oid); if (!writes(p)) throw fail('permission-denied'); (p.attendance ||= {})[aid] = S.own(a); S.emit('att:' + oid); }
+export async function mergeAttendance(oid, aid, fn) {
+  const p = org(oid); if (!writes(p)) throw fail('permission-denied');
+  const cur = p.attendance?.[aid] ? structuredClone(p.attendance[aid]) : null;
+  const next = fn(cur);
+  (p.attendance ||= {})[aid] = S.own(next);
+  S.emit('att:' + oid);
+  return next;
+}
 export function watchAttendance(oid, day, cb, err) {
   const off = S.listen({ oid: 'att:' + oid, fire() {
     const o = D.orgs[oid]; if (!o || !writes(o)) return err?.(fail('permission-denied'));

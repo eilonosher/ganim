@@ -155,6 +155,12 @@ export const watchLocs = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs',
 export const putRoster = (oid, gid, r) => F.setDoc(d(oid, 'rosters', gid), r);
 export const watchRosters = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'rosters'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
 export const putAttendance = (oid, aid, a) => F.setDoc(d(oid, 'attendance', aid), a);
+export const mergeAttendance = (oid, aid, fn) => F.runTransaction(db, async tx => {
+  const ref = d(oid, 'attendance', aid), snap = await tx.get(ref);
+  const next = fn(snap.exists() ? snap.data() : null);
+  tx.set(ref, next);
+  return next;
+});
 export const watchAttendance = (oid, day, cb, err) => F.onSnapshot(F.query(F.collection(db, 'orgs', oid, 'attendance'), F.where('day', '==', day)), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
 export async function monthTrips(oid, month) {
   const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month)));
