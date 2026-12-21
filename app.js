@@ -1757,6 +1757,7 @@ function setupScreen() {
   setupScreen.setJoined = arr => { joinedList = arr || []; if ($('#setupChecklist')?.isConnected) drawChecklist(); };
   let initialSnap = '';
   const confirmLeave = async () => snap() === initialSnap || await ask({ title: 'יש שינויים שלא נשמרו', text: 'לצאת בלי לשמור?', ok: 'לצאת בלי לשמור', no: 'להישאר', danger: true });
+  setupScreen.confirmLeave = confirmLeave;
   bindTabs(confirmLeave);
   const drawChips = () => {
     $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}${groups.length ? `<select data-tg="${i}" aria-label="${GW.of} ${esc(n)}"><option value="">${GW.which}</option>${groups.map(g => `<option value="${esc(g.n)}"${tg[n] === g.n ? ' selected' : ''}>${esc(g.n)}</option>`).join('')}</select>` : ''}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
@@ -1947,6 +1948,7 @@ async function inviteCard() {
   });
   app.querySelectorAll('[data-tw]').forEach(b => b.onclick = () => { const [n, c] = codes[+b.dataset.tw]; go('https://wa.me/?text=' + encodeURIComponent(msgT(n, c))); });
   app.querySelectorAll('[data-tx]').forEach(b => b.onclick = async () => {
+    if (setupScreen.confirmLeave && !(await setupScreen.confirmLeave())) return;
     const [n] = codes[+b.dataset.tx];
     if (!await ask({ title: `להוציא את ${esc(n)}?`, text: 'הקוד שלה יפסיק לעבוד והטלפון שלה יתנתק. שאר הגננות ממשיכות כרגיל, בלי קוד חדש', ok: 'הוצאה', danger: true })) return;
     const teachers = (org.teachers || []).filter(t => t !== n), groups = (org.groups || []).map(g => ({ ...g, t: (g.t || []).filter(t => t !== n) }));
