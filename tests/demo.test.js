@@ -147,7 +147,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   const up = /תחזוקה: 30 ₪ לכל גן בחודש, כולל מינוי אחראי מערכת[\s\S]*תמיכת אחראי מערכת קבוע[\s\S]*שינויים ועדכונים[\s\S]*תשתית ואבטחת מידע[\s\S]*לפני מע"מ/;
   for (const x of [/אפליקציה בחנויות[\s\S]*17,000/, /מערכת וובית במסך הבית[\s\S]*7,900/, /אייקון במסך הבית[\s\S]*יוצאים לטיול/, /לוח זמנים[\s\S]*שבועיים[\s\S]*6 עד 8 שבועות/]) {
     const t = await slide();
-    assert.match(t, x); assert.match(t, up); assert.doesNotMatch(t, /900 ₪|לדוגמה/);
+    assert.match(t, x); assert.match(t, up); assert.doesNotMatch(t, /(^|[^,\d])900 ₪|לדוגמה/);
     if (!(await p.locator('#pNext').isDisabled())) await p.keyboard.press('ArrowLeft');
   }
   assert.equal(await p.locator('#pNext').isDisabled(), true);
