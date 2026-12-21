@@ -290,7 +290,10 @@ async function attFlush() {
         }
         LS.set('attq', nextQ.length ? nextQ : null);
         synced++;
-        if (doc?.done) cancelAttendance(it.grp, it.day);
+        if (doc?.done) {
+          const targetO = it.oid === oid ? orgForPolicies() : (LS.get('org:' + it.oid) ? { ...LS.get('org:' + it.oid), oid: it.oid } : null);
+          if (targetO) cancelAttendance(it.grp, it.day, targetO);
+        }
       } catch (e) {
         if (e?.code === 'permission-denied' || e?.code === 'invalid-argument') {
           LS.set('attq', (LS.get('attq') || []).filter(x => !(x && x.oid === it.oid && x.aid === it.aid)));
