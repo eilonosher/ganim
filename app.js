@@ -276,7 +276,7 @@ async function attFlush() {
             if (!serverNewer || !baseMarks[kid]) baseMarks[kid] = val;
           }
           const st = attStats(latestRoster || it.roster, { marks: baseMarks });
-          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: serverNewer ? (cur.by || it.by || attActor()) : (it.by || attActor()), at: Math.round(Math.max(cur?.at || 0, snapAt || Date.now())), uid: f.user().uid };
+          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: it.by || attActor(), at: Math.round(Math.max(cur?.at || 0, snapAt || Date.now())), uid: f.user().uid };
         });
         const curQ = LS.get('attq') || [];
         const nextQ = [];
