@@ -168,7 +168,7 @@ class NtfyDeadmanClient(
         return allOk
     }
 
-    private fun send(method: String, urlStr: String, jsonBody: String?): Int {
+    fun send(method: String, urlStr: String, jsonBody: String?): Int {
         return try {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = method

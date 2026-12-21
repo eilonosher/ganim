@@ -24,12 +24,16 @@ import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingStartJson: String? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private val alertExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val alertClient = NtfyDeadmanClient()
 
     private val imagePickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -161,6 +165,7 @@ class MainActivity : AppCompatActivity() {
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null
         TripLocationService.statusListener = null
+        alertExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -209,6 +214,17 @@ class MainActivity : AppCompatActivity() {
             if (::webView.isInitialized) {
                 webView.evaluateJavascript(
                     "window.__ganimAndroidGeo && window.__ganimAndroidGeo('$safe');",
+                    null,
+                )
+            }
+        }
+    }
+
+    private fun alertDone(callId: String, code: Int) {
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.__ganimAlertDone && window.__ganimAlertDone('$callId', $code);",
                     null,
                 )
             }
@@ -306,6 +322,25 @@ class MainActivity : AppCompatActivity() {
                         startActivity(Intent.createChooser(shareIntent, safeName))
                     }
                 } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sendAlert(callId: String, alertJson: String) {
+            if (!NativeAlert.isCallId(callId)) return
+            runIfTrustedOrigin {
+                val alert = NativeAlert.fromJson(alertJson, BuildConfig.APP_URL)
+                if (alert == null) {
+                    alertDone(callId, 400)
+                    return@runIfTrustedOrigin
+                }
+                try {
+                    alertExecutor.execute {
+                        alertDone(callId, alertClient.send(alert.method(), alert.url(), alert.body))
+                    }
+                } catch (_: Exception) {
+                    alertDone(callId, -1)
                 }
             }
         }

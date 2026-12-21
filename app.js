@@ -934,6 +934,21 @@ function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, n
   for (const a of browserDue) showBrowserNotif(a.title, a.message, a.sid);
   return due;
 }
+// Inside the Android app the alert leaves through the app: ntfy.sh refuses publishes from browsers.
+const nativeAlerts = () => !DEMO && window.GanimAndroid && typeof window.GanimAndroid.sendAlert === 'function' ? window.GanimAndroid : null;
+const alertWait = {};
+window.__ganimAlertDone = (id, code) => { const f = alertWait[id]; if (f) { delete alertWait[id]; f(Number(code)); } };
+function nativeSend(n, a) {
+  return new Promise(res => {
+    const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const t = setTimeout(() => { delete alertWait[id]; res(-1); }, 30000);
+    alertWait[id] = c => { clearTimeout(t); res(c); };
+    try {
+      n.sendAlert(id, JSON.stringify(a.del ? { del: true, tp: a.tp, sid: a.sid }
+        : { tp: a.tp, sid: a.sid, title: a.title, message: a.message, click: a.click, ...(a.at ? { delay: Math.round(Math.max(a.at, Date.now() + 15000) / 1000) } : {}) }));
+    } catch { clearTimeout(t); delete alertWait[id]; res(-1); }
+  });
+}
 async function flushAlerts() {
   if (DEMO) return;
   if (flushAlerts.busy) return;
@@ -945,7 +960,8 @@ async function flushAlerts() {
       // a send still on its way (the page just left for WhatsApp) must land before it is sent again, or the relay keeps both
       if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
       LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
-      const req = a.del ? fetch(NTFY + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true })
+      const n = nativeAlerts();
+      const req = n ? nativeSend(n, a).then(c => ({ ok: c >= 200 && c < 300, status: c })) : a.del ? fetch(NTFY + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true })
         : fetch(NTFY, { method: 'POST', keepalive: true, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
       const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429), () => false);
       if (!ok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }

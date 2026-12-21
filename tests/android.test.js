@@ -46,6 +46,7 @@ async function openPhone(url = BASE, { androidBridge = false, ntfyLog = null } =
   if (androidBridge) {
     await ctx.addInitScript(() => {
       window.__androidCalls = [];
+      window.__androidAlerts = [];
       window.__androidStatus = '';
       window.__androidTracking = false;
       window.GanimAndroid = {
@@ -67,6 +68,10 @@ async function openPhone(url = BASE, { androidBridge = false, ntfyLog = null } =
         },
         saveFile(name, mime, content) {
           window.__androidCalls.push({ fn: 'saveFile', data: { name, mime, content } });
+        },
+        sendAlert(id, json) {
+          window.__androidAlerts.push(JSON.parse(json));
+          setTimeout(() => window.__ganimAlertDone(id, 200), 5);
         },
         getStatus() { return window.__androidStatus; },
         isTracking() { return window.__androidTracking; },
@@ -165,7 +170,7 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
 
   // Single owner (native): WebView must NOT double-arm stale_gps alerts to ntfy
   await sleep(400);
-  const webviewStalePosts = tNtfy.filter(r => r.method === 'POST' && r.body?.sequence_id?.includes('-gps-' + s.tripId));
+  const webviewStalePosts = [...tNtfy.map(r => r.body), ...await T.evaluate(() => window.__androidAlerts)].filter(b => !b?.del && b?.sequence_id?.includes('-gps-' + s.tripId) || b?.sid?.includes('-gps-' + s.tripId) && !b.del);
   assert.equal(webviewStalePosts.length, 0, 'WebView must not double-arm stale_gps when Android bridge is active');
 
   // Wait until the trip document is written to Firestore before native REST PATCH
@@ -234,7 +239,7 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
 
   // Single owner (native): WebView must NOT send duplicate stale_gps DELETEs on return
   await sleep(300);
-  const webviewStaleDels = tNtfy.filter(r => r.method === 'DELETE' && r.url.includes('-gps-' + s.tripId));
+  const webviewStaleDels = [...tNtfy.filter(r => r.method === 'DELETE' && r.url.includes('-gps-' + s.tripId)), ...(await T.evaluate(() => window.__androidAlerts)).filter(b => b.del && b.sid.includes('-gps-' + s.tripId))];
   assert.equal(webviewStaleDels.length, 0, 'WebView must not duplicate stale_gps DELETEs on return when native owns tracking');
 
   // Pin disappears from manager's map
@@ -276,11 +281,25 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   assert.equal(stopCall2.data.drop, true);
   assert.ok(s2.staleGpsArm && s2.staleGpsArm.dels.length >= 2, 'second trip also passes staleGpsArm');
   await sleep(300);
-  const webviewStaleDels2 = tNtfy.filter(r => r.method === 'DELETE' && r.url.includes('-gps-' + s2.tripId));
+  const webviewStaleDels2 = [...tNtfy.filter(r => r.method === 'DELETE' && r.url.includes('-gps-' + s2.tripId)), ...(await T.evaluate(() => window.__androidAlerts)).filter(b => b.del && b.sid.includes('-gps-' + s2.tripId))];
   assert.equal(webviewStaleDels2.length, 0, 'WebView must not duplicate stale_gps DELETEs on cancel when native owns tracking');
 
   await until(async () => (await M.locator('.lmk').count()) === 0, 'pin removed after cancel');
   assert.equal((await restPatchLoc(s2, { lat: 32.72, lng: 35.46 })).status, 403, 'cannot write location after cancel');
+
+  // Inside the app every alert leaves through the app (ntfy.sh refuses browser publishes), never by the page's own fetch
+  const sentByApp = await T.evaluate(async () => {
+    queueAlerts([{ tp: 'gandevtestm', sid: 'appsend1', title: 'בדיקה', message: 'נשלח דרך האפליקציה', click: appLink(), at: Date.now() + 600000 }], true);
+    queueAlerts([{ tp: 'gandevtestm', sid: 'appsend1', del: true }], true);
+    await flushAlerts();
+    for (let i = 0; i < 50 && (LS.get('alerts') || []).length; i++) await new Promise(r => setTimeout(r, 100));
+    return { left: (LS.get('alerts') || []).length, sent: window.__androidAlerts.filter(a => a.sid === 'appsend1') };
+  });
+  assert.equal(sentByApp.left, 0, 'queue drained through the app');
+  const post = sentByApp.sent.find(a => !a.del);
+  assert.ok(post && post.tp === 'gandevtestm' && post.message && post.click.startsWith('http') && post.delay > Date.now() / 1000, 'scheduled alert handed to the app');
+  assert.ok(sentByApp.sent.some(a => a.del), 'cancel handed to the app');
+  assert.equal(tNtfy.length, 0, 'the page never calls ntfy.sh itself inside the app');
 
   await T.ctx.close();
   await M.ctx.close();
