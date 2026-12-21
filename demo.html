@@ -423,7 +423,8 @@ function tick() {
   if (a) {
     for (const sel of Object.keys(a.fill || {})) { const el = find(a.w, sel); if (el && !(sel in G.init)) G.init[sel] = el.tagName === 'SELECT' ? '' : el.value; }
     const p = pending(a);
-    if (p.length && !G.busy && p.every(([sel]) => find(a.w, sel))) { if (!G.af) G.af = Date.now(); else if (Date.now() - G.af > 500) { G.af = 0; doIt(); } }
+    const typing = Object.keys(a.fill || {}).some(sel => { const el = find(a.w, sel); return el && el === el.ownerDocument.activeElement && el.tagName !== 'SELECT' && el.value.trim(); });
+    if (p.length && !G.busy && !typing && p.every(([sel]) => find(a.w, sel))) { if (!G.af) G.af = Date.now(); else if (Date.now() - G.af > 500) { G.af = 0; doIt(); } }
     const filled = !p.length, done = a.tap ? G.hit : a.bar ? G.hit : filled;
     if (done && (!a.ok || a.ok()) && !G.busy) {
       G.a++; G.hit = false; G.init = {}; G.seen = null; G.af = 0; draw();
@@ -450,7 +451,7 @@ function pressed(w, e) {
   const all = [];
   CH.forEach((ch, c) => ch.acts.forEach((x, i) => { if (x.w === w && x.fill && Object.keys(x.fill).some(sel => e.target.closest?.(sel))) all.push([c, i]); }));
   const at = all.find(([c, i]) => c > G.c || (c === G.c && i >= G.a)) || all[0];
-  if (!at) return;
+  if (!at || (at[0] === G.c && at[1] === G.a)) return;
   e.preventDefault();
   go(at[0]); G.a = at[1]; draw();
   if (pending().length) doIt();
