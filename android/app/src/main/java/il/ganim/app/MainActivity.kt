@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -28,6 +29,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingStartJson: String? = null
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+
+    private val imagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        val cb = pendingFileCallback
+        pendingFileCallback = null
+        cb?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -97,6 +107,28 @@ class MainActivity : AppCompatActivity() {
                 val trusted = OriginGuard.isTrustedAppUrl(origin, BuildConfig.APP_URL)
                 callback?.invoke(origin, trusted && hasLocationPermission(), false)
             }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                if (filePathCallback == null) return false
+                if (!OriginGuard.isTrustedAppUrl(webView?.url, BuildConfig.APP_URL)) {
+                    filePathCallback.onReceiveValue(null)
+                    return false
+                }
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = filePathCallback
+                return try {
+                    imagePickerLauncher.launch("image/*")
+                    true
+                } catch (_: Exception) {
+                    pendingFileCallback = null
+                    filePathCallback.onReceiveValue(null)
+                    false
+                }
+            }
         }
 
         TripLocationService.statusListener = { st -> pushGeoStatus(st) }
@@ -126,6 +158,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = null
         TripLocationService.statusListener = null
         super.onDestroy()
     }

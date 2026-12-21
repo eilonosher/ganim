@@ -68,5 +68,8 @@ class LocationThrottleTest {
         val heartbeatNow = t0 + 185_000L
         assertTrue(LocationThrottle.shouldSend(fixAt135, lastSentFix, lastSentAt, heartbeatNow))
         assertEquals(t0 + 135_000L, LocationThrottle.clampAt(fixAt135.timeMs, heartbeatNow))
+
+        // Unchanged fix.timeMs (GPS stopped delivering fixes) is NOT re-sent even after 120s
+        assertFalse(LocationThrottle.shouldSend(fixAt135, fixAt135, heartbeatNow, heartbeatNow + 120_000L))
     }
 }
