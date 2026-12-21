@@ -190,8 +190,9 @@ service cloud.firestore {
       }
       // manual GPS alert pings from officer/manager to a trip's teacher or facility manager (audit + in-app delivery)
       match /pings/{pid} {
-        // managers and the officer see every ping; a teacher only the pings sent to her own trip
+        // managers and the officer see every ping; a teacher only the pings sent to her own trip (a not-yet-sent ping reads as empty so her listener stays open)
         allow read: if admin(oid) || (member(oid) && mem(oid).role == 'viewer')
+          || (member(oid) && resource == null)
           || (member(oid) && resource.data.role == 'teacher' && pid == resource.data.tripId + '_teacher'
             && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(resource.data.tripId)).data.get('uid', '') == request.auth.uid);
         allow create, update: if (admin(oid) || (account() && member(oid) && mem(oid).role == 'viewer'))
