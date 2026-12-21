@@ -34,6 +34,13 @@ function verifyNoDebugApkForProd() {
       'Only a release-signed APK may ever be allowed on production.'
     );
   }
+  const prodPath = path.join(ROOT, 'apk', 'prod-apk.json');
+  if (fs.existsSync(prodPath)) {
+    const prod = JSON.parse(fs.readFileSync(prodPath, 'utf8'));
+    if (prod.available && (prod.signedType !== 'release' || prod.env !== 'prod' || !/^https:\/\//.test(prod.url || ''))) {
+      throw new Error('SAFETY BLOCK: apk/prod-apk.json must describe a release-signed production APK served over https.');
+    }
+  }
   const apkDir = path.join(ROOT, 'apk');
   const debugFiles = fs.readdirSync(apkDir).filter(f => f.endsWith('.apk') && /debug|dev|test/i.test(f));
   if (debugFiles.length > 0) {

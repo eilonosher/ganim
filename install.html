@@ -230,7 +230,7 @@ if (isAndroid) {
 
 async function loadApkManifest() {
   try {
-    const res = await fetch('./apk/dev-apk.json', { cache: 'no-store' });
+    const res = await fetch(env.isProd ? './apk/prod-apk.json' : './apk/dev-apk.json', { cache: 'no-store' });
     if (!res.ok) throw new Error('manifest not found');
     const m = await res.json();
 
