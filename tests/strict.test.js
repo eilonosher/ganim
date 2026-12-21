@@ -87,7 +87,9 @@ test('setup: an officer opens a place, a manager joins by the code and adds a cl
   await signUp(K, `strict-k-${uniq}@example.com`, '#asV'); await screenIs(K, 'kabat');
   await K.tap('[data-ktab="places"]'); await K.tap('#newPlace');
   await K.fill('#placeName', 'מעון הבדיקה'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
-  const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  await K.waitForSelector('#placeCode');
+  await K.tap('#placeRev');
+  const code = (await K.textContent('#placeCode')).trim();
   pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'מעון הבדיקה').oid));
   await K.tap('#placeNo'); await sheetGone(K);
   M = await phone();
@@ -232,7 +234,14 @@ test('the boards put the short return on top, before a late group, and show each
 test('every teacher has her own code: she comes in as herself, reports only as herself, and taking her out leaves the others in', async () => {
   await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
   await M.fill('#teachers', 'נגה'); await press(M, '#tAdd'); await hideToast(M); await press(M, '#save'); await toastIs(M, 'נשמר');
-  const codeOf = async n => plain(await (await M.waitForSelector(`[data-tcode="${n}"]`, { timeout: 15000 })).textContent()).trim();
+  const codeOf = async n => {
+    const el = await M.waitForSelector(`[data-tcode="${n}"]`, { timeout: 15000 });
+    const txt = plain(await el.textContent()).trim();
+    if (txt.includes('•')) {
+      await M.locator(`[data-tcode="${n}"] + [data-trev]`).evaluate(b => b.click());
+    }
+    return plain(await M.textContent(`[data-tcode="${n}"]`)).trim();
+  };
   const noga = await codeOf('נגה'), shira = await codeOf('שירה');
   assert.match(noga, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/, 'a code of 8, shown in two halves');
   assert.notEqual(noga, shira, 'a different code for each teacher');
@@ -242,7 +251,7 @@ test('every teacher has her own code: she comes in as herself, reports only as h
   };
   const N = await phone();
   await typed(N, 'abc'); await toastIs(N, 'לא שלם');
-  await N.fill('#paste', 'zzzz-zzzz'); await hideToast(N); await N.tap('#pasteOk'); await toastIs(N, 'הקוד לא נכון');
+  await N.fill('#paste', 'zzzz-zzzz'); await hideToast(N); await N.tap('#pasteOk'); await toastIs(N, 'הקוד לא נמצא');
   await N.fill('#paste', ' ' + noga.toUpperCase() + ' '); await hideToast(N); await N.tap('#pasteOk');
   // no picking a name: the code is hers
   await screenIs(N, 'home');
@@ -270,11 +279,11 @@ test('every teacher has her own code: she comes in as herself, reports only as h
   // a teacher taken off the list and saved loses her code even when the manager leaves the settings right away
   await M.fill('#teachers', 'טל'); await press(M, '#tAdd'); await hideToast(M); await press(M, '#save'); await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="טל"]');
-  await press(M, '#chips [aria-label="הסרת טל"]'); await hideToast(M); await press(M, '#save'); await M.tap('[data-tab="dash"]');
+  await press(M, '#chips [aria-label="הסרת טל"]'); await sheetOpen(M); await M.tap('#sheetOk'); await sheetGone(M); await hideToast(M); await press(M, '#save'); await M.tap('[data-tab="dash"]');
   await until(async () => !Object.values(await M.evaluate(() => fb.getKeys(oid).then(k => k.pc))).includes('טל'), 'her code is gone');
   await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
   const N2 = await phone();
-  await typed(N2, noga); await toastIs(N2, 'הקוד לא נכון');
+  await typed(N2, noga); await toastIs(N2, 'הקוד לא נמצא');
   await N.ctx.close(); await N2.ctx.close(); await S.ctx.close();
 });
 

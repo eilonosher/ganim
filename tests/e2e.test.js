@@ -210,7 +210,8 @@ test('a second manager joins by invite and sees the same board', async () => {
   const p = await phone(ml);
   await screenIs(p, 'login');
   assert.ok((await p.textContent('.body')).includes('קיבלת הזמנה לנהל מעון'));
-  await p.tap('#mode'); await p.fill('#em', `second-${uniq}@example.com`); await p.fill('#pw', 'secret456'); await p.tap('#go');
+  assert.equal(await p.textContent('#go'), 'הרשמה');
+  await p.fill('#em', `second-${uniq}@example.com`); await p.fill('#pw', 'secret456'); await p.tap('#go');
   await screenIs(p, 'dash');
   await until(async () => (await p.textContent('.db')).includes('החורשה'), 'second manager sees the trip');
   await p.ctx.close();
@@ -247,7 +248,8 @@ test('the security officer (קב"ט) gets links from two places and sees both on
   K = await phone(v1);
   await screenIs(K, 'login');
   assert.ok((await K.textContent('.body')).includes('קיבלת קישור ללוח הטיולים'));
-  await K.tap('#mode'); await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
+  assert.equal(await K.textContent('#go'), 'הרשמה');
+  await K.fill('#em', `kabat-${uniq}@example.com`); await K.fill('#pw', 'secret789'); await K.tap('#go');
   await screenIs(K, 'kabat');
   await until(async () => plain(await K.textContent('.db')).includes('מעון השקד'), 'place 1 on the board');
   await K.goto(v2); await screenIs(K, 'kabat');
@@ -293,14 +295,20 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await K.tap('[data-ktab="places"]');
   await K.tap('#newPlace');
   await K.fill('#placeName', 'גן הרימון'); await K.fill('#placePhone', '050-1112233'); await K.tap('#placeOk');
-  const code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  await K.waitForSelector('#placeCode');
+  assert.equal((await K.textContent('#placeCode')).trim(), '••••-••••-••••');
+  await K.tap('#placeRev');
+  const code = (await K.textContent('#placeCode')).trim();
   assert.match(code, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
   await shot(K, 'kabat-new-place');
   await K.tap('#placeSend');
   await until(() => K.net.sent.some(u => u.includes(code)), 'code sent on WhatsApp');
   await K.goBack(); await screenIs(K, 'kabat');
-  await until(async () => plain(await K.textContent('.db')).includes(code), 'code on the board');
   const pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'גן הרימון').oid));
+  await K.waitForSelector(`[data-crev="${pid}"]`);
+  assert.equal((await K.textContent(`[data-code="${pid}"]`)).trim(), '••••-••••-••••');
+  await K.tap(`[data-crev="${pid}"]`);
+  await until(async () => plain(await K.textContent('.db')).includes(code), 'code on the board');
   // the manager signs up and types the code
   const P = await phone();
   await signUp(P, `rimon-${uniq}@example.com`);

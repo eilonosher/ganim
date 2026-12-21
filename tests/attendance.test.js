@@ -73,6 +73,8 @@ test('manager adds per-group child roster; teacher marks present/absent; manager
   await M.tap('#save');
   await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="רינה"]');
+  await M.locator('[data-tcode="רינה"] + [data-trev]').tap();
+  await M.locator('[data-tcode="דנה"] + [data-trev]').tap();
   tCodeRina = (await M.textContent('[data-tcode="רינה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
   tCodeDana = (await M.textContent('[data-tcode="דנה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
   vLink = await M.evaluate(async () => { const k = await fb.getKeys(oid); return inviteLink(k.vk, 'v'); });
@@ -182,7 +184,8 @@ test('tenant isolation and security rules: other org, viewer-only officer, bad c
 
   // 2. Viewer-only security officer (קב"ט) cannot read or write rosters/attendance
   V = await phone(vLink);
-  await screenIs(V, 'login'); await V.tap('#mode');
+  await screenIs(V, 'login');
+  assert.equal(await V.textContent('#go'), 'הרשמה');
   await V.fill('#em', `att-v-${uniq}@example.com`); await V.fill('#pw', 'secret123'); await V.tap('#go');
   await screenIs(V, 'kabat');
   await until(async () => plain(await V.textContent('.db')).includes('מעון הארז'), 'viewer sees daycare on board');
@@ -251,6 +254,7 @@ test('revoked teacher clears active trip, stops web & native GPS, clears oid que
   await M.fill('#teachers', 'מיכל'); await M.tap('#tAdd');
   await M.tap('#save'); await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="מיכל"]');
+  await M.locator('[data-tcode="מיכל"] + [data-trev]').tap();
   const tCodeMichal = (await M.textContent('[data-tcode="מיכל"]')).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   const inv2 = await M2.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.tk, 't')));
 

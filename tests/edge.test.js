@@ -84,7 +84,9 @@ test('officer opens a place: empty name and bad number are refused; a code with 
   await K.fill('#placeName', 'מעון הדקל'); await K.fill('#placePhone', '12'); await hideToast(K); await K.tap('#placeOk'); await toastIs(K, 'מספר הטלפון לא תקין');
   await K.fill('#placePhone', '+972-52-111-2233'); await K.fill('#placeEmergency', '12'); await hideToast(K); await K.tap('#placeOk'); await toastIs(K, 'מספר החירום לא תקין');
   await K.fill('#placeEmergency', '050-7654321'); await hideToast(K); await K.tap('#placeOk');
-  code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
+  await K.waitForSelector('#placeCode');
+  await K.tap('#placeRev');
+  code = (await K.textContent('#placeCode')).trim();
   pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'מעון הדקל').oid));
   assert.equal(await K.evaluate(o => fb.viewOrgs().then(l => l.find(x => x.oid === o).phone), pid), '972521112233');
   M = await phone();
@@ -197,6 +199,7 @@ test('the manager removes a class and a teacher while they are out: the trip sta
   await fillOut(T, { grp: 'כיתה 50', dest: 'החווה', kids: '9' }); await screenIs(T, 'trip');
   await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
   await M.evaluate(() => { [...document.querySelectorAll('[data-grm]')].find(b => b.getAttribute('aria-label') === 'הסרת כיתה 50').click(); [...document.querySelectorAll('[data-rm]')].find(b => b.getAttribute('aria-label') === 'הסרת טל').click(); });
+  await sheetOk(M);
   await hideToast(M); await press(M, '#save'); await toastIs(M, 'נשמר');
   await until(() => T.evaluate(() => !cfg.teachers.includes('טל')), 'the change reached her phone');
   assert.equal(await T.evaluate(() => document.body.dataset.screen), 'trip');

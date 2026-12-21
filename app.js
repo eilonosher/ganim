@@ -1221,7 +1221,23 @@ function render(force) {
   window.scrollTo(0, 0);
 }
 const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['att', I.check, 'נוכחות'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].filter(([k]) => ATT_ON || k !== 'att').map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
-const bindTabs = () => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { mtab = b.dataset.tab; render(); });
+const bindTabs = (guard = null) => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
+  if (b.dataset.tab === mtab) return;
+  if (guard && !(await guard())) return;
+  mtab = b.dataset.tab; render();
+});
+function syncEnvBanner(f) {
+  if (DEMO || f?.isProd) return;
+  if (!$('#devBanner')) {
+    const b = document.createElement('div');
+    b.id = 'devBanner';
+    b.className = 'dev-banner';
+    b.setAttribute('role', 'status');
+    b.textContent = 'סביבת בדיקות — לא נתוני אמת';
+    document.body.prepend(b);
+  }
+  document.body.classList.add('is-dev');
+}
 
 function loadingScreen() {
   app.innerHTML = `<div class="pg">${topbar('יוצאים לטיול')}<div class="body"><p class="hint center">מתחברים…</p></div></div>`;
@@ -1247,17 +1263,20 @@ function welcomeScreen() {
   $('#asT').onclick = () => {
     const sheet = openSheet(`${head(I.lock, 'כניסת גננת', 'מקלידים את הקוד שהמנהלת שלחה בוואטסאפ')}
       ${inp(I.lock, '<input id="paste" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx">')}
+      <p class="ferr" id="pasteErr" role="alert" hidden></p>
       <button class="btn" id="pasteOk">כניסה</button><button class="btn sec" id="pasteNo">סגירה</button>`, 'כניסת גננת');
     $('#pasteNo').onclick = sheet.close;
+    const pasteErr = msg => { const el = $('#pasteErr'); if (el) { el.textContent = msg; el.hidden = false; } $('#paste')?.closest('.inp')?.classList.add('bad'); toast(msg); };
+    $('#paste').oninput = () => { const el = $('#pasteErr'); if (el) el.hidden = true; $('#paste')?.closest('.inp')?.classList.remove('bad'); };
     const go = async () => {
       const v = $('#paste').value.trim();
       // the whole link pasted still works
       if (v.includes('#')) {
-        if (!takeLink(v.slice(v.indexOf('#')))) return toast('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
+        if (!takeLink(v.slice(v.indexOf('#')))) return pasteErr('זה לא הקישור מהמנהלת. בקשי ממנה לשלוח שוב');
         sheet.remove(); render(); return finishJoin().then(() => render());
       }
       const c = v.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (c.length !== 8) return toast('הקוד לא שלם: 8 אותיות ומספרים. בודקים בהודעה מהמנהלת');
+      if (c.length !== 8) return pasteErr('הקוד לא שלם: 8 אותיות ומספרים. בודקים בהודעה מהמנהלת');
       $('#pasteOk').disabled = true;
       try {
         const f = fb || await fbReady;
@@ -1267,7 +1286,7 @@ function welcomeScreen() {
         sheet.remove(); render(); finishJoin().then(() => render());
       } catch (e) {
         $('#pasteOk').disabled = false;
-        toast(e?.code === 'not-found' || e?.code === 'permission-denied' ? 'הקוד לא נכון. בודקים שוב, או מבקשים מהמנהלת קוד חדש' : 'אין חיבור לאינטרנט');
+        pasteErr(e?.code === 'not-found' || e?.code === 'permission-denied' ? 'הקוד לא נמצא, בדקו ונסו שוב' : 'אין חיבור לאינטרנט');
       }
     };
     $('#pasteOk').onclick = go;
@@ -1281,7 +1300,7 @@ const authMsg = e => ({
   'auth/missing-password': 'מה הסיסמה?', 'auth/network-request-failed': 'אין חיבור לאינטרנט', 'auth/too-many-requests': 'יותר מדי ניסיונות. לנסות שוב בעוד כמה דקות',
 }[e?.code] || 'משהו לא עבד. לנסות שוב');
 function loginScreen() {
-  let mode = 'in';
+  let mode = (store.get('pendingM') || store.get('pendingV')) ? 'up' : 'in';
   const draw = () => {
     app.innerHTML = `
       <div class="pg">${topbar(role() === 'viewer' ? 'כניסת קב"ט' : 'כניסת מנהלת', '', '', backBtn('notM'))}
@@ -1292,26 +1311,49 @@ function loginScreen() {
         ${store.get('pendingV') ? `<div class="warn soft">${I.radar}<span>קיבלת קישור ללוח הטיולים. נכנסים או נרשמים, והמקום יתווסף ללוח שלך לבד</span></div>` : ''}
         <section class="card">
           <div class="field"><label class="lbl" for="em">מייל</label>${inp(I.link, '<input id="em" type="email" dir="ltr" autocomplete="email" inputmode="email" placeholder="name@example.com">')}</div>
-          <div class="field"><label class="lbl" for="pw">סיסמה</label>${inp(I.lock, `<input id="pw" type="password" dir="ltr" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" placeholder="${mode === 'in' ? '' : '6 תווים לפחות'}">`)}</div>
+          <div class="field"><label class="lbl" for="pw">סיסמה</label>${inp(I.lock, `<input id="pw" type="password" dir="ltr" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" placeholder="${mode === 'in' ? '' : '6 תווים לפחות'}"><button type="button" class="pw-tog" id="pwTog" aria-label="הצגת סיסמה" aria-pressed="false">הצג</button>`)}</div>
+          <p class="ferr" id="loginErr" role="alert" hidden></p>
           <button class="btn" id="go">${mode === 'in' ? 'כניסה' : 'הרשמה'}</button>
           ${mode === 'in' ? '<div class="center"><button class="link" id="forgot">שכחתי סיסמה</button></div>' : ''}
         </section>
       </div></div>`;
-    const em = $('#em'), pw = $('#pw');
+    const em = $('#em'), pw = $('#pw'), errEl = $('#loginErr');
+    const clearErr = () => { errEl.hidden = true; em.closest('.inp')?.classList.remove('bad'); pw.closest('.inp')?.classList.remove('bad'); };
+    const showErr = (msg, target = null) => {
+      clearErr();
+      errEl.textContent = msg;
+      errEl.hidden = false;
+      if (target) target.closest('.inp')?.classList.add('bad');
+      toast(msg);
+    };
     em.value = draw.em || '';
+    em.oninput = clearErr;
+    pw.oninput = clearErr;
+    $('#pwTog').onclick = () => {
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      $('#pwTog').textContent = show ? 'הסתר' : 'הצג';
+      $('#pwTog').setAttribute('aria-label', show ? 'הסתרת סיסמה' : 'הצגת סיסמה');
+      $('#pwTog').setAttribute('aria-pressed', String(show));
+    };
     $('#mode').onclick = () => { draw.em = em.value; mode = mode === 'in' ? 'up' : 'in'; draw(); };
-    $('#notM').onclick = () => { setRole(null); store.del('pendingM'); store.del('pendingV'); render(); };
+    $('#notM').onclick = () => { setRole(null); render(); };
     if ($('#forgot')) $('#forgot').onclick = async () => {
-      if (!em.value.trim()) return toast('כותבים את המייל ולוחצים שוב');
-      try { await fb.reset(em.value.trim()); toast('נשלח מייל לאיפוס הסיסמה'); } catch (e) { toast(authMsg(e)); }
+      if (!em.value.trim()) return showErr('כותבים את המייל ולוחצים שוב', em);
+      try { clearErr(); await fb.reset(em.value.trim()); toast('נשלח מייל לאיפוס הסיסמה'); } catch (e) { showErr(authMsg(e), em); }
     };
     const go = async () => {
       const e = em.value.trim(), p = pw.value;
-      if (!e) return toast('מה המייל?');
-      if (!p) return toast('מה הסיסמה?');
+      if (!e) return showErr('מה המייל?', em);
+      if (!p) return showErr('מה הסיסמה?', pw);
+      clearErr();
       $('#go').disabled = true;
       try { await (mode === 'in' ? fb.signIn(e, p) : fb.signUp(e, p)); }
-      catch (err) { $('#go').disabled = false; return toast(authMsg(err)); }
+      catch (err) {
+        $('#go').disabled = false;
+        const badField = err?.code === 'auth/invalid-email' || err?.code === 'auth/email-already-in-use' || err?.code === 'auth/user-not-found' ? em : err?.code === 'auth/weak-password' || err?.code === 'auth/missing-password' ? pw : null;
+        return showErr(authMsg(err), badField);
+      }
       await afterSignIn();
     };
     $('#go').onclick = go;
@@ -1336,20 +1378,23 @@ function orgsScreen() {
   app.innerHTML = `<div class="pg">${pageHead(esc(fb.email()), 'הגנים שלי')}<div class="body"><div id="list"><p class="hint">טוען…</p></div>
     <h2 class="sec-t">גן חדש</h2><section class="card">${head(I.lock, 'יש לי קוד מהקב"ט', 'מקלידים את הקוד, והגן נפתח אצלך')}
       <div class="addrow">${inp(I.lock, '<input id="code" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx">')}<button type="button" class="sq" id="codeOk" aria-label="כניסה">${I.check}</button></div>
+      <p class="ferr" id="codeErr" role="alert" hidden></p>
     </section>
     <button class="btn sec" id="new">${I.plus}אין לי קוד: פתיחת גן או מעון</button>
     <div class="foot"><button class="link" id="out">יציאה מהחשבון</button></div></div></div>`;
   $('#new').onclick = () => { fresh = true; render(); };
   $('#out').onclick = signOutAll;
+  const showCodeErr = msg => { const el = $('#codeErr'); if (el) { el.textContent = msg; el.hidden = false; } $('#code')?.closest('.inp')?.classList.add('bad'); toast(msg); };
+  $('#code').oninput = () => { const el = $('#codeErr'); if (el) el.hidden = true; $('#code')?.closest('.inp')?.classList.remove('bad'); };
   const go = async () => {
     const c = $('#code').value.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (c.length < 10) return toast('הקוד לא שלם. בודקים בהודעה מהקב"ט');
+    if (c.length < 10) return showCodeErr('הקוד לא שלם. בודקים בהודעה מהקב"ט');
     $('#codeOk').disabled = true;
     try {
       const o = await fb.joinCode(c);
       org = o; LS.set('org:' + o.oid, o); setOrg(o.oid, 'manager'); cfg = toCfg(o); mtab = 'setup';
       toast('הצטרפת. עכשיו מוסיפים גננות וגנים'); render();
-    } catch (e) { $('#codeOk').disabled = false; toast(e?.code === 'unavailable' ? 'אין חיבור לאינטרנט' : 'הקוד לא נכון. בודקים שוב, או מבקשים מהקב"ט קוד חדש'); }
+    } catch (e) { $('#codeOk').disabled = false; showCodeErr(e?.code === 'unavailable' ? 'אין חיבור לאינטרנט' : 'הקוד לא נכון. בודקים שוב, או מבקשים מהקב"ט קוד חדש'); }
   };
   $('#codeOk').onclick = go;
   $('#code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
@@ -1386,6 +1431,7 @@ function setupScreen() {
     <div class="pg">${pageHead(isNew ? 'מעון חדש' : esc(c.name), isNew ? 'פתיחת מעון' : 'הגדרות', '', isNew ? null : (cfg?.logo || ''))}
     <p class="psub">${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי קישור חדש'}</p>
     <div class="body">
+      <div id="setupChecklist"></div>
       ${isNew ? '' : '<h2 class="sec-t">שיתוף</h2><div id="invite"></div>'}
       <h2 class="sec-t">${GW.sec}</h2>
       <section class="card">
@@ -1402,6 +1448,7 @@ function setupScreen() {
       <section class="card">
         ${head(I.users, 'הגננות', groups.length ? GW.pick : 'גננת חדשה יכולה גם להוסיף את עצמה')}
         <div class="chips" id="chips"></div>
+        <p class="chip-warn" id="chipWarn" hidden></p>
         <div class="addrow">${inp(I.plus, '<input id="teachers" placeholder="שם של גננת">')}<button type="button" class="sq" id="tAdd" aria-label="הוספה">${I.plus}</button></div>
       </section>
       <section class="card">
@@ -1438,10 +1485,55 @@ function setupScreen() {
       </div>
     </div></div>
     ${isNew ? '' : tabs('setup')}`;
-  bindTabs();
+  let joinedList = [];
+  const snap = () => JSON.stringify({
+    name: $('#gan')?.value || '',
+    ...(locked ? {} : { phone: $('#phone')?.value || '', emergency: $('#emergency')?.value || '', ch }),
+    mph: $('#mph')?.value || '',
+    remind, list, groups, tg, alerts, pendingG: ($('#gName')?.value || '').trim(), pendingT: ($('#teachers')?.value || '').trim(),
+  });
+  const drawChecklist = () => {
+    const box = $('#setupChecklist');
+    if (!box) return;
+    const hasName = !!$('#gan')?.value.trim();
+    const hasTeachers = list.length > 0;
+    const hasContact = !!($('#phone')?.value.trim() || $('#emergency')?.value.trim());
+    const joinedCnt = list.filter(n => joinedList.includes(n)).length;
+    const items = [
+      { id: 'name', done: hasName, label: 'שם הגן או המעון', meta: hasName ? 'בוצע' : 'חובה', target: '#gan' },
+      { id: 'teachers', done: hasTeachers, label: 'הוספת גננות', meta: hasTeachers ? `${list.length} גננות` : 'חובה', target: '#teachers' },
+      { id: 'contact', done: hasContact, label: 'מספר לדיווחים או חירום', meta: hasContact ? 'מוגדר' : 'מומלץ', target: '#phone' },
+      ...(isNew ? [] : [{ id: 'joined', done: hasTeachers && joinedCnt > 0, label: 'הצטרפות גננות עם הקוד האישי', meta: `${joinedCnt}/${list.length} הצטרפו`, target: '#invite' }]),
+    ];
+    const doneCnt = items.filter(x => x.done).length;
+    const allDone = !isNew && doneCnt === items.length;
+    box.innerHTML = `<section class="chk-card${allDone ? ' all-done' : ''}" aria-label="רשימת הקמת מעון">
+      <div class="chk-hd"><b>${allDone ? 'המעון מוכן לטיולים' : 'צ\'קליסט הקמת מעון'}</b><span>${doneCnt}/${items.length}</span></div>
+      ${allDone ? '' : `<ul class="chk-list">${items.map(x => `<li><button type="button" class="chk-item${x.done ? ' done' : ''}" data-chk-go="${x.target}"><span class="ci">${I.check}</span><span>${x.label}</span><small>${x.meta}</small></button></li>`).join('')}</ul>`}
+    </section>`;
+    box.querySelectorAll('[data-chk-go]').forEach(b => b.onclick = () => {
+      const t = $(b.dataset.chkGo);
+      if (!t) return;
+      t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof t.focus === 'function' && !t.disabled) t.focus({ preventScroll: true });
+    });
+  };
+  setupScreen.setJoined = arr => { joinedList = arr || []; if ($('#setupChecklist')?.isConnected) drawChecklist(); };
+  let initialSnap = '';
+  const confirmLeave = async () => snap() === initialSnap || await ask({ title: 'יש שינויים שלא נשמרו', text: 'לצאת בלי לשמור?', ok: 'לצאת בלי לשמור', no: 'להישאר', danger: true });
+  bindTabs(confirmLeave);
   const drawChips = () => {
     $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}${groups.length ? `<select data-tg="${i}" aria-label="${GW.of} ${esc(n)}"><option value="">${GW.which}</option>${groups.map(g => `<option value="${esc(g.n)}"${tg[n] === g.n ? ' selected' : ''}>${esc(g.n)}</option>`).join('')}</select>` : ''}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
-    app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { list.splice(+b.dataset.rm, 1); drawChips(); });
+    const removed = !isNew ? (org?.teachers || []).filter(t => !list.includes(t)) : [];
+    const cw = $('#chipWarn');
+    if (cw) { cw.hidden = !removed.length; cw.textContent = removed.length ? `בשמירה יבוטל הקוד האישי של: ${removed.join(', ')}` : ''; }
+    app.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+      const idx = +b.dataset.rm, n = list[idx];
+      if (!isNew && (org?.teachers || []).includes(n)) {
+        if (!await ask({ title: `להסיר את ${esc(n)}?`, text: 'בשמירה, הקוד האישי שלה יפסיק לעבוד והטלפון שלה יתנתק. שאר הגננות ממשיכות כרגיל', ok: 'הסרה', danger: true })) return;
+      }
+      list.splice(idx, 1); drawChips(); drawChecklist();
+    });
     app.querySelectorAll('[data-tg]').forEach(s => s.onchange = () => { if (s.value) tg[list[+s.dataset.tg]] = s.value; else delete tg[list[+s.dataset.tg]]; });
   };
   const drawGroups = () => {
@@ -1458,7 +1550,7 @@ function setupScreen() {
   const addNames = (text = $('#teachers').value) => {
     const v = text.split(/[\r\n,;]/).map(cleanName).filter(Boolean);
     v.forEach(n => { if (!list.includes(n) && list.length < 100) list.push(n); });
-    $('#teachers').value = ''; drawChips(); return v.length;
+    $('#teachers').value = ''; drawChips(); drawChecklist(); return v.length;
   };
   const drawSeg = () => {
     app.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('on', +b.dataset.r === remind));
@@ -1515,7 +1607,9 @@ function setupScreen() {
       drawPolicies();
     });
   };
-  drawChips(); drawGroups(); drawSeg(); drawPolicies();
+  drawChips(); drawGroups(); drawSeg(); drawPolicies(); drawChecklist();
+  initialSnap = snap();
+  ['#gan', '#phone', '#emergency'].forEach(sel => $(sel)?.addEventListener('input', drawChecklist));
   $('#polReset').onclick = () => { alerts = POL.defaultPolicies(); drawPolicies(); toast('מדיניות ההתראות אופסה לברירת מחדל'); };
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; drawSeg(); });
   app.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { ch = b.dataset.ch; drawSeg(); });
@@ -1526,7 +1620,7 @@ function setupScreen() {
   $('#teachers').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addNames(t); } });
   $('#out').onclick = signOutAll;
   if ($('#alerts')) $('#alerts').onclick = () => alertSheet();
-  if ($('#orgs')) $('#orgs').onclick = () => { watch.off?.(); store.del('oid'); oid = ''; org = null; cfg = null; render(); };
+  if ($('#orgs')) $('#orgs').onclick = async () => { if (!(await confirmLeave())) return; watch.off?.(); store.del('oid'); oid = ''; org = null; cfg = null; render(); };
   if ($('#cancelNew')) $('#cancelNew').onclick = () => { fresh = false; render(); };
   $('#save').onclick = async () => {
     addNames(); addGroup();
@@ -1556,6 +1650,8 @@ function setupScreen() {
         }
         toast(navigator.onLine ? 'נשמר. הגננות יקבלו את השינוי לבד' : 'נשמר בטלפון. יישלח כשיחזור החיבור');
         $('#save').disabled = false;
+        initialSnap = snap();
+        drawChips(); drawChecklist();
         await w;
         // codes follow the saved list even if she has left the settings by now: a teacher taken out loses her code here
         await fb.teacherCodes(place, data.teachers).catch(() => {});
@@ -1571,12 +1667,17 @@ async function inviteCard() {
   try { k = await fb.getKeys(oid); } catch { /* offline */ }
   if (!box?.isConnected) return;
   if (!k) { box.innerHTML = `<section class="card">${head(I.link, 'קישור לגננות', 'אין חיבור. הקישור יופיע כשיחזור')}</section>`; return; }
-  const [codes, shared] = await Promise.all([fb.teacherCodes(oid, org.teachers || []).catch(() => null), fb.sharedPhones(oid).catch(() => 0)]);
+  const [codes, shared, joined] = await Promise.all([
+    fb.teacherCodes(oid, org.teachers || []).catch(() => null),
+    fb.sharedPhones(oid).catch(() => 0),
+    fb.joinedTeachers ? fb.joinedTeachers(oid).catch(() => []) : Promise.resolve([]),
+  ]);
   if (!box?.isConnected) return;
+  setupScreen.setJoined?.(joined);
   const ml = inviteLink(k.mk, 'm');
   box.innerHTML = `<section class="card">
       ${head(I.link, 'קוד אישי לכל גננת', 'שולחים לכל גננת את הקוד שלה. גננת שעזבה מוציאים, והשאר ממשיכות כרגיל')}
-      <div class="tcl" id="tcodes">${!codes ? '<span class="empty">אין חיבור. הקודים יופיעו כשיחזור</span>' : codes.length ? codes.map(([n, c], i) => `<div class="tcr">${avatar(n, 'xs')}<span class="tw"><b>${esc(n)}</b><code dir="ltr" data-tcode="${esc(n)}">${esc(tcFmt(c))}</code></span><button type="button" class="sq ok" data-tw="${i}" aria-label="שליחה ל${esc(n)} בוואטסאפ">${I.wa}</button><button type="button" class="sq danger" data-tx="${i}" aria-label="הוצאה של ${esc(n)}">${I.x}</button></div>`).join('') : '<span class="empty">מוסיפים גננות למטה, וכל אחת מקבלת קוד</span>'}</div>
+      <div class="tcl" id="tcodes">${!codes ? '<span class="empty">אין חיבור. הקודים יופיעו כשיחזור</span>' : codes.length ? codes.map(([n, c], i) => `<div class="tcr">${avatar(n, 'xs')}<span class="tw"><span class="tc-top"><b>${esc(n)}</b><span class="tc-st${joined.includes(n) ? ' on' : ''}" data-tjoined="${esc(n)}">${joined.includes(n) ? 'הצטרפה' : 'טרם הצטרפה'}</span></span><span class="code-row"><code dir="ltr" data-tcode="${esc(n)}">••••-••••</code><button type="button" class="code-tog" data-trev="${i}" aria-label="הצגת הקוד של ${esc(n)}" aria-pressed="false">הצג קוד</button></span></span><button type="button" class="sq ok" data-tw="${i}" aria-label="שליחה ל${esc(n)} בוואטסאפ">${I.wa}</button><button type="button" class="sq danger" data-tx="${i}" aria-label="הוצאה של ${esc(n)}">${I.x}</button></div>`).join('') : '<span class="empty">מוסיפים גננות למטה, וכל אחת מקבלת קוד</span>'}</div>
     </section>
     ${shared || k.tc ? `<section class="card">
       ${head(I.lock, 'הקישור המשותף הישן', shared ? `${shared} ${shared === 1 ? 'טלפון עוד מחובר' : 'טלפונים עוד מחוברים'} בקישור או בקוד המשותף. אחרי שכל גננת קיבלה את הקוד שלה, סוגרים אותו` : 'אחרי שכל גננת קיבלה את הקוד שלה, סוגרים אותו')}
@@ -1595,6 +1696,15 @@ async function inviteCard() {
     try { await fb.kickTeachers(oid); inviteCard(); toast('הקישור המשותף נסגר'); } catch { toast('אין חיבור'); }
   };
   const msgT = (n, c) => `שלום ${n}! זה הקישור האישי שלך לדיווח על טיולים ב${org.name}. פותחים פעם אחת, ומאז האפליקציה זוכרת:\n${inviteLink(c, 't')}\n\nהקישור לא נפתח? נכנסים ל-${appLink()} , לוחצים "אני גננת" ומקלידים את הקוד שלך: ${tcFmt(c)}`;
+  app.querySelectorAll('[data-trev]').forEach(b => b.onclick = () => {
+    const [n, c] = codes[+b.dataset.trev];
+    const show = b.getAttribute('aria-pressed') !== 'true';
+    const el = b.parentElement?.querySelector('[data-tcode]');
+    if (el) el.textContent = show ? tcFmt(c) : '••••-••••';
+    b.textContent = show ? 'הסתר' : 'הצג קוד';
+    b.setAttribute('aria-label', show ? `הסתרת הקוד של ${n}` : `הצגת הקוד של ${n}`);
+    b.setAttribute('aria-pressed', String(show));
+  });
   app.querySelectorAll('[data-tw]').forEach(b => b.onclick = () => { const [n, c] = codes[+b.dataset.tw]; go('https://wa.me/?text=' + encodeURIComponent(msgT(n, c))); });
   app.querySelectorAll('[data-tx]').forEach(b => b.onclick = async () => {
     const [n] = codes[+b.dataset.tx];
@@ -2356,9 +2466,16 @@ function placeSheet(logo = '') {
       const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', emergency: $('#placeEmergency').value.trim() ? emergency : '', ch: '', remind: 120, groups: [], teachers: [], ...(isSafeLogo(logo) ? { logo } : {}) }, true), c = (await fb.getKeys(id)).mk;
       store.set('ktab', 'places');
       sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
-        <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>
+        <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">••••-••••-••••</b></p>
+        <div class="center" style="margin-bottom:10px"><button type="button" class="code-tog" id="placeRev" aria-pressed="false">הצג קוד</button></div>
         <button class="btn ok" id="placeSend">${I.wa}שליחת הקוד בוואטסאפ</button>
         <div class="center"><button class="link" id="placeNo">סגירה</button></div>`;
+      $('#placeRev').onclick = () => {
+        const show = $('#placeRev').getAttribute('aria-pressed') !== 'true';
+        $('#placeCode').textContent = show ? fmtCode(c) : '••••-••••-••••';
+        $('#placeRev').textContent = show ? 'הסתר' : 'הצג קוד';
+        $('#placeRev').setAttribute('aria-pressed', String(show));
+      };
       $('#placeSend').onclick = () => sendCode(name, c);
       $('#placeNo').onclick = close;
     } catch { $('#placeOk').disabled = false; toast('לא נפתח. לבדוק את החיבור ולנסות שוב'); }
@@ -2369,7 +2486,7 @@ const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places'
 function kabatScreen() {
   let places = null, err = false;
   const today = dayKey();
-  const trips = {}, locs = {}, pings = {}, atts = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
+  const trips = {}, locs = {}, pings = {}, atts = {}, offs = [], codes = {}, shownCodes = new Set(), mmsg = {}, uid = fb.user().uid;
   let spNow = { on: [], none: [] };
   if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null, logo: '', logoLoaded: false });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
@@ -2432,7 +2549,7 @@ function kabatScreen() {
     return p.mph ? `<div class="acts2"><a class="btn sec" href="tel:+${esc(p.mph)}">${I.phone}חיוג למנהלת</a><button type="button" class="btn ok" data-mwa="${p.oid}">${I.wa}וואטסאפ</button></div>`
       : '<p class="hint">כדי לשלוח וואטסאפ למנהלת, היא צריכה להוסיף את המספר שלה בהגדרות</p>';
   };
-  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
+  const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? (shownCodes.has(p.oid) ? esc(fmtCode(codes[p.oid])) : '••••-••••-••••') : '…'}</span>${codes[p.oid] ? ` <button type="button" class="code-tog" data-crev="${p.oid}" aria-pressed="${shownCodes.has(p.oid)}">${shownCodes.has(p.oid) ? 'הסתר' : 'הצג קוד'}</button>` : ''}</b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
         <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div>
         <div class="rr"><span class="rk">${I.phone}</span><div><b>מספר לשיחות חירום: <span dir="ltr" data-em="${p.oid}">${p.emergency ? esc(telShow(p.emergency)) : 'עוד אין מספר'}</span></b><span>מופיע בכפתור החירום אצל הגננות בטיול</span></div></div></section>
       <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי מספר דיווחים</button><button class="link" data-em-edit="${p.oid}">${I.phone}שינוי מספר חירום</button>${p.nt ? `<button class="link" data-kalert="${p.oid}">${I.bell}התראות קב"ט</button>` : ''}<button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
@@ -2483,6 +2600,7 @@ function kabatScreen() {
     if (t === 'dash') { bindFilters(f, draw); mapMount(spNow.on, places && places.length > 1); }
     if ($('#pq')) $('#pq').oninput = e => { pf.q = e.target.value; draw(); };
     if ($('#newPlace')) $('#newPlace').onclick = () => placeSheet(officerLogo());
+    app.querySelectorAll('[data-crev]').forEach(b => b.onclick = () => { const id = b.dataset.crev; if (shownCodes.has(id)) shownCodes.delete(id); else shownCodes.add(id); draw(); });
     if (t === 'settings') {
       const fileIn = $('#logoFile'), pickBtn = $('#logoPick'), delBtn = $('#logoDel');
       if (pickBtn && fileIn) pickBtn.onclick = () => fileIn.click();
@@ -2721,6 +2839,7 @@ async function devAutoSignIn(f) {
 takeLink();
 render();
 fbReady.then(async f => {
+  syncEnvBanner(f);
   if (DEV_SLOT && DEV_USER) await devAutoSignIn(f);
   await finishJoin();
   watch(); fbFlush(); attFlush(); flushAlerts(); pushRefresh();

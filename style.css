@@ -463,3 +463,42 @@ button.rr.att-mgr:active{background:var(--field)}
 .pol-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .pol-add{border:1px dashed var(--brand-line);background:var(--brand-soft);color:var(--brand-ink);border-radius:10px;padding:6px 10px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .pol-reset{margin-top:10px;display:flex;justify-content:flex-end}
+
+/* DEV environment marker (never shown on PROD or demo) */
+.dev-banner{position:sticky;top:0;z-index:40;background:#b45309;color:#fff;text-align:center;font-size:12.5px;font-weight:700;padding:4px 12px;line-height:1.4;letter-spacing:.1px}
+body.is-dev .topbar{top:26px}
+
+/* persistent inline field errors */
+.inp.bad{border-color:var(--bad);box-shadow:0 0 0 3px rgba(190,18,60,.14)}
+.pw-tog{min-width:44px;min-height:44px;margin-inline-end:-10px;border:0;background:none;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;padding:0 10px;border-radius:10px;cursor:pointer;flex:none}
+.pw-tog:active{background:var(--field)}
+.tcr .sq{width:44px;height:44px}
+.ferr{margin:10px 0 12px;padding:10px 12px;border-radius:var(--rs);background:var(--bad-soft);border:1.5px solid var(--bad-line);color:var(--bad);font-size:14.5px;font-weight:600;line-height:1.4}
+.ferr[hidden]{display:none}
+.chip-warn{margin:0 0 10px;padding:8px 11px;border-radius:10px;background:var(--warn-soft);border:1px solid var(--warn-line);color:var(--warn);font-size:13.5px;font-weight:600;line-height:1.4}
+.chip-warn[hidden]{display:none}
+
+/* teacher joined status pill */
+.tc-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.tc-st{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--field);color:var(--muted);flex:none}
+.tc-st.on{background:var(--ok-soft);color:var(--ok);border:1px solid var(--ok-line)}
+.code-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.code-tog{min-height:32px;border:1px solid var(--field-line);background:#fff;color:var(--brand-ink);border-radius:8px;padding:3px 9px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;flex:none}
+.code-tog:active{background:var(--field)}
+
+/* facility setup checklist */
+.chk-card{background:var(--card);border:1.5px solid var(--brand-line);border-radius:var(--r);padding:14px 16px;margin-bottom:14px;box-shadow:var(--shadow-sm)}
+.chk-card.all-done{border-color:var(--ok-line);background:var(--ok-soft)}
+.chk-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.chk-hd b{font-size:15.5px;font-weight:700;color:var(--ink)}
+.chk-hd span{font-size:13px;font-weight:700;color:var(--brand-ink);background:var(--brand-soft);padding:2px 9px;border-radius:999px;flex:none}
+.chk-card.all-done .chk-hd{margin-bottom:0}
+.chk-card.all-done .chk-hd span{color:var(--ok);background:#fff}
+.chk-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.chk-item{width:100%;display:flex;align-items:center;gap:9px;text-align:right;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:8px 11px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.chk-item:active{background:var(--line)}
+.chk-item .ci{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;border:1.5px solid var(--field-line);background:#fff;color:transparent;font-size:13px}
+.chk-item.done{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok)}
+.chk-item.done .ci{background:var(--ok);border-color:var(--ok);color:#fff}
+.chk-item small{margin-inline-start:auto;font-size:12.5px;color:var(--muted);flex:none}
+.chk-item.done small{color:var(--ok)}
