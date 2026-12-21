@@ -1,0 +1,7 @@
+{
+  "name": "ganim-alerts-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
+  "devDependencies": { "http_ece": "1.2.3", "wrangler": "4.86.0" }
+}

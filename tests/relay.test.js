@@ -65,7 +65,7 @@ test('scheduled sends keep their time, cancels go through, and texts are capped'
   assert.equal(sent[0].msg.priority, 5);
   const del = await handle({ method: 'DELETE', path: '/' + NT + 'm/sg1', origin: '', authorization: 'Bearer tMgr' }, deps());
   assert.equal(del.status, 200);
-  assert.deepEqual(sent[1], { op: 'del', topic: NT + 'm', sid: 'sg1' });
+  assert.deepEqual(sent[1], { op: 'del', topic: NT + 'm', sid: 'sg1', uid: 'mgr' });
   const gone = await handle({ method: 'DELETE', path: '/' + NT + 'm/sg1', origin: '', authorization: 'Bearer tMgr' }, deps({ forward: async () => 404 }));
   assert.equal(gone.status, 200);
 });

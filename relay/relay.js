@@ -17,7 +17,20 @@ function topicCandidates(topic) {
   return out;
 }
 
+const MAX_SUB_TOPICS = 12;
+
 function parseRequest(method, path, body, nowMs, clickHosts) {
+  // a device registers (POST) or drops (DELETE) its Web Push subscription for the topics it follows
+  if (/^\/sub\/?$/.test(String(path || ''))) {
+    if (method !== 'POST' && method !== 'DELETE') return { error: 'method' };
+    let b = body;
+    if (typeof b === 'string') { try { b = JSON.parse(b); } catch { return { error: 'bad_json' }; } }
+    if (!b || typeof b !== 'object' || !b.sub || typeof b.sub.endpoint !== 'string') return { error: 'bad_json' };
+    const topics = [...new Set(Array.isArray(b.topics) ? b.topics : [])];
+    if (topics.length > MAX_SUB_TOPICS || topics.some(t => typeof t !== 'string' || !SAFE.test(t) || t.length > 80)) return { error: 'bad_ids' };
+    if (method === 'POST' && !topics.length) return { error: 'bad_ids' };
+    return { op: method === 'POST' ? 'sub' : 'unsub', topics, sub: b.sub };
+  }
   if (method === 'DELETE') {
     const parts = String(path || '').split('/').filter(Boolean);
     if (parts.length !== 2) return { error: 'bad_path' };
@@ -83,15 +96,21 @@ async function handle(req, deps) {
   const ctx = { token, uid, project: who?.project, oid: req.oid || '' };
   const p = parseRequest(req.method, req.path, req.body, deps.now ? deps.now() : Date.now(), deps.clickHosts);
   if (p.error) return { status: 400, headers, body: p.error };
-  const cands = topicCandidates(p.topic);
-  const org = cands.length ? await deps.orgForTopic(cands, ctx).catch(() => null) : null;
-  if (!org || !p.topic.startsWith(org.nt)) return { status: 403, headers, body: 'topic' };
-  const ok = org.access === true || (org.admins || []).includes(uid) || (org.viewers || []).includes(uid) || await deps.isMember(org.oid, uid, ctx).catch(() => false);
-  if (!ok) return { status: 403, headers, body: 'member' };
+  const allowedOrgs = [];
+  for (const topic of p.topics || [p.topic]) {
+    if (allowedOrgs.some(nt => topic.startsWith(nt) && topicCandidates(topic).includes(nt))) continue;
+    const cands = topicCandidates(topic);
+    const org = cands.length ? await deps.orgForTopic(cands, ctx).catch(() => null) : null;
+    if (!org || !topic.startsWith(org.nt)) return { status: 403, headers, body: 'topic' };
+    const ok = org.access === true || (org.admins || []).includes(uid) || (org.viewers || []).includes(uid) || await deps.isMember(org.oid, uid, ctx).catch(() => false);
+    if (!ok) return { status: 403, headers, body: 'member' };
+    allowedOrgs.push(org.nt);
+  }
   if (!deps.allow(uid)) return { status: 429, headers, body: 'rate' };
-  const st = await deps.forward(p).catch(() => 0);
+  const st = await deps.forward({ ...p, uid }).catch(() => 0);
   if (st >= 200 && st < 300) return { status: 200, headers, body: 'ok' };
   if (st === 404 && p.op === 'del') return { status: 200, headers, body: 'gone' };
+  if (st === 400) return { status: 400, headers, body: 'bad_sub' };
   if (st === 429) return { status: 429, headers, body: 'upstream_rate' };
   return { status: 502, headers, body: 'upstream' };
 }
@@ -103,4 +122,4 @@ async function forwardToNtfy(p, fetchImpl = fetch, base = NTFY_BASE) {
   return r.status;
 }
 
-module.exports = { handle, parseRequest, topicCandidates, makeLimiter, forwardToNtfy, cors };
+module.exports = { MAX_SUB_TOPICS, handle, parseRequest, topicCandidates, makeLimiter, forwardToNtfy, cors };

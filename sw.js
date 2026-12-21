@@ -1,4 +1,4 @@
-const C = 'ganim-v24';
+const C = 'ganim-v25';
 const FILES = ['./', 'index.html', 'style.css', 'policies.js', 'app.js', 'fb.js', 'env-config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'vendor/leaflet.js', 'vendor/leaflet.css'];
 const WAIT = 3000;
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
@@ -22,7 +22,15 @@ self.addEventListener('fetch', e => {
       .catch(() => { clearTimeout(t); fallback().then(c => { if (!c && !done) { done = true; resolve(Response.error()); } }); });
   }));
 });
+// alerts sent through the alerts service (Web Push): shown even when the app is closed or the phone is locked
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'טיולים', { body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || undefined, renotify: !!d.tag, requireInteraction: true, vibrate: [300, 100, 300, 100, 300], data: { url: d.url || '' } }));
+});
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => cs.length ? cs[0].focus() : self.clients.openWindow('./')));
+  let url = './';
+  try { const u = new URL(e.notification.data?.url || '', self.registration.scope); if (u.origin === location.origin) url = u.href; } catch { /* stay on the app */ }
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => cs.length ? cs[0].focus() : self.clients.openWindow(url)));
 });

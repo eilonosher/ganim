@@ -893,7 +893,7 @@ globalThis.GanimAlerts = {
     const throttleMs = POL.staleRearmThrottleMs(o.alerts);
     const refAt = locAt || now;
     return {
-      ntfyBase: NTFY,
+      ntfyBase: fb?.env?.ntfyRelay || NTFY,
       throttleMs,
       refAt,
       click: appLink(),
@@ -960,9 +960,8 @@ async function flushAlerts() {
       // a send still on its way (the page just left for WhatsApp) must land before it is sent again, or the relay keeps both
       if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
       LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
-      // ntfy.sh refuses publishes straight from a browser: the Android app sends them itself, a browser goes through the relay (env ntfyRelay) with the member's sign-in
-      const n = nativeAlerts();
-      const relay = n ? '' : fb?.env?.ntfyRelay || '', base = relay || NTFY;
+      // ntfy.sh refuses publishes straight from a browser: alerts go through the alerts service (env ntfyRelay) with the member's sign-in; without it the Android app sends them itself
+      const relay = fb?.env?.ntfyRelay || '', n = relay ? null : nativeAlerts(), base = relay || NTFY;
       const tok = relay ? await Promise.resolve(fb?.user?.()?.getIdToken()).catch(() => '') : '';
       if (relay && !tok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
       const headers = tok ? { Authorization: 'Bearer ' + tok, ...(a.oid ? { 'X-Ganim-Org': a.oid } : {}) } : undefined;
@@ -975,6 +974,34 @@ async function flushAlerts() {
   } finally { flushAlerts.busy = false; }
 }
 window.addEventListener('online', flushAlerts);
+// Web Push through the alerts service: works on Android/desktop browsers and on an iPhone once the app is on the home screen
+const pushRelay = () => !DEMO && fb?.env?.ntfyRelay && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? fb.env.ntfyRelay : '';
+const pushReady = () => !!pushRelay() && (!isIOS || standalone());
+const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(k.length / 4) * 4, '=')), c => c.charCodeAt(0));
+async function pushRegister(topics = [], ask = false) {
+  const relay = pushRelay();
+  if (!relay || !pushReady()) return false;
+  if (Notification.permission !== 'granted') {
+    if (!ask || await Notification.requestPermission() !== 'granted') return false;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const { publicKey } = await (await fetch(relay + 'key')).json();
+  if (!publicKey) return false;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && LS.get('pushKey') !== publicKey) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  LS.set('pushKey', publicKey);
+  const tok = await fb?.user?.()?.getIdToken();
+  if (!tok) return false;
+  const post = list => fetch(relay + 'sub', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, ...(oid ? { 'X-Ganim-Org': oid } : {}) }, body: JSON.stringify({ topics: list, sub: sub.toJSON() }) });
+  const all = [...new Set([...(LS.get('pushTopics') || []), ...topics])].slice(-12);
+  let r = await post(all);
+  // a topic this user may no longer follow (left a facility) is dropped, the rest stay
+  if (r.status === 403 && topics.length && all.length > topics.length) { r = await post(topics); if (r.ok) LS.set('pushTopics', topics); return r.ok; }
+  if (r.ok) LS.set('pushTopics', all);
+  return r.ok;
+}
+const pushRefresh = () => { if ((LS.get('pushTopics') || []).length && pushReady() && Notification.permission === 'granted') pushRegister().catch(() => {}); };
 function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName = '') {
   const tp = alertTopic(who, r, nt);
   if (!tp) return;
@@ -987,6 +1014,9 @@ function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName
   sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'קבלת התראות');
   sheet.innerHTML = `<div class="card"><div class="grab"></div>
     ${head(I.bell, 'התראות לטלפון', subTxt, 'o')}
+    ${pushRelay() ? (pushReady() ? `<div class="center"><button class="btn ok" id="push">${I.bell}הפעלת התראות בטלפון הזה</button></div>`
+      : `<p class="hint">באייפון: קודם לוחצים על כפתור השיתוף ואז <b>הוספה למסך הבית</b>, פותחים את האפליקציה משם ולוחצים כאן שוב.</p>`) : ''}
+    ${pushRelay() ? '<details><summary>או דרך האפליקציה ntfy</summary>' : ''}
     <ol class="steps">
       <li><span>מתקינים את האפליקציה החינמית <b>ntfy</b>. פעם אחת בלבד.</span>
         <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
@@ -994,19 +1024,28 @@ function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName
         ${isIOS ? `<button class="btn ok" id="sub">${I.copy}העתקת שם הערוץ</button><small class="hint">ב-ntfy לוחצים על <b>+</b>, מדביקים ולוחצים Subscribe</small>`
           : `<a class="btn ok" id="sub" href="ntfy://ntfy.sh/${tp}?display=${encodeURIComponent('טיולים ' + mine)}">${I.bell}הפעלת ההתראות</a>`}</li>
     </ol>
+    ${pushRelay() ? '</details>' : ''}
     <div class="center"><button class="link" id="subNo">סגירה</button></div></div>`;
   document.body.appendChild(sheet);
   const close = () => { sheet.classList.add('out'); setTimeout(() => sheet.remove(), 200); };
   sheet.onclick = e => { if (e.target === sheet) close(); };
   sheet.onkeydown = e => { if (e.key === 'Escape') close(); };
   $('#subNo').onclick = close;
-  $('#sub').addEventListener('click', () => {
+  const markOn = () => {
     LS.set('alertsOn:' + tp, true);
     const b = $('#alerts');
     if (b) { b.classList.add('on'); b.innerHTML = I.bell + 'התראות על איחור: מופעלות'; }
-    if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy');
-  });
-  $('#store').focus();
+  };
+  $('#sub').addEventListener('click', () => { markOn(); if (isIOS) copyText(tp, 'הועתק. עכשיו מדביקים ב-ntfy'); });
+  if ($('#push')) $('#push').onclick = async () => {
+    const b = $('#push');
+    b.disabled = true;
+    const ok = await pushRegister([tp], true).catch(() => false);
+    b.disabled = false;
+    if (ok) { markOn(); toast('ההתראות הופעלו בטלפון הזה'); close(); }
+    else toast(Notification.permission === 'denied' ? 'ההתראות חסומות בהגדרות הדפדפן. צריך לאשר אותן שם' : 'לא הצלחנו להפעיל. בודקים את החיבור ומנסים שוב');
+  };
+  ($('#push') || $('#store')).focus();
 }
 
 const placeLines = t => t.grp ? `מעון: ${cfg.gan}\nגן: ${grpLabel(t.grp, t.age)}` : `גן: ${cfg.gan}`;
@@ -2638,7 +2677,7 @@ takeLink();
 render();
 fbReady.then(async () => {
   await finishJoin();
-  watch(); fbFlush(); attFlush(); flushAlerts();
+  watch(); fbFlush(); attFlush(); flushAlerts(); pushRefresh();
   if (!['home', 'trip', 'welcome'].includes(screen) || route() !== screen) render();
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab

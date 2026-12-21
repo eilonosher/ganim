@@ -21,6 +21,8 @@ data class DeadmanPost(
     val offsetMs: Long,
 )
 
+data class RelayAuth(val idToken: String, val oid: String)
+
 data class StaleGpsArmSpec(
     val ntfyBase: String,
     val throttleMs: Long,
@@ -33,6 +35,8 @@ data class StaleGpsArmSpec(
         private val TOKEN_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
         private val LOCAL_HOSTS = setOf("127.0.0.1", "localhost", "10.0.2.2")
         private const val DEFAULT_THROTTLE_MS = 150_000L
+        // the Ganim alerts service (Cloudflare Workers): signed with the teacher's own sign-in
+        private val RELAY_REGEX = Regex("^https://ganim-alerts\\.[a-z0-9-]{1,63}\\.workers\\.dev$")
 
         fun fromJson(obj: JSONObject?, allowLocalhost: Boolean = false, fallbackNowMs: Long = System.currentTimeMillis()): StaleGpsArmSpec? {
             if (obj == null) return null
@@ -103,6 +107,7 @@ data class StaleGpsArmSpec(
             if (raw.isEmpty()) return null
             val trimmed = raw.trimEnd('/')
             if (trimmed == "https://ntfy.sh") return "https://ntfy.sh/"
+            if (RELAY_REGEX.matches(trimmed)) return "$trimmed/"
             if (!allowLocalhost) return null
             return try {
                 val uri = URI(trimmed)
@@ -144,36 +149,41 @@ class NtfyDeadmanClient(
             .toString()
     }
 
-    fun rearm(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long): Boolean {
+    fun rearm(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long, auth: RelayAuth? = null): Boolean {
         val futurePosts = spec.posts.filter { locAtMs + it.offsetMs > nowMs }
         if (futurePosts.isEmpty()) return false
         for (del in spec.dels) {
-            send("DELETE", deleteUrl(spec, del), null)
+            send("DELETE", deleteUrl(spec, del), null, auth)
         }
         var allOk = true
         for (post in futurePosts) {
             val payload = buildPostPayload(spec, post, locAtMs, nowMs)
-            val code = send("POST", postUrl(spec), payload)
+            val code = send("POST", postUrl(spec), payload, auth)
             if (code !in 200..299) allOk = false
         }
         return allOk
     }
 
-    fun cancel(spec: StaleGpsArmSpec): Boolean {
+    fun cancel(spec: StaleGpsArmSpec, auth: RelayAuth? = null): Boolean {
         var allOk = true
         for (del in spec.dels) {
-            val code = send("DELETE", deleteUrl(spec, del), null)
+            val code = send("DELETE", deleteUrl(spec, del), null, auth)
             if (code !in 200..299 && code != 404) allOk = false
         }
         return allOk
     }
 
-    fun send(method: String, urlStr: String, jsonBody: String?): Int {
+    fun send(method: String, urlStr: String, jsonBody: String?, auth: RelayAuth? = null): Int {
         return try {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
+                // only the alerts service gets the sign-in; ntfy.sh never does
+                if (auth != null && !urlStr.startsWith(NativeAlert.NTFY_BASE)) {
+                    setRequestProperty("Authorization", "Bearer ${auth.idToken}")
+                    if (auth.oid.isNotEmpty()) setRequestProperty("X-Ganim-Org", auth.oid)
+                }
                 if (jsonBody != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -218,9 +228,9 @@ class StaleGpsRearmer(
         return (nowMs - lastRearmAtMs) >= spec.throttleMs
     }
 
-    fun rearmIfDue(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long, force: Boolean = false): Boolean {
+    fun rearmIfDue(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long, force: Boolean = false, auth: RelayAuth? = null): Boolean {
         if (!shouldRearm(spec, locAtMs, nowMs, force)) return false
-        val ok = client.rearm(spec, locAtMs, nowMs)
+        val ok = client.rearm(spec, locAtMs, nowMs, auth)
         if (ok) {
             lastRearmAtMs = nowMs
             lastArmedLocAtMs = locAtMs
@@ -228,9 +238,9 @@ class StaleGpsRearmer(
         return ok
     }
 
-    fun cancel(spec: StaleGpsArmSpec): Boolean {
+    fun cancel(spec: StaleGpsArmSpec, auth: RelayAuth? = null): Boolean {
         lastRearmAtMs = 0L
         lastArmedLocAtMs = 0L
-        return client.cancel(spec)
+        return client.cancel(spec, auth)
     }
 }

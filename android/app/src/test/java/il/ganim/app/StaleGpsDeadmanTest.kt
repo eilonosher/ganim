@@ -231,4 +231,12 @@ class StaleGpsDeadmanTest {
         assertEquals(2, parsed.staleGpsArm!!.dels.size)
         assertEquals(2, parsed.staleGpsArm!!.posts.size)
     }
+
+    @Test
+    fun relayBaseIsAcceptedOnlyForTheGanimAlertsWorker() {
+        assertEquals("https://ganim-alerts.abc-1.workers.dev/", StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.abc-1.workers.dev/", false))
+        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("https://evil.abc.workers.dev/", false))
+        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("http://ganim-alerts.abc.workers.dev/", false))
+        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.abc.workers.dev.evil.com/", false))
+    }
 }

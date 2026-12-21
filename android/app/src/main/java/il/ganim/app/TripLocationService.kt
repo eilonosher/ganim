@@ -226,7 +226,7 @@ class TripLocationService : Service() {
 
         if (!sameTrip && newSession.staleGpsArm != null) {
             val spec = newSession.staleGpsArm
-            worker.execute { deadman.rearmIfDue(spec, spec.refAtMs, System.currentTimeMillis(), force = true) }
+            worker.execute { deadman.rearmIfDue(spec, spec.refAtMs, System.currentTimeMillis(), force = true, auth = RelayAuth(newSession.idToken, newSession.oid)) }
         }
 
         registerLocationUpdates()
@@ -362,7 +362,7 @@ class TripLocationService : Service() {
                 emitStatus("on")
                 s.staleGpsArm?.let { spec ->
                     val writtenAtMs = LocationThrottle.clampAt(fix.timeMs, now)
-                    deadman.rearmIfDue(spec, writtenAtMs, now, force = false)
+                    deadman.rearmIfDue(spec, writtenAtMs, now, force = false, auth = RelayAuth(session?.idToken ?: s.idToken, s.oid))
                 }
             }
             is LocationWriteResult.Forbidden -> {
@@ -425,7 +425,7 @@ class TripLocationService : Service() {
                 } catch (_: Exception) {
                 }
                 try {
-                    toDelete.staleGpsArm?.let { deadmanClient.cancel(it) }
+                    toDelete.staleGpsArm?.let { deadmanClient.cancel(it, RelayAuth(toDelete.idToken, toDelete.oid)) }
                 } catch (_: Exception) {
                 } finally {
                     if (generation.get() == stopGen && !isRunning) {

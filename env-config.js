@@ -22,7 +22,7 @@ export const DEV_HOSTS = Object.freeze([
 // Dedicated DEV Firebase web app config (project: eilontomerrest, hosting site: ganim-app-dev).
 // Keeping DEV credentials separate guarantees DEV never falls back to PROD keys.
 // ntfy.sh refuses publishes from browsers, so web alerts go through this relay (relay/server.js on Render)
-export const NTFY_RELAY = 'https://ganim-alerts.onrender.com/';
+export const NTFY_RELAY = 'https://ganim-alerts.ganim-il.workers.dev/';
 
 export const DEV_FIREBASE_CONFIG = Object.freeze({
   apiKey: 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM',

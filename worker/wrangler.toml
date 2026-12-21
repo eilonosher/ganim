@@ -1,0 +1,19 @@
+name = "ganim-alerts"
+main = "index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[vars]
+ALLOWED_PROJECTS = "eilontomerrest,gan-tiyulim-db"
+ALLOWED_ORIGINS = "https://ganim-app.web.app,https://ganim-app.firebaseapp.com,https://gan-tiyulim-db.web.app,https://gan-tiyulim-db.firebaseapp.com,https://ganim-app-dev.web.app,https://ganim-app-dev.firebaseapp.com,https://eilontomerrest.web.app,https://eilontomerrest.firebaseapp.com"
+VAPID_PUBLIC_KEY = "BLho64zVeb4nkRBXEsGmzmSsHwJK2bdkmBxQL8wfg1w0tnIfYNEocP4Zq5_6jU5VECpsdw0bBDTy-qOZ4w-XvJI"
+VAPID_SUBJECT = "mailto:eilonosher@gmail.com"
+NTFY_FORWARD = "1"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
