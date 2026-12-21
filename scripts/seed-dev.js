@@ -189,7 +189,7 @@ async function resetDevData() {
   for (const c of ['devmkalon001', 'devmkrimon02']) {
     toDelete.push({ delete: `${DB}/documents/codes/${c}` });
   }
-  for (const tc of ['devrina1', 'devdana2', 'devyael3']) {
+  for (const tc of ['devrina1', 'devdana2', 'devyael3', 'devmich4', 'devnoa05', 'devtali6']) {
     toDelete.push({ delete: `${DB}/documents/tcodes/${tc}` });
   }
   toDelete.push({ delete: `${DB}/documents/councils/devcouncil01` });
@@ -224,10 +224,18 @@ async function seed() {
     devdana2: 'דנה (בדיקה)',
     devyael3: 'יעל (בדיקה)',
   };
+  const pc2 = {
+    devmich4: 'מיכל (בדיקה)',
+    devnoa05: 'נועה (בדיקה)',
+    devtali6: 'טלי (בדיקה)',
+  };
 
   const gidHatzav = grpKey('חצב');
   const gidRimon = grpKey('רימון');
   const gidTamar = grpKey('תמר');
+  const gidShaked = grpKey('שקד');
+  const gidZayit = grpKey('זית');
+  const gidDekel = grpKey('דקל');
 
   const writes = [
     // Officer council profile with council logo (conforms to firestore.rules /officers/{uid})
@@ -401,7 +409,7 @@ async function seed() {
       uid: manager.uid,
     }),
 
-    // Daycare 2 (for multi-garden council testing)
+    // Daycare 2 (for multi-garden council & 3-teacher QA testing)
     docWrite(`orgs/${oid2}`, {
       name: 'מעון בדיקות רימון (DEV)',
       phone: '050-0000002',
@@ -412,8 +420,9 @@ async function seed() {
       groups: [
         { n: 'שקד', a: '1–2' },
         { n: 'זית', a: '3–4' },
+        { n: 'דקל', a: '4–5' },
       ],
-      teachers: ['מיכל (בדיקה)', 'נועה (בדיקה)'],
+      teachers: ['מיכל (בדיקה)', 'נועה (בדיקה)', 'טלי (בדיקה)'],
       admins: [officer.uid, manager2.uid],
       viewers: [officer.uid],
       owner: officer.uid,
@@ -423,9 +432,60 @@ async function seed() {
       createdAt: now - 5 * 86400000,
       u: now,
     }),
-    docWrite(`orgs/${oid2}/keys/k`, { tk: tk2, mk: mk2, vk: vk2, pc: {} }),
+    docWrite(`orgs/${oid2}/keys/k`, { tk: tk2, mk: mk2, vk: vk2, pc: pc2 }),
     docWrite(`codes/${mk2}`, { oid: oid2 }),
+    ...Object.entries(pc2).map(([c, n]) => docWrite(`tcodes/${c}`, { oid: oid2, n })),
+    docWrite(`orgs/${oid2}/members/${manager2.uid}`, { role: 'manager', key: mk2, at: now }),
     docWrite(`orgs/${oid2}/members/${officer.uid}`, { role: 'viewer', key: vk2, at: now }),
+
+    // Daycare 2 rosters & attendance
+    docWrite(`orgs/${oid2}/rosters/${gidShaked}`, {
+      grp: 'שקד',
+      kids: [
+        { id: 'kdev21', n: 'ילד רימון 1' },
+        { id: 'kdev22', n: 'ילד רימון 2' },
+        { id: 'kdev23', n: 'ילד רימון 3' },
+        { id: 'kdev24', n: 'ילד רימון 4' },
+      ],
+      at: now - 3600000,
+      by: 'סגנית בדיקה (DEV)',
+      uid: manager2.uid,
+    }),
+    docWrite(`orgs/${oid2}/rosters/${gidZayit}`, {
+      grp: 'זית',
+      kids: [
+        { id: 'kdev25', n: 'ילד רימון 5' },
+        { id: 'kdev26', n: 'ילד רימון 6' },
+        { id: 'kdev27', n: 'ילד רימון 7' },
+        { id: 'kdev28', n: 'ילד רימון 8' },
+      ],
+      at: now - 3600000,
+      by: 'סגנית בדיקה (DEV)',
+      uid: manager2.uid,
+    }),
+    docWrite(`orgs/${oid2}/rosters/${gidDekel}`, {
+      grp: 'דקל',
+      kids: [
+        { id: 'kdev29', n: 'ילד רימון 9' },
+        { id: 'kdev30', n: 'ילד רימון 10' },
+        { id: 'kdev31', n: 'ילד רימון 11' },
+      ],
+      at: now - 3600000,
+      by: 'סגנית בדיקה (DEV)',
+      uid: manager2.uid,
+    }),
+    docWrite(`orgs/${oid2}/attendance/${today}_${gidShaked}`, {
+      day: today,
+      grp: 'שקד',
+      marks: { kdev21: 'in', kdev22: 'in', kdev23: 'in', kdev24: 'in' },
+      present: 4,
+      absent: 0,
+      total: 4,
+      done: true,
+      by: 'מיכל (בדיקה)',
+      at: now - 1500000,
+      uid: manager2.uid,
+    }),
   ];
 
   await commitWrites(writes);
@@ -468,9 +528,16 @@ async function seed() {
         managerInviteUrl: `${APP_URL}/#m=${oid2}.${mk2}`,
         viewerInviteUrl: `${APP_URL}/#v=${oid2}.${vk2}`,
         managerCode: mk2,
+        teacherCodes: pc2,
+        alertPolicies: Object.keys(DEV_ALERT_POLICIES).filter(k => k !== 'v'),
+        rosters: [gidShaked, gidZayit, gidDekel],
+        attendanceDocs: [`${today}_${gidShaked}`],
         notificationTopics: {
           manager: `https://ntfy.sh/${nt2}m`,
           officer: `https://ntfy.sh/${nt2}o`,
+          teacherMichal: `https://ntfy.sh/${nt2}g${nameKey('מיכל (בדיקה)')}`,
+          teacherNoa: `https://ntfy.sh/${nt2}g${nameKey('נועה (בדיקה)')}`,
+          teacherTali: `https://ntfy.sh/${nt2}g${nameKey('טלי (בדיקה)')}`,
         },
       },
     ],
