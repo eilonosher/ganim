@@ -36,6 +36,8 @@
       "**/.*",
       "**/node_modules/**",
       "tests/**",
+      "relay/**",
+      "render.yaml",
       "backup/**",
       "docs/**",
       "supabase/**",

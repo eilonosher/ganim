@@ -1,0 +1,16 @@
+# Free Render web service for the ntfy relay (ntfy.sh refuses publishes sent straight from browsers).
+services:
+  - type: web
+    name: ganim-alerts
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: relay
+    buildCommand: "true"
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: ALLOWED_PROJECTS
+        value: eilontomerrest,gan-tiyulim-db
+      - key: ALLOWED_ORIGINS
+        value: https://ganim-app.web.app,https://ganim-app.firebaseapp.com,https://gan-tiyulim-db.web.app,https://gan-tiyulim-db.firebaseapp.com,https://ganim-app-dev.web.app,https://ganim-app-dev.firebaseapp.com,https://eilontomerrest.web.app,https://eilontomerrest.firebaseapp.com

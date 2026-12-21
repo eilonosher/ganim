@@ -700,7 +700,7 @@ function queueAlerts(items, allowAnyTopic = false) {
   const made = Date.now(), delKeys = new Set(valid.filter(a => a.del).map(a => `${a.tp}:${a.sid}`));
   const newKeys = new Set(valid.map(a => `${a.tp}:${a.sid}:${a.del ? 1 : 0}`));
   const q = (LS.get('alerts') || []).filter(a => !(delKeys.has(`${a.tp}:${a.sid}`) && !a.del) && !newKeys.has(`${a.tp}:${a.sid}:${a.del ? 1 : 0}`) && made - a.made < KEEP_H * 3600000);
-  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, made }))].slice(-300));
+  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, oid: a.oid || oid || '', made }))].slice(-300));
   flushAlerts();
 }
 function armedEntries(pid) {
@@ -960,10 +960,15 @@ async function flushAlerts() {
       // a send still on its way (the page just left for WhatsApp) must land before it is sent again, or the relay keeps both
       if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
       LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
+      // ntfy.sh refuses publishes straight from a browser: the Android app sends them itself, a browser goes through the relay (env ntfyRelay) with the member's sign-in
       const n = nativeAlerts();
-      const req = n ? nativeSend(n, a).then(c => ({ ok: c >= 200 && c < 300, status: c })) : a.del ? fetch(NTFY + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true })
-        : fetch(NTFY, { method: 'POST', keepalive: true, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
-      const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429), () => false);
+      const relay = n ? '' : fb?.env?.ntfyRelay || '', base = relay || NTFY;
+      const tok = relay ? await Promise.resolve(fb?.user?.()?.getIdToken()).catch(() => '') : '';
+      if (relay && !tok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
+      const headers = tok ? { Authorization: 'Bearer ' + tok, ...(a.oid ? { 'X-Ganim-Org': a.oid } : {}) } : undefined;
+      const req = n ? nativeSend(n, a).then(c => ({ ok: c >= 200 && c < 300, status: c })) : a.del ? fetch(base + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true, headers })
+        : fetch(base, { method: 'POST', keepalive: true, headers, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
+      const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 401), () => false);
       if (!ok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
       LS.set('alerts', (LS.get('alerts') || []).filter(x => !(x.tp === a.tp && x.sid === a.sid && !x.del === !a.del)));
     }
