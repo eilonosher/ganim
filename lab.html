@@ -1021,7 +1021,7 @@ function initLab(envInfo) {
   const resetBtn = document.getElementById('resetBtn');
   resetBtn.onclick = async () => {
     if (busy) return;
-    if (!confirm('לאפס את נתוני DEV למצב ההתחלתי הנקי (2 גנים, 6 גננות, רשימות ילדים ונוכחות, וביטול טיולים פתוחים)?')) return;
+    if (!confirm('לאפס את נתוני DEV למצב ההתחלתי הנקי (2 גנים, 6 גננות וביטול טיולים פתוחים)?')) return;
     setBusy(true);
     try {
       await resetDevData(addLog);
