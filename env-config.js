@@ -21,6 +21,9 @@ export const DEV_HOSTS = Object.freeze([
 
 // Dedicated DEV Firebase web app config (project: eilontomerrest, hosting site: ganim-app-dev).
 // Keeping DEV credentials separate guarantees DEV never falls back to PROD keys.
+// ntfy.sh refuses publishes from browsers, so web alerts go through this relay (relay/server.js on Render)
+export const NTFY_RELAY = 'https://ganim-alerts.onrender.com/';
+
 export const DEV_FIREBASE_CONFIG = Object.freeze({
   apiKey: 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM',
   authDomain: `${DEV_PROJECT_ID}.firebaseapp.com`,
@@ -76,6 +79,7 @@ export function resolveEnv(hostname = (typeof location !== 'undefined' ? locatio
       isProd: true,
       appUrl: 'https://ganim-app.web.app',
       ntfyPrefix: 'gan',
+      ntfyRelay: NTFY_RELAY,
       firebase: PROD_FIREBASE_CONFIG,
       emulators: null,
     };
@@ -89,6 +93,7 @@ export function resolveEnv(hostname = (typeof location !== 'undefined' ? locatio
     appUrl: 'https://ganim-app-dev.web.app',
     installUrl: 'https://ganim-app-dev.web.app/install.html',
     ntfyPrefix: 'gandev',
+    ntfyRelay: NTFY_RELAY,
     firebase: DEV_FIREBASE_CONFIG,
     emulators: null,
   };

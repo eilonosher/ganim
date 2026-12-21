@@ -73,6 +73,13 @@ async function orgForTopic(cands, ctx) {
   return null;
 }
 
+// upstream refusals are logged (status and ntfy's reason only) so a quota problem is visible in the host's logs
+async function logged(u, o) {
+  const r = await fetch(u, o);
+  if (r.status >= 300) console.log(JSON.stringify({ upstream: r.status, method: o.method, reason: (await r.clone().text().catch(() => '')).slice(0, 300) }));
+  return r;
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' || req.method === 'HEAD') { res.writeHead(url.pathname === '/' || url.pathname === '/healthz' ? 200 : 404); return res.end(req.method === 'GET' ? 'ok' : undefined); }
@@ -88,7 +95,7 @@ const server = http.createServer((req, res) => {
         authorization: req.headers.authorization || '',
         oid: String(req.headers['x-ganim-org'] || ''),
         body,
-      }, { allowedOrigins, clickHosts, allow, verifyToken, orgForTopic, isMember: async () => false, forward: p => forwardToNtfy(p, fetch, NTFY) });
+      }, { allowedOrigins, clickHosts, allow, verifyToken, orgForTopic, isMember: async () => false, forward: p => forwardToNtfy(p, logged, NTFY) });
     } catch {
       out = { status: 500, headers: {}, body: 'error' };
     }
