@@ -1,1 +1,23 @@
-{ "projects": { "default": "gan-tiyulim-db" } }
+{
+  "projects": {
+    "default": "eilontomerrest",
+    "dev": "eilontomerrest",
+    "prod": "gan-tiyulim-db"
+  },
+  "targets": {
+    "eilontomerrest": {
+      "hosting": {
+        "app": [
+          "ganim-app-dev"
+        ]
+      }
+    },
+    "gan-tiyulim-db": {
+      "hosting": {
+        "app": [
+          "ganim-app"
+        ]
+      }
+    }
+  }
+}

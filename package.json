@@ -2,7 +2,15 @@
   "name": "ganim",
   "private": true,
   "scripts": {
-    "test": "firebase emulators:exec --only auth,firestore --project gan-tiyulim-db \"node --test --test-concurrency=1 tests/policies.test.js tests/policies.e2e.test.js tests/e2e.test.js tests/edge.test.js tests/deep.test.js tests/strict.test.js tests/android.test.js tests/demo.test.js tests/theme.test.js tests/attendance.test.js tests/logo.test.js tests/backup.test.js\""
+    "test": "firebase emulators:exec --only auth,firestore --project eilontomerrest \"node --test --test-concurrency=1 tests/policies.test.js tests/policies.e2e.test.js tests/e2e.test.js tests/edge.test.js tests/deep.test.js tests/strict.test.js tests/android.test.js tests/demo.test.js tests/theme.test.js tests/attendance.test.js tests/logo.test.js tests/backup.test.js tests/env-dev.test.js\"",
+    "seed:dev": "node scripts/seed-dev.js",
+    "reset:dev": "node scripts/seed-dev.js --reset --confirm",
+    "bootstrap:dev": "node scripts/bootstrap-dev.js",
+    "deploy:dev": "node scripts/deploy.js dev",
+    "deploy:prod": "node scripts/deploy.js prod",
+    "android:env": "node scripts/android-env.js",
+    "acceptance": "firebase emulators:exec --only auth,firestore --project eilontomerrest \"node scripts/acceptance.js --local\"",
+    "acceptance:android": "firebase emulators:exec --only auth,firestore --project eilontomerrest \"node scripts/acceptance.js --local --android\""
   },
   "devDependencies": {
     "playwright-core": "1.47.2"

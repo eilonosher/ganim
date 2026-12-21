@@ -152,7 +152,7 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   const s = startCall.data;
   assert.match(s.oid, /^[a-z0-9]{8,40}$/);
   assert.match(s.tripId, /^[a-z0-9]{8,40}$/);
-  assert.ok(s.uid && s.idToken && s.projectId === 'gan-tiyulim-db');
+  assert.ok(s.uid && s.idToken && s.projectId === 'eilontomerrest');
   assert.equal(s.firestoreOrigin, 'http://127.0.0.1:8085');
 
   // Stale-GPS dead-man's switch arm spec passed from GanimAlerts.getStaleGpsArmSpec to native service
