@@ -622,6 +622,7 @@ export async function resetDevData(log) {
     // 1. Cancel scheduled Worker alerts first, then cancel open trips (keeps failed trips retryable)
     const openSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('status', '==', 'out')));
     let canceledTrips = 0;
+    const keptOpenTripIds = new Set();
     for (const tDoc of openSnap.docs) {
       const trip = { id: tDoc.id, ...tDoc.data() };
       const orgObj = { oid, ...curOrg };
@@ -647,19 +648,24 @@ export async function resetDevData(log) {
       if (!tripAlertFailed) {
         await F.updateDoc(tDoc.ref, { status: 'cancel', at: now });
         canceledTrips++;
+      } else {
+        keptOpenTripIds.add(trip.id);
       }
     }
     if (canceledTrips) {
       log?.('firestore', `${spec.name}: בוטלו ${canceledTrips} טיולים פעילים`);
     }
 
-    // 2. Delete all active GPS locs
+    // 2. Delete active GPS locs (preserving locs for trips kept open on alert-cancel failure)
     const locsSnap = await F.getDocs(F.collection(db, 'orgs', oid, 'locs'));
+    let deletedLocs = 0;
     for (const lDoc of locsSnap.docs) {
+      if (keptOpenTripIds.has(lDoc.id)) continue;
       await F.deleteDoc(lDoc.ref);
+      deletedLocs++;
     }
-    if (locsSnap.size) {
-      log?.('firestore', `${spec.name}: נמחקו ${locsSnap.size} מיקומי GPS`);
+    if (deletedLocs) {
+      log?.('firestore', `${spec.name}: נמחקו ${deletedLocs} מיקומי GPS`);
     }
 
     // 3. Restore org doc (preserving immutable nt, createdAt, owner, logo & admins per firestore.rules)
