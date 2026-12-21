@@ -518,12 +518,12 @@ details#manualSection[open] summary::after { content: '▴'; }
       </section>
 
       <details id="manualSection">
-        <summary>הזנה ידנית (אופציונלי — טיול, GPS, ילדים, נוכחות)</summary>
+        <summary>הזנה ידנית (אופציונלי — טיול ו-GPS)</summary>
         <div class="m-tabs" role="tablist">
           <button type="button" class="on" data-mtab="trip">טיול</button>
           <button type="button" data-mtab="gps">GPS</button>
-          <button type="button" data-mtab="roster">ילדים</button>
-          <button type="button" data-mtab="att">נוכחות</button>
+          <button type="button" data-mtab="roster" hidden>ילדים</button>
+          <button type="button" data-mtab="att" hidden>נוכחות</button>
         </div>
 
         <form id="mTripForm" class="m-form" data-mpanel="trip">
@@ -949,7 +949,7 @@ function initLab(envInfo) {
     }
   }
 
-  for (const sc of SCENARIOS) {
+  for (const sc of SCENARIOS.filter(x => x.id !== 'attendance_deadline')) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'sc-card';

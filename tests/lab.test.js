@@ -195,11 +195,6 @@ test('lab.html screen picker, one-click real scenarios, tenant isolation, reset,
     await runAndWait('fewer_children');
     assert.ok(relay.requests.slice(beforeFew).some(r => r.method === 'POST' && String(r.body?.title || '').includes('פחות ילדים')));
 
-    // 4. Attendance deadline scenario
-    const beforeAtt = relay.requests.length;
-    await runAndWait('attendance_deadline');
-    assert.ok(relay.requests.slice(beforeAtt).some(r => r.method === 'POST' && String(r.body?.title || '').includes('נוכחות')));
-
     // 5. Officer manual ping scenario
     const beforePing = relay.requests.length;
     await runAndWait('officer_ping');
