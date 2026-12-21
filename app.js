@@ -4,26 +4,26 @@ const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const I = {
-  bus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/></svg>',
-  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
-  kid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="3"/><path d="M8 21v-5l-2-3 3-3h6l3 3-2 3v5"/></svg>',
-  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14a5.5 5.5 0 013.5 6"/></svg>',
-  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
+  bus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="13.5" rx="4" fill="currentColor" fill-opacity=".16"/><path d="M3.5 11h17M7.5 17.5v2.5M16.5 17.5v2.5M9 7.5h6"/><circle cx="7.8" cy="14.2" r="1" fill="currentColor"/><circle cx="16.2" cy="14.2" r="1" fill="currentColor"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z" fill="currentColor" fill-opacity=".16"/><circle cx="12" cy="9.2" r="2.6" fill="currentColor" fill-opacity=".3"/></svg>',
+  kid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6.5" r="3.2" fill="currentColor" fill-opacity=".18"/><path d="M7.5 20.5v-4.8l-1.8-2.6a2 2 0 011.6-3.1h9.4a2 2 0 011.6 3.1l-1.8 2.6v4.8" fill="currentColor" fill-opacity=".12"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5" fill="currentColor" fill-opacity=".18"/><path d="M2.5 20a6.5 6.5 0 0113 0" fill="currentColor" fill-opacity=".12"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14a5.5 5.5 0 013.5 6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity=".14"/><path d="M12 7.2V12l3.2 2"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2" fill="currentColor" fill-opacity=".18"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2a8.2 8.2 0 01-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 001.8-1.3 2.2 2.2 0 00.2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
-  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 018 0v3"/></svg>',
-  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10.5" rx="3" fill="currentColor" fill-opacity=".16"/><path d="M8 10.5V7.5a4 4 0 018 0v3"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5" fill="currentColor" fill-opacity=".16"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4M3 12h14M17 8l4 4-4 4"/></svg>',
-  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 003.4 0"/></svg>',
-  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>',
-  radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0118 0"/><path d="M7 12a5 5 0 0110 0"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 12l5-6"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor" fill-opacity=".16"/><path d="M10.3 21a1.9 1.9 0 003.4 0"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="3" fill="currentColor" fill-opacity=".14"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>',
+  radar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity=".12"/><path d="M7.5 12a4.5 4.5 0 019 0"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 12l4.5-5.2"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>',
-  hist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
-  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>',
+  hist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.4 4.2a1.8 1.8 0 013.2 0l8 14.3A1.8 1.8 0 0120 21H4a1.8 1.8 0 01-1.6-2.5z" fill="currentColor" fill-opacity=".16"/><path d="M12 10v4M12 17.3v.5"/></svg>',
 };
-const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
+const COLORS = ['#e06b50', '#d9538f', '#d98a1c', '#2a9d6f', '#1d84a6', '#7e63d6', '#c95c3c', '#3c8d89'];
 const color = s => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 // ---------- local state (falls back to memory when storage is blocked or full) ----------
@@ -427,7 +427,7 @@ const outMsg = t => `🚌 *יציאה לטיול*\n${placeLines(t)}\nגננת: $
 I.x = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 I.search = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 I.share = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 11v9h14v-9"/></svg>';
-I.home = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>';
+I.home = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11.2L12 4.2l8.5 7v8.3a1.5 1.5 0 01-1.5 1.5h-4.5v-5.5a2.5 2.5 0 00-5 0V21H5a1.5 1.5 0 01-1.5-1.5z" fill="currentColor" fill-opacity=".16"/></svg>';
 I.chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>';
 I.fwd = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 I.phone = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"/></svg>';
@@ -488,7 +488,7 @@ const backBtn = id => `<button type="button" class="tbk" id="${id}" aria-label="
 const topbar = (title, sub = '', end = '', back = '') => `<header class="topbar dbt">${back}<div class="tb"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${end}</header>`;
 const pageHead = (sub, title, end = '') => topbar(title, sub, end);
 const page = (sub, title, body, text = '') => `<div class="pg">${pageHead(sub, title)}<div class="body">${text ? `<p class="psub">${text}</p>` : ''}${body}</div></div>`;
-const brand = () => `<header class="brand"><span class="logo">${I.bus}</span><b>יוצאים לטיול</b><span>דיווח יציאה וחזרה מטיולים בגן ובמעון</span></header>`;
+const brand = () => `<header class="brand"><span class="logo"><img src="icon.svg?v=3" alt=""></span><b>יוצאים לטיול</b><span>דיווח יציאה וחזרה מטיולים בגן ובמעון</span></header>`;
 const opt = (attr, icon, title, sub) => `<button type="button" class="opt" ${attr}><span class="chi">${icon}</span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${I.chev}</button>`;
 const who = n => `<span class="whoami">${avatar(n, 'xs')}${esc(n)}</span>`;
 const status = (tone, badge, body) => `<section class="status ${tone}" id="hero"><span class="badge">${badge}</span>${body}</section>`;
@@ -555,7 +555,7 @@ function iosManifest() {
   const l = document.querySelector('link[rel=manifest]'), start = role() === 'teacher' && store.get('joinLink');
   if (!isIOS || !l || !start) return;
   const abs = u => new URL(u, location.href).href;
-  const m = { name: cfg?.gan || 'יוצאים לטיול', short_name: 'טיול', lang: 'he', dir: 'rtl', start_url: start, scope: abs('./'), display: 'standalone', background_color: '#f5f6fb', theme_color: '#4f46e5',
+  const m = { name: cfg?.gan || 'יוצאים לטיול', short_name: 'טיול', lang: 'he', dir: 'rtl', start_url: start, scope: abs('./'), display: 'standalone', background_color: '#fdf8f0', theme_color: '#0e7490',
     icons: [{ src: abs('icon-192.png'), sizes: '192x192', type: 'image/png' }, { src: abs('icon-512.png'), sizes: '512x512', type: 'image/png' }] };
   l.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(m));
 }
@@ -1281,7 +1281,7 @@ async function mapMount(items, many) {
     }
     if (k.html !== html) { k.m.setIcon(L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] })); k.html = html; }
     k.m.setLatLng([x.lat, x.lng]).setZIndexOffset(x.late ? 1000 : x.old ? -100 : 0).setPopupContent(mPop(x, now));
-    k.c.setLatLng([x.lat, x.lng]).setRadius(x.acc > 25 && x.acc < 3000 ? x.acc : 0).setStyle({ fillColor: x.late ? '#be123c' : x.old ? '#6b7280' : '#b45309' });
+    k.c.setLatLng([x.lat, x.lng]).setRadius(x.acc > 25 && x.acc < 3000 ? x.acc : 0).setStyle({ fillColor: x.late ? '#be123c' : x.old ? '#78716c' : '#b45309' });
   }
   for (const [id, k] of MAP.mk) if (!seen.has(id)) { k.m.remove(); k.c.remove(); MAP.mk.delete(id); }
   const keys = [...seen].sort().join('|');
@@ -1518,7 +1518,7 @@ function bars(rows) {
   return `<section class="rl bars">${rows.map(([l, v, sub, warn]) => `<div class="br"><b title="${esc(l)}">${esc(l)}</b><i style="--w:${Math.round(v / max * 100)}%"></i><span>${sub ?? v}${warn ? ` · <em>${warn}</em>` : ''}</span></div>`).join('')}</section>`;
 }
 // the officer's charts: a ring per breakdown, a column per day of the month
-const C3 = { in: 'var(--ok)', out: 'var(--warn)', bad: 'var(--bad)' }, PAL = ['#4338ca', '#0e7490', '#7c3aed', '#db2777', '#65a30d', '#94a3b8'];
+const C3 = { in: 'var(--ok)', out: 'var(--warn)', bad: 'var(--bad)' }, PAL = ['#0e7490', '#e06b50', '#7e63d6', '#d9538f', '#4d9a3d', '#9a8b7a'];
 function ring(title, segs, big, small) {
   const on = segs.filter(s => s[1] > 0), tot = on.reduce((a, s) => a + s[1], 0), C = 2 * Math.PI * 40, gap = on.length > 1 ? 1.2 : 0;
   let off = 0;
