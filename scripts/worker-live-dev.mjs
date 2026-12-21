@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
-const W = process.argv[2], CDP = process.argv[3] || 'http://localhost:29229', APP = 'https://ganim-app-dev.web.app', KEY = 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM';
+const W = process.argv[2], CDP = process.argv[3] || 'http://localhost:29229', APP = 'https://ganim-app-dev.web.app', KEY = process.env.DEV_FIREBASE_API_KEY;
+if (!KEY) { console.error('DEV_FIREBASE_API_KEY is not set. Run: export DEV_FIREBASE_API_KEY=<DEV web API key from the Firebase console, project eilontomerrest>'); process.exit(1); }
 assert.ok(W && W.endsWith('/'), 'worker url ending with /');
 const seed = JSON.parse(fs.readFileSync(new URL('../.dev-seed-output.json', import.meta.url)));
 const idt = 'https://identitytoolkit.googleapis.com/v1/accounts:';

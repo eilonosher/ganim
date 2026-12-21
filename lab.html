@@ -1,0 +1,1223 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>מעבדת תרחישים — DEV</title>
+<link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
+<style>
+:root {
+  --bg: #f3f5fb;
+  --surface: #ffffff;
+  --surface-2: #f8fafd;
+  --ink: #111827;
+  --muted: #5b6476;
+  --border: #dfe4f0;
+  --brand: #0e7490;
+  --brand-soft: #e0f2fe;
+  --ok-bg: #dcfce7;
+  --ok-ink: #166534;
+  --officer-bg: #ede9fe;
+  --officer-ink: #5b21b6;
+  --manager-bg: #ccfbf1;
+  --manager-ink: #115e59;
+  --teacher-bg: #fef3c7;
+  --teacher-ink: #92400e;
+  --warn-bg: #fff7ed;
+  --warn-border: #fb923c;
+  --warn-ink: #9a3412;
+  --danger-bg: #fef2f2;
+  --danger-border: #f87171;
+  --danger-ink: #991b1b;
+  --push-bg: #f3e8ff;
+  --push-ink: #6b21a8;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: 'Rubik', system-ui, -apple-system, sans-serif;
+  background: linear-gradient(180deg, #eef2fa 0%, #e5ebf6 100%);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#prodBlocked {
+  max-width: 520px;
+  margin: 60px auto;
+  background: var(--danger-bg);
+  border: 2px solid var(--danger-border);
+  color: var(--danger-ink);
+  border-radius: 20px;
+  padding: 28px 24px;
+  text-align: center;
+  box-shadow: 0 12px 28px rgba(153, 27, 27, .12);
+}
+#prodBlocked h1 { margin: 0 0 10px; font-size: 22px; }
+#prodBlocked p { margin: 0 0 14px; font-size: 15px; line-height: 1.55; }
+#prodBlocked a {
+  display: inline-block;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+}
+#prodBlocked[hidden], #labApp[hidden] { display: none; }
+#labApp {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Header */
+header.bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .05);
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand h1 { margin: 0; font-size: 18px; font-weight: 800; color: var(--brand); white-space: nowrap; }
+.env-pill {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-ink);
+  white-space: nowrap;
+}
+.spacer { flex: 1; }
+.btn {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.primary:hover:not(:disabled) { filter: brightness(.95); }
+.btn.ok { background: var(--ok-bg); border-color: #86efac; color: var(--ok-ink); }
+.btn.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-ink); }
+.btn.danger:hover:not(:disabled) { background: #fee2e2; }
+.btn.sm { font-size: 12px; padding: 5px 9px; border-radius: 8px; }
+
+/* Main split workspace */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 420px 1fr;
+  overflow: hidden;
+}
+@media (max-width: 1080px) {
+  body { overflow: auto; }
+  #labApp { height: auto; }
+  .workspace { grid-template-columns: 1fr; overflow: visible; }
+}
+
+/* Control panel (right side in RTL) */
+.panel {
+  background: var(--surface);
+  border-inline-end: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  gap: 14px;
+}
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sec-head h2 { margin: 0; font-size: 14px; font-weight: 800; color: var(--ink); }
+.sec-sub { font-size: 12px; color: var(--muted); }
+
+/* Scenario cards */
+.sc-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.sc-card {
+  width: 100%;
+  text-align: right;
+  font: inherit;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color .15s, background .15s, transform .08s;
+}
+.sc-card:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: #f0f9ff;
+}
+.sc-card:active:not(:disabled) { transform: scale(.99); }
+.sc-card.running {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 2px rgba(14, 116, 144, .18);
+}
+.sc-card:disabled { opacity: .6; cursor: not-allowed; }
+.sc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sc-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.sc-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pill.ok { background: var(--ok-bg); color: var(--ok-ink); }
+.pill.danger { background: var(--danger-bg); color: var(--danger-ink); }
+.pill.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.pill.officer { background: var(--officer-bg); color: var(--officer-ink); }
+
+.opt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Progress timeline */
+#timelineBox {
+  border: 1.5px solid var(--brand);
+  background: #f0f9ff;
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#timelineBox[hidden] { display: none; }
+.tl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tl-title { font-size: 13px; font-weight: 800; color: var(--brand); }
+.tl-label { font-size: 12px; color: var(--ink); }
+.tl-bar { height: 7px; border-radius: 999px; background: #bae6fd; overflow: hidden; }
+.tl-fill { height: 100%; background: var(--brand); width: 0%; transition: width .25s ease; }
+
+/* Live event log */
+.log-box {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 10px;
+  max-height: 240px;
+  min-height: 120px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.log-empty { color: #94a3b8; text-align: center; padding: 18px 8px; }
+.log-item { display: flex; align-items: flex-start; gap: 6px; border-bottom: 1px solid rgba(148, 163, 184, .14); padding-bottom: 5px; }
+.log-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.log-time { color: #94a3b8; font-variant-numeric: tabular-nums; flex: 0 0 auto; font-size: 11px; margin-top: 1px; }
+.log-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.log-tag.firestore { background: #14532d; color: #bbf7d0; }
+.log-tag.worker { background: #1e3a8a; color: #bfdbfe; }
+.log-tag.push { background: #581c87; color: #e9d5ff; }
+.log-tag.security { background: #134e4a; color: #99f6e4; }
+.log-tag.info { background: #334155; color: #e2e8f0; }
+.log-tag.error { background: #7f1d1d; color: #fecaca; }
+.log-text { flex: 1; word-break: break-word; }
+
+/* Optional collapsed manual entry */
+details#manualSection {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+  padding: 10px 12px;
+}
+details#manualSection summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+details#manualSection summary::after { content: '▾'; color: var(--muted); }
+details#manualSection[open] summary::after { content: '▴'; }
+.m-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 10px 0;
+  background: #e9eef7;
+  padding: 3px;
+  border-radius: 10px;
+}
+.m-tabs button {
+  flex: 1;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.m-tabs button.on { background: var(--surface); color: var(--brand); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.m-form { display: flex; flex-direction: column; gap: 8px; }
+.m-form[hidden] { display: none; }
+.m-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.m-field { display: flex; flex-direction: column; gap: 3px; }
+.m-field label { font-size: 11px; font-weight: 700; color: var(--muted); }
+.m-field input, .m-field select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.att-kid-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* Live screens area (left side in RTL) */
+.screens-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.picker-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.picker-lbl { font-size: 12px; font-weight: 700; color: var(--muted); margin-inline-end: 2px; }
+.preset-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.preset-btn:hover { border-color: var(--brand); color: var(--brand); }
+.preset-btn.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+
+#stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+#screensRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  height: 100%;
+  align-items: flex-start;
+}
+.screen-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 370px;
+  max-width: 100%;
+}
+.screens-wrap.single-wide #screensRow { height: 100%; }
+.screens-wrap.single-wide .screen-col {
+  width: min(980px, 100%);
+  height: 100%;
+}
+.screens-wrap.single-wide .ph {
+  width: 100%;
+  height: auto;
+  flex: 1;
+  min-height: 620px;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--border), 0 12px 26px rgba(15, 23, 42, .12);
+}
+
+.col-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px 8px;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, .05);
+}
+.role-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.role-pill.officer { background: var(--officer-bg); color: var(--officer-ink); }
+.role-pill.manager { background: var(--manager-bg); color: var(--manager-ink); }
+.role-pill.teacher { background: var(--teacher-bg); color: var(--teacher-ink); }
+.user-select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 6px;
+  background: #f8fafc;
+  color: var(--ink);
+}
+.icon-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 7px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+.icon-btn:hover { background: #f1f5f9; }
+.ph {
+  width: 370px;
+  max-width: 100%;
+  height: 700px;
+  border-radius: 28px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 8px #1f2937, 0 14px 30px rgba(15, 23, 42, .2);
+}
+.ph iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+</style>
+</head>
+<body>
+<section id="prodBlocked" hidden role="alert">
+  <h1>מעבדת התרחישים חסומה בסביבת ייצור (PROD)</h1>
+  <p>מעבדת התרחישים זמינה רק בסביבת הפיתוח (<strong>DEV</strong>) או באמולטור מקומי, כדי שלעולם לא תיגע בנתוני אמת.</p>
+  <a href="./">חזרה לאפליקציה</a>
+</section>
+
+<div id="labApp" hidden>
+  <header class="bar">
+    <div class="brand">
+      <h1>מעבדת תרחישים</h1>
+      <span id="envPill" class="env-pill">DEV</span>
+    </div>
+    <div class="spacer"></div>
+    <button type="button" id="pushBtn" class="btn ok">הפעל התראות Push בדפדפן</button>
+    <button type="button" id="resetBtn" class="btn danger">איפוס נתוני DEV</button>
+    <a href="qa.html" class="btn">מסך 3 מכשירים</a>
+  </header>
+
+  <div class="workspace">
+    <aside class="panel">
+      <section>
+        <div class="sec-head">
+          <h2>תרחישים בלחיצה אחת</h2>
+          <span class="sec-sub">מידע והתראות אמיתיות ב-DEV</span>
+        </div>
+        <label class="opt-row" style="margin-bottom:8px;">
+          <input type="checkbox" id="autoSwitchScreens">
+          <span>התאם מסכים אוטומטית לתרחיש (אחרת נשאר בבחירה שלך)</span>
+        </label>
+        <div id="scenarioGrid" class="sc-grid"></div>
+      </section>
+
+      <section id="timelineBox" hidden>
+        <div class="tl-head">
+          <span id="tlTitle" class="tl-title">מריץ תרחיש...</span>
+          <button type="button" id="stopBtn" class="btn sm danger">עצור</button>
+        </div>
+        <div id="tlLabel" class="tl-label"></div>
+        <div class="tl-bar"><div id="tlFill" class="tl-fill"></div></div>
+      </section>
+
+      <section>
+        <div class="sec-head">
+          <h2>יומן פעילות חי (Firestore + Worker + Push)</h2>
+          <button type="button" id="clearLogBtn" class="btn sm">נקה</button>
+        </div>
+        <div id="logBox" class="log-box">
+          <div class="log-empty">בחרו תרחיש למעלה כדי לראות כתיבות אמיתיות והתראות בזמן אמת</div>
+        </div>
+      </section>
+
+      <details id="manualSection">
+        <summary>הזנה ידנית (אופציונלי — טיול ו-GPS)</summary>
+        <div class="m-tabs" role="tablist">
+          <button type="button" class="on" data-mtab="trip">טיול</button>
+          <button type="button" data-mtab="gps">GPS</button>
+          <button type="button" data-mtab="roster" hidden>ילדים</button>
+          <button type="button" data-mtab="att" hidden>נוכחות</button>
+        </div>
+
+        <form id="mTripForm" class="m-form" data-mpanel="trip">
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mtOrg">מעון</label>
+              <select id="mtOrg"></select>
+            </div>
+            <div class="m-field">
+              <label for="mtGrp">קבוצה</label>
+              <select id="mtGrp"></select>
+            </div>
+          </div>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mtTeacher">גננת</label>
+              <select id="mtTeacher"></select>
+            </div>
+            <div class="m-field">
+              <label for="mtDest">יעד</label>
+              <input id="mtDest" value="פארק הבדיקה" required>
+            </div>
+          </div>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mtKids">ילדים</label>
+              <input id="mtKids" type="number" min="1" max="300" value="10">
+            </div>
+            <div class="m-field">
+              <label for="mtEta">חזרה בעוד (דקות, שלילי=איחור)</label>
+              <input id="mtEta" type="number" min="-240" max="600" value="45">
+            </div>
+          </div>
+          <button type="submit" class="btn primary">פתח טיול אמיתי ב-DEV</button>
+        </form>
+
+        <form id="mGpsForm" class="m-form" data-mpanel="gps" hidden>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mgOrg">מעון</label>
+              <select id="mgOrg"></select>
+            </div>
+            <div class="m-field">
+              <label for="mgTrip">טיול פעיל</label>
+              <select id="mgTrip"></select>
+            </div>
+          </div>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mgPreset">מיקום מוכן</label>
+              <select id="mgPreset"></select>
+            </div>
+            <div class="m-field">
+              <label for="mgAge">גיל מיקום (דקות אחורה)</label>
+              <input id="mgAge" type="number" min="0" max="240" value="0">
+            </div>
+          </div>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mgLat">קו רוחב (lat)</label>
+              <input id="mgLat" type="number" step="0.0001" value="32.0997">
+            </div>
+            <div class="m-field">
+              <label for="mgLng">קו אורך (lng)</label>
+              <input id="mgLng" type="number" step="0.0001" value="34.8058">
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="mgRefreshBtn" class="btn">רענן טיולים</button>
+            <button type="submit" class="btn primary" style="flex:1;">עדכן GPS אמיתי</button>
+          </div>
+        </form>
+
+        <form id="mRosterForm" class="m-form" data-mpanel="roster" hidden>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="mrOrg">מעון</label>
+              <select id="mrOrg"></select>
+            </div>
+            <div class="m-field">
+              <label for="mrGrp">קבוצה</label>
+              <select id="mrGrp"></select>
+            </div>
+          </div>
+          <div class="m-field">
+            <label for="mrKids">שמות ילדים (שורה לכל ילד)</label>
+            <textarea id="mrKids" rows="4" style="font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;"></textarea>
+          </div>
+          <button type="submit" class="btn primary">שמור רשימת ילדים ב-DEV</button>
+        </form>
+
+        <form id="mAttForm" class="m-form" data-mpanel="att" hidden>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="maOrg">מעון</label>
+              <select id="maOrg"></select>
+            </div>
+            <div class="m-field">
+              <label for="maGrp">קבוצה</label>
+              <select id="maGrp"></select>
+            </div>
+          </div>
+          <div class="m-row">
+            <div class="m-field">
+              <label for="maPresent">נוכחים</label>
+              <input id="maPresent" type="number" min="0" max="100" value="3">
+            </div>
+            <div class="m-field">
+              <label for="maAbsent">חסרים</label>
+              <input id="maAbsent" type="number" min="0" max="100" value="1">
+            </div>
+          </div>
+          <label class="opt-row">
+            <input type="checkbox" id="maDone" checked>
+            <span>סמן נוכחות כהושלמה</span>
+          </label>
+          <button type="submit" class="btn primary">שמור נוכחות להיום ב-DEV</button>
+        </form>
+      </details>
+    </aside>
+
+    <section class="screens-wrap" id="screensWrap">
+      <div class="picker-bar" id="pickerBar">
+        <span class="picker-lbl">מסכים חיים:</span>
+        <div id="presetBtns" style="display:inline-flex;flex-wrap:wrap;gap:5px;"></div>
+        <div class="spacer"></div>
+        <button type="button" id="addScreenBtn" class="btn sm">+ הוסף מסך</button>
+        <button type="button" id="wideToggleBtn" class="btn sm" hidden>תצוגת טלפון</button>
+        <button type="button" id="reloadScreensBtn" class="btn sm primary">רענן הכל ↻</button>
+      </div>
+      <main id="stage">
+        <div id="screensRow"></div>
+      </main>
+    </section>
+  </div>
+</div>
+
+<script src="policies.js"></script>
+<script type="module">
+import { resolveEnv } from './env-config.js';
+import {
+  DEV_QA_ORGS,
+  DEV_QA_PERSONAS,
+  getPersona,
+} from './dev-qa-personas.js';
+import {
+  SCREEN_PRESETS,
+  GPS_PRESETS,
+  SEED_SPEC,
+  SCENARIOS,
+  isLabAllowed,
+  getSession,
+  enableWebPush,
+  pollNewPushNotifications,
+  resetDevData,
+  runScenario,
+  listOpenTrips,
+  createRealTrip,
+  writeRealLoc,
+  saveRealRoster,
+  saveRealAttendance,
+} from './lab.js';
+
+const env = resolveEnv();
+const prodBlocked = document.getElementById('prodBlocked');
+const labApp = document.getElementById('labApp');
+
+if (env.isProd || !isLabAllowed()) {
+  prodBlocked.hidden = false;
+  labApp.hidden = true;
+} else {
+  labApp.hidden = false;
+  initLab(env);
+}
+
+function initLab(envInfo) {
+  document.getElementById('envPill').textContent = `${envInfo.label} · ${envInfo.firebase.projectId}`;
+
+  const params = new URLSearchParams(location.search);
+  const fastMode = params.get('fast') === '1';
+
+  // ---------- Live Event Log ----------
+  const logBox = document.getElementById('logBox');
+  const seenPushTags = new Set();
+  const TAG_LABELS = {
+    firestore: 'Firestore',
+    worker: 'Worker',
+    push: 'Push',
+    security: 'אבטחה',
+    info: 'מעבדה',
+    error: 'שגיאה',
+  };
+
+  function addLog(kind, text) {
+    const empty = logBox.querySelector('.log-empty');
+    if (empty) empty.remove();
+    const row = document.createElement('div');
+    row.className = 'log-item';
+    const d = new Date();
+    const ts = [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    const timeEl = document.createElement('span');
+    timeEl.className = 'log-time';
+    timeEl.textContent = ts;
+    const tagEl = document.createElement('span');
+    tagEl.className = `log-tag ${kind}`;
+    tagEl.textContent = TAG_LABELS[kind] || kind;
+    const textEl = document.createElement('span');
+    textEl.className = 'log-text';
+    textEl.textContent = text;
+    row.append(timeEl, tagEl, textEl);
+    logBox.appendChild(row);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  document.getElementById('clearLogBtn').onclick = () => {
+    logBox.innerHTML = '<div class="log-empty">היומן נוקה</div>';
+  };
+
+  // ---------- Flexible Screen Picker ----------
+  const screensWrap = document.getElementById('screensWrap');
+  const screensRow = document.getElementById('screensRow');
+  const presetBtnsWrap = document.getElementById('presetBtns');
+  const wideToggleBtn = document.getElementById('wideToggleBtn');
+  const addScreenBtn = document.getElementById('addScreenBtn');
+
+  let nextSlotId = 1;
+  const initialScreens = (() => {
+    const raw = params.get('screens');
+    if (raw) {
+      const list = raw.split(',').map(s => s.trim()).filter(id => getPersona(id));
+      if (list.length) return list.slice(0, 6);
+    }
+    return ['officer', 'manager_alon'];
+  })();
+
+  const screenState = {
+    items: [], // { slotId, personaId, col, pill, sel, popout, frame, removeBtn }
+    singleWide: true,
+  };
+
+  const personaGroups = [];
+  for (const p of DEV_QA_PERSONAS) {
+    let g = personaGroups.find(x => x.name === p.group);
+    if (!g) { g = { name: p.group, items: [] }; personaGroups.push(g); }
+    g.items.push(p);
+  }
+
+  const slotUrl = (slotId, personaId, prefix = 'lab') =>
+    `./?devslot=${encodeURIComponent(prefix + slotId)}&devuser=${encodeURIComponent(personaId)}`;
+
+  function syncScreensUrl() {
+    const q = new URLSearchParams(location.search);
+    q.set('screens', screenState.items.map(s => s.personaId).join(','));
+    try { history.replaceState(null, '', `${location.pathname}?${q.toString()}`); } catch { /* ignore */ }
+  }
+
+  function updateScreensLayout() {
+    const single = screenState.items.length === 1;
+    screensWrap.classList.toggle('single-wide', single && screenState.singleWide);
+    wideToggleBtn.hidden = !single;
+    wideToggleBtn.textContent = screenState.singleWide ? 'תצוגת טלפון' : 'תצוגת מסך רחב';
+    addScreenBtn.disabled = screenState.items.length >= 6;
+    for (const s of screenState.items) {
+      s.removeBtn.hidden = screenState.items.length <= 1;
+    }
+    for (const { preset, btn } of presetBtnRefs) {
+      const match = preset.slots.length === screenState.items.length
+        && preset.slots.every((pid, idx) => screenState.items[idx]?.personaId === pid);
+      btn.classList.toggle('on', match);
+    }
+    syncScreensUrl();
+  }
+
+  function createScreenItem(personaId) {
+    const p = getPersona(personaId) || DEV_QA_PERSONAS[0];
+    const slotId = nextSlotId++;
+    const col = document.createElement('section');
+    col.className = 'screen-col';
+    col.dataset.persona = p.id;
+
+    const head = document.createElement('div');
+    head.className = 'col-head';
+
+    const pill = document.createElement('span');
+    pill.className = `role-pill ${p.kind}`;
+    pill.textContent = p.roleLabel;
+
+    const sel = document.createElement('select');
+    sel.className = 'user-select';
+    sel.setAttribute('aria-label', 'בחירת תפקיד למסך');
+    for (const g of personaGroups) {
+      const og = document.createElement('optgroup');
+      og.label = g.name;
+      for (const item of g.items) {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.label;
+        og.appendChild(opt);
+      }
+      sel.appendChild(og);
+    }
+    sel.value = p.id;
+
+    const reloadBtn = document.createElement('button');
+    reloadBtn.type = 'button';
+    reloadBtn.className = 'icon-btn';
+    reloadBtn.textContent = '↻';
+    reloadBtn.title = 'רענן מסך זה';
+
+    const popout = document.createElement('a');
+    popout.className = 'icon-btn';
+    popout.target = '_blank';
+    popout.rel = 'noopener';
+    popout.textContent = '↗';
+    popout.title = 'פתח בחלון נפרד';
+    popout.href = slotUrl(slotId, p.id, 'labsolo');
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'icon-btn';
+    removeBtn.textContent = '✕';
+    removeBtn.title = 'הסר מסך';
+
+    head.append(pill, sel, reloadBtn, popout, removeBtn);
+
+    const ph = document.createElement('div');
+    ph.className = 'ph';
+    const frame = document.createElement('iframe');
+    frame.name = `lab-device-${slotId}`;
+    frame.title = p.label;
+    frame.allow = 'geolocation';
+    frame.src = slotUrl(slotId, p.id, 'lab');
+    ph.appendChild(frame);
+
+    col.append(head, ph);
+    screensRow.appendChild(col);
+
+    const entry = { slotId, personaId: p.id, col, pill, sel, popout, frame, removeBtn };
+
+    sel.onchange = () => {
+      const np = getPersona(sel.value);
+      if (!np) return;
+      entry.personaId = np.id;
+      col.dataset.persona = np.id;
+      pill.className = `role-pill ${np.kind}`;
+      pill.textContent = np.roleLabel;
+      popout.href = slotUrl(slotId, np.id, 'labsolo');
+      frame.title = np.label;
+      frame.src = slotUrl(slotId, np.id, 'lab');
+      updateScreensLayout();
+    };
+    reloadBtn.onclick = () => {
+      frame.src = `${slotUrl(slotId, entry.personaId, 'lab')}&_r=${Date.now()}`;
+    };
+    removeBtn.onclick = () => {
+      if (screenState.items.length <= 1) return;
+      col.remove();
+      screenState.items = screenState.items.filter(x => x !== entry);
+      updateScreensLayout();
+    };
+
+    screenState.items.push(entry);
+    return entry;
+  }
+
+  function setScreens(personaIds) {
+    for (const s of screenState.items) s.col.remove();
+    screenState.items = [];
+    for (const pid of personaIds.slice(0, 6)) createScreenItem(pid);
+    updateScreensLayout();
+  }
+
+  const presetBtnRefs = SCREEN_PRESETS.map(preset => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-btn';
+    btn.dataset.screenPreset = preset.id;
+    btn.textContent = preset.label;
+    btn.onclick = () => setScreens(preset.slots);
+    presetBtnsWrap.appendChild(btn);
+    return { preset, btn };
+  });
+
+  addScreenBtn.onclick = () => {
+    if (screenState.items.length >= 6) return;
+    const used = new Set(screenState.items.map(s => s.personaId));
+    const next = DEV_QA_PERSONAS.find(p => !used.has(p.id)) || DEV_QA_PERSONAS[0];
+    createScreenItem(next.id);
+    updateScreensLayout();
+  };
+
+  wideToggleBtn.onclick = () => {
+    screenState.singleWide = !screenState.singleWide;
+    updateScreensLayout();
+  };
+
+  document.getElementById('reloadScreensBtn').onclick = () => {
+    for (const s of screenState.items) {
+      s.frame.src = `${slotUrl(s.slotId, s.personaId, 'lab')}&_r=${Date.now()}`;
+    }
+  };
+
+  setScreens(initialScreens);
+
+  // ---------- Scenarios UI & Execution ----------
+  const scenarioGrid = document.getElementById('scenarioGrid');
+  const timelineBox = document.getElementById('timelineBox');
+  const tlTitle = document.getElementById('tlTitle');
+  const tlLabel = document.getElementById('tlLabel');
+  const tlFill = document.getElementById('tlFill');
+  const stopBtn = document.getElementById('stopBtn');
+  const autoSwitchScreens = document.getElementById('autoSwitchScreens');
+
+  let activeAbort = null;
+  let busy = false;
+
+  function setBusy(v, runningId = null) {
+    busy = v;
+    document.getElementById('resetBtn').disabled = v;
+    for (const btn of scenarioGrid.querySelectorAll('.sc-card')) {
+      btn.disabled = v;
+      btn.classList.toggle('running', btn.dataset.scenario === runningId);
+    }
+  }
+
+  for (const sc of SCENARIOS.filter(x => x.id !== 'attendance_deadline')) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sc-card';
+    btn.dataset.scenario = sc.id;
+    btn.innerHTML = `<div class="sc-top"><span class="sc-title"></span><span class="pill ${sc.tone}"></span></div><div class="sc-desc"></div>`;
+    btn.querySelector('.sc-title').textContent = sc.title;
+    btn.querySelector('.pill').textContent = sc.badge;
+    btn.querySelector('.sc-desc').textContent = sc.subtitle;
+    btn.onclick = () => startScenario(sc);
+    scenarioGrid.appendChild(btn);
+  }
+
+  async function startScenario(sc) {
+    if (busy) return;
+    if (autoSwitchScreens.checked && sc.defaultScreens?.length) {
+      setScreens(sc.defaultScreens);
+    }
+    activeAbort = new AbortController();
+    setBusy(true, sc.id);
+    timelineBox.hidden = false;
+    tlTitle.textContent = sc.title;
+    tlLabel.textContent = 'מתחבר לחשבונות DEV...';
+    tlFill.style.width = '5%';
+
+    try {
+      await runScenario(sc.id, {
+        fast: fastMode,
+        signal: activeAbort.signal,
+        onLog: ({ kind, text }) => addLog(kind, text),
+        onStep: ({ index, total, label }) => {
+          tlLabel.textContent = `שלב ${index} מתוך ${total}: ${label}`;
+          tlFill.style.width = `${Math.round((index / total) * 100)}%`;
+        },
+      });
+      tlLabel.textContent = 'התרחיש הושלם בהצלחה';
+      tlFill.style.width = '100%';
+      setTimeout(() => pollNewPushNotifications(seenPushTags, addLog), 1200);
+      setTimeout(() => pollNewPushNotifications(seenPushTags, addLog), 3500);
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        addLog('info', 'התרחיש נעצר ע"י המשתמש.');
+        tlLabel.textContent = 'נעצר';
+      } else {
+        addLog('error', `שגיאה בתרחיש: ${err?.message || err}`);
+        tlLabel.textContent = `שגיאה: ${err?.message || err}`;
+      }
+    } finally {
+      activeAbort = null;
+      setBusy(false, null);
+    }
+  }
+
+  stopBtn.onclick = () => { activeAbort?.abort(); };
+
+  // ---------- Web Push & Reset ----------
+  const pushBtn = document.getElementById('pushBtn');
+  pushBtn.onclick = async () => {
+    pushBtn.disabled = true;
+    try {
+      const res = await enableWebPush(addLog);
+      if (res.ok) pushBtn.textContent = 'התראות Push פעילות בדפדפן';
+    } catch (err) {
+      addLog('error', `שגיאה בהפעלת Push: ${err?.message || err}`);
+    } finally {
+      pushBtn.disabled = false;
+    }
+  };
+
+  const resetBtn = document.getElementById('resetBtn');
+  resetBtn.onclick = async () => {
+    if (busy) return;
+    if (!confirm('לאפס את נתוני DEV למצב ההתחלתי הנקי (2 גנים, 6 גננות וביטול טיולים פתוחים)?')) return;
+    setBusy(true);
+    try {
+      await resetDevData(addLog);
+      for (const s of screenState.items) {
+        s.frame.src = `${slotUrl(s.slotId, s.personaId, 'lab')}&_r=${Date.now()}`;
+      }
+    } catch (err) {
+      addLog('error', `שגיאה באיפוס: ${err?.message || err}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ---------- Optional Manual Entry Forms ----------
+  const mTabBtns = [...document.querySelectorAll('[data-mtab]')];
+  const mPanels = [...document.querySelectorAll('[data-mpanel]')];
+  for (const b of mTabBtns) {
+    b.onclick = () => {
+      for (const x of mTabBtns) x.classList.toggle('on', x === b);
+      for (const p of mPanels) p.hidden = p.dataset.mpanel !== b.dataset.mtab;
+      if (b.dataset.mtab === 'gps') refreshGpsTrips();
+    };
+  }
+
+  function fillOrgSelect(sel) {
+    sel.innerHTML = '';
+    for (const o of DEV_QA_ORGS) {
+      const opt = document.createElement('option');
+      opt.value = o.oid;
+      opt.textContent = o.short;
+      sel.appendChild(opt);
+    }
+  }
+  function fillGroupSelect(sel, oid) {
+    sel.innerHTML = '';
+    const spec = SEED_SPEC[oid];
+    for (const g of spec?.groups || []) {
+      const opt = document.createElement('option');
+      opt.value = g.n;
+      opt.textContent = `${g.n} (${g.a})`;
+      sel.appendChild(opt);
+    }
+  }
+  function fillTeacherSelect(sel, oid) {
+    sel.innerHTML = '';
+    const spec = SEED_SPEC[oid];
+    for (const t of spec?.teachers || []) {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      sel.appendChild(opt);
+    }
+  }
+
+  const mtOrg = document.getElementById('mtOrg');
+  const mtGrp = document.getElementById('mtGrp');
+  const mtTeacher = document.getElementById('mtTeacher');
+  const mgOrg = document.getElementById('mgOrg');
+  const mgTrip = document.getElementById('mgTrip');
+  const mgPreset = document.getElementById('mgPreset');
+  const mrOrg = document.getElementById('mrOrg');
+  const mrGrp = document.getElementById('mrGrp');
+  const mrKids = document.getElementById('mrKids');
+  const maOrg = document.getElementById('maOrg');
+  const maGrp = document.getElementById('maGrp');
+
+  [mtOrg, mgOrg, mrOrg, maOrg].forEach(fillOrgSelect);
+  fillGroupSelect(mtGrp, mtOrg.value);
+  fillTeacherSelect(mtTeacher, mtOrg.value);
+  fillGroupSelect(mrGrp, mrOrg.value);
+  fillGroupSelect(maGrp, maOrg.value);
+
+  function loadDefaultRosterText() {
+    const kids = SEED_SPEC[mrOrg.value]?.rosters?.[mrGrp.value] || [];
+    mrKids.value = kids.map(k => k.n).join('\n');
+  }
+  loadDefaultRosterText();
+
+  mtOrg.onchange = () => { fillGroupSelect(mtGrp, mtOrg.value); fillTeacherSelect(mtTeacher, mtOrg.value); };
+  mrOrg.onchange = () => { fillGroupSelect(mrGrp, mrOrg.value); loadDefaultRosterText(); };
+  mrGrp.onchange = loadDefaultRosterText;
+  maOrg.onchange = () => fillGroupSelect(maGrp, maOrg.value);
+
+  for (const gp of GPS_PRESETS) {
+    const opt = document.createElement('option');
+    opt.value = gp.id;
+    opt.textContent = gp.label;
+    mgPreset.appendChild(opt);
+  }
+  mgPreset.onchange = () => {
+    const p = GPS_PRESETS.find(x => x.id === mgPreset.value);
+    if (!p) return;
+    document.getElementById('mgLat').value = String(p.lat);
+    document.getElementById('mgLng').value = String(p.lng);
+  };
+
+  async function refreshGpsTrips() {
+    mgTrip.innerHTML = '<option value="">טוען...</option>';
+    try {
+      const list = await listOpenTrips(mgOrg.value);
+      mgTrip.innerHTML = '';
+      if (!list.length) {
+        mgTrip.innerHTML = '<option value="">אין טיולים פעילים</option>';
+        return;
+      }
+      for (const t of list) {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.textContent = `${t.grp} · ${t.by} (${t.dest})`;
+        mgTrip.appendChild(opt);
+      }
+    } catch (err) {
+      mgTrip.innerHTML = '<option value="">שגיאה בטעינה</option>';
+      addLog('error', `טעינת טיולים נכשלה: ${err?.message || err}`);
+    }
+  }
+  mgOrg.onchange = refreshGpsTrips;
+  document.getElementById('mgRefreshBtn').onclick = refreshGpsTrips;
+
+  document.getElementById('mTripForm').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const officer = await getSession('officer');
+      const now = Date.now();
+      const etaMin = Number(document.getElementById('mtEta').value) || 45;
+      const spec = SEED_SPEC[mtOrg.value];
+      const grpObj = spec?.groups?.find(g => g.n === mtGrp.value);
+      await createRealTrip(officer, mtOrg.value, {
+        by: mtTeacher.value,
+        grp: mtGrp.value,
+        age: grpObj?.a || '',
+        dest: document.getElementById('mtDest').value.trim() || 'יעד בדיקה',
+        kids: Number(document.getElementById('mtKids').value) || 10,
+        staff: 2,
+        start: now,
+        eta: now + etaMin * 60000,
+      }, addLog);
+    } catch (err) {
+      addLog('error', `פתיחת טיול נכשלה: ${err?.message || err}`);
+    }
+  };
+
+  document.getElementById('mGpsForm').onsubmit = async e => {
+    e.preventDefault();
+    if (!mgTrip.value) return addLog('error', 'יש לבחור טיול פעיל תחילה.');
+    try {
+      const officer = await getSession('officer');
+      const ageMin = Math.max(0, Number(document.getElementById('mgAge').value) || 0);
+      await writeRealLoc(officer, mgOrg.value, mgTrip.value, {
+        lat: Number(document.getElementById('mgLat').value),
+        lng: Number(document.getElementById('mgLng').value),
+        acc: 10,
+        at: Date.now() - ageMin * 60000,
+      }, addLog);
+    } catch (err) {
+      addLog('error', `עדכון GPS נכשל: ${err?.message || err}`);
+    }
+  };
+
+  document.getElementById('mRosterForm').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const officer = await getSession('officer');
+      const lines = mrKids.value.split('\n').map(s => s.trim()).filter(Boolean);
+      const kids = lines.map((n, i) => ({ id: `kman${Date.now().toString(36)}${i}`, n }));
+      await saveRealRoster(officer, mrOrg.value, mrGrp.value, kids, 'קב"ט בדיקה (DEV)', addLog);
+    } catch (err) {
+      addLog('error', `שמירת רשימת ילדים נכשלה: ${err?.message || err}`);
+    }
+  };
+
+  document.getElementById('mAttForm').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const officer = await getSession('officer');
+      const present = Math.max(0, Number(document.getElementById('maPresent').value) || 0);
+      const absent = Math.max(0, Number(document.getElementById('maAbsent').value) || 0);
+      const marks = {};
+      for (let i = 0; i < present; i++) marks[`km_in_${i}`] = 'in';
+      for (let i = 0; i < absent; i++) marks[`km_out_${i}`] = 'out';
+      await saveRealAttendance(officer, maOrg.value, maGrp.value, marks, present + absent, {
+        done: document.getElementById('maDone').checked,
+        by: 'קב"ט בדיקה (DEV)',
+      }, addLog);
+    } catch (err) {
+      addLog('error', `שמירת נוכחות נכשלה: ${err?.message || err}`);
+    }
+  };
+
+  // Expose light hook for automated tests
+  window.__ganimLab = {
+    setScreens,
+    getScreens: () => screenState.items.map(s => s.personaId),
+    addLog,
+  };
+}
+</script>
+</body>
+</html>

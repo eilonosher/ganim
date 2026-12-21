@@ -2,7 +2,8 @@
 // an anonymous stranger and an unsigned request are refused. Run: node scripts/relay-live-dev.mjs [relayUrl]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const RELAY = process.argv[2] || 'https://ganim-alerts.onrender.com/', APP = 'https://ganim-app-dev.web.app', KEY = 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM';
+const RELAY = process.argv[2] || 'https://ganim-alerts.onrender.com/', APP = 'https://ganim-app-dev.web.app', KEY = process.env.DEV_FIREBASE_API_KEY;
+if (!KEY) { console.error('DEV_FIREBASE_API_KEY is not set. Run: export DEV_FIREBASE_API_KEY=<DEV web API key from the Firebase console, project eilontomerrest>'); process.exit(1); }
 const seed = JSON.parse(fs.readFileSync(new URL('../.dev-seed-output.json', import.meta.url)));
 const idt = 'https://identitytoolkit.googleapis.com/v1/accounts:';
 const signIn = async a => (await (await fetch(idt + 'signInWithPassword?key=' + KEY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: a.email, password: a.password, returnSecureToken: true }) })).json()).idToken;

@@ -10,7 +10,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { PROD_PROJECT_ID, DEV_PROJECT_ID, assertNotProduction } = require('./env-guard');
 
-const DEV_ONLY_HOSTING_FILES = ['qa.html', 'dev-qa-personas.js'];
+const DEV_ONLY_HOSTING_FILES = ['qa.html', 'dev-qa-personas.js', 'lab.html', 'lab.js'];
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -33,6 +33,13 @@ function verifyNoDebugApkForProd() {
       `SAFETY BLOCK: apk/dev-apk.json has allowOnProd=true with signedType="${manifest.signedType}". ` +
       'Only a release-signed APK may ever be allowed on production.'
     );
+  }
+  const prodPath = path.join(ROOT, 'apk', 'prod-apk.json');
+  if (fs.existsSync(prodPath)) {
+    const prod = JSON.parse(fs.readFileSync(prodPath, 'utf8'));
+    if (prod.available && (prod.signedType !== 'release' || prod.env !== 'prod' || !/^https:\/\//.test(prod.url || ''))) {
+      throw new Error('SAFETY BLOCK: apk/prod-apk.json must describe a release-signed production APK served over https.');
+    }
   }
   const apkDir = path.join(ROOT, 'apk');
   const debugFiles = fs.readdirSync(apkDir).filter(f => f.endsWith('.apk') && /debug|dev|test/i.test(f));

@@ -15,9 +15,10 @@ service cloud.firestore {
     function orgDoc(oid) { return get(/databases/$(db)/documents/orgs/$(oid)).data; }
     function keys(oid) { return get(/databases/$(db)/documents/orgs/$(oid)/keys/k).data; }
     function admin(oid) { return account() && request.auth.uid in orgDoc(oid).admins; }
-    // a manager taken out of admins keeps reading only until the manager code changes
+    // a manager taken out of admins (or viewer taken out of viewers) keeps reading only until their key changes
     function member(oid) { return signed() && exists(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid))
       && (get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role != 'manager' || request.auth.uid in orgDoc(oid).admins || get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.key == keys(oid).mk)
+      && (get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.role != 'viewer' || request.auth.uid in orgDoc(oid).get('viewers', []) || (keys(oid).get('vk', '') != '' && get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data.key == keys(oid).get('vk', '')))
       && codeOk(oid, get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data); }
     function mem(oid) { return get(/databases/$(db)/documents/orgs/$(oid)/members/$(request.auth.uid)).data; }
     // a teacher in by her own code stays in while that code is hers
@@ -53,7 +54,7 @@ service cloud.firestore {
         && d.groups is list && d.groups.size() <= 100 && d.teachers is list && d.teachers.size() <= 100
         && d.admins is list && d.admins.size() >= 1 && d.admins.size() <= 10
         && d.get('viewers', []) is list && d.get('viewers', []).size() <= 30
-        && str(d.nt, 20, 64) && ms(d.createdAt) && ms(d.u)
+        && str(d.nt, 20, 64) && d.nt.matches('[A-Za-z0-9_-]+') && ms(d.createdAt) && ms(d.u)
         && (!('owner' in d) || (d.owner is string && d.owner in d.admins && d.owner in d.get('viewers', [])))
         && (!('alerts' in d) || okAlerts(d.alerts));
     }
@@ -111,10 +112,11 @@ service cloud.firestore {
       allow update: if okOrg(request.resource.data)
         && request.resource.data.nt == resource.data.nt && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.get('owner', '') == resource.data.get('owner', '')
-        // in a place the security officer opened, only he sets where the reports go and the council logo
+        // only the officer who owns the place may change its council logo
+        && (request.resource.data.get('logo', '') == resource.data.get('logo', '') || ('owner' in resource.data && resource.data.owner == request.auth.uid))
+        // in a place the security officer opened, only he sets where the reports go
         && (!('owner' in resource.data) || resource.data.owner == request.auth.uid
-          || (request.resource.data.phone == resource.data.phone && request.resource.data.get('emergency', '') == resource.data.get('emergency', '') && request.resource.data.ch == resource.data.ch
-            && request.resource.data.get('logo', '') == resource.data.get('logo', '')))
+          || (request.resource.data.phone == resource.data.phone && request.resource.data.get('emergency', '') == resource.data.get('emergency', '') && request.resource.data.ch == resource.data.ch))
         && ((account() && request.auth.uid in resource.data.admins && request.auth.uid in request.resource.data.admins
             // and only he lets managers and viewers in or out
             && (!('owner' in resource.data) || resource.data.owner == request.auth.uid

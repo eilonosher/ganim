@@ -234,9 +234,24 @@ class StaleGpsDeadmanTest {
 
     @Test
     fun relayBaseIsAcceptedOnlyForTheGanimAlertsWorker() {
-        assertEquals("https://ganim-alerts.abc-1.workers.dev/", StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.abc-1.workers.dev/", false))
+        assertEquals("https://ganim-alerts.ganim-il.workers.dev/", StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.ganim-il.workers.dev/", false))
+        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.evil.workers.dev/", false))
         assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("https://evil.abc.workers.dev/", false))
-        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("http://ganim-alerts.abc.workers.dev/", false))
-        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.abc.workers.dev.evil.com/", false))
+        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("http://ganim-alerts.ganim-il.workers.dev/", false))
+        assertEquals(null, StaleGpsArmSpec.normalizeAndValidateBase("https://ganim-alerts.ganim-il.workers.dev.evil.com/", false))
+    }
+
+    @Test
+    fun untrustedClickUrlsAreStrippedFromArmSpec() {
+        val refAt = 1_700_000_000_000L
+        val badClick = sampleSpecJson("https://ganim-alerts.ganim-il.workers.dev/", refAt).put("click", "https://evil.example/phish")
+        val spec1 = StaleGpsArmSpec.fromJson(badClick, allowLocalhost = false)
+        assertNotNull(spec1)
+        assertEquals("", spec1!!.click)
+
+        val jsClick = sampleSpecJson("https://ganim-alerts.ganim-il.workers.dev/", refAt).put("click", "javascript:alert(1)")
+        val spec2 = StaleGpsArmSpec.fromJson(jsClick, allowLocalhost = false)
+        assertNotNull(spec2)
+        assertEquals("", spec2!!.click)
     }
 }

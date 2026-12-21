@@ -70,6 +70,16 @@ test('seed-dev and deploy scripts enforce production safety gates', () => {
   );
 
   assert.throws(
+    () => execFileSync(process.execPath, [path.join(ROOT, 'scripts/seed-dev.js'), '--target=dev'], {
+      env: { ...process.env, PROJECT: DEV_PROJECT_ID, DEV_FIREBASE_API_KEY: '', GOOGLE_TOKEN: 'dummy' },
+      stdio: 'pipe',
+    }),
+    /Missing DEV_FIREBASE_API_KEY/
+  );
+
+  assert.equal(fs.readFileSync(path.join(ROOT, 'scripts/seed-dev.js'), 'utf8').includes('AIza'), false);
+
+  assert.throws(
     () => execFileSync(process.execPath, [path.join(ROOT, 'scripts/deploy.js'), 'prod', '--dry-run'], {
       env: { ...process.env, CONFIRM_PROD_DEPLOY: '' },
       stdio: 'pipe',
@@ -165,7 +175,41 @@ test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and dis
     assert.equal(real.signedType, 'release');
     assert.equal(await page.getAttribute('#downloadBtn', 'href'), real.url);
     assert.match(real.url, /^https:\/\/github\.com\/eilonosher\/ganim\/releases\/download\//);
+
+    // IT / security transparency: publisher, full SHA-256, version, permissions, honest unknown-sources copy
+    const secText = await page.textContent('#androidSecurityCard');
+    assert.ok(secText.includes('אילון אושר'), 'publisher named');
+    assert.ok(secText.includes(real.sha256), 'full 64-char SHA-256 displayed');
+    assert.ok(secText.includes(real.versionName), 'version displayed');
+    assert.ok(secText.includes('ACCESS_FINE_LOCATION') && secText.includes('FOREGROUND_SERVICE_LOCATION') && secText.includes('POST_NOTIFICATIONS'), 'permissions explained');
+    assert.ok(secText.includes('ACCESS_BACKGROUND_LOCATION'), 'explicitly notes no background location');
+    const stepsText = await page.textContent('#androidSteps');
+    assert.equal(stepsText.includes('הורד בכל זאת'), false, 'no scary ignore-warning phrasing');
+    assert.equal(stepsText.includes('אני מודע לסיכונים'), false, 'no blind risk-acknowledgement phrasing');
+    assert.ok(stepsText.includes('לכבות'), 'advises turning unknown-sources back off');
     await ctx.close();
+
+    // iPhone visitors see add-to-home-screen steps ONLY (never APK download or Android steps)
+    const iosCtx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+    const iosPage = await iosCtx.newPage();
+    await iosPage.goto(`${baseUrl}/install.html`);
+    assert.equal(await iosPage.locator('#iosSteps').isVisible(), true, 'iPhone sees Safari add-to-home-screen steps');
+    assert.equal(await iosPage.locator('#apkArea').isVisible(), false, 'iPhone does not see APK download');
+    assert.equal(await iosPage.locator('#androidSteps').isVisible(), false, 'iPhone does not see Android steps');
+    assert.equal(await iosPage.locator('#androidSecurityCard').isVisible(), false, 'iPhone does not see Android APK security card');
+    assert.ok((await iosPage.locator('body').innerText()).includes('הוספה למסך הבית'));
+    assert.equal((await iosPage.locator('body').innerText()).includes('APK'), false, 'iPhone visible copy does not mention APK');
+    await iosCtx.close();
+
+    // Desktop visitors do not see APK download or Android steps
+    const deskCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+    const deskPage = await deskCtx.newPage();
+    await deskPage.goto(`${baseUrl}/install.html`);
+    assert.equal(await deskPage.locator('#apkArea').isVisible(), false, 'Desktop does not see APK download');
+    assert.equal(await deskPage.locator('#androidSteps').isVisible(), false, 'Desktop does not see Android steps');
+    assert.equal(await deskPage.locator('#iosSteps').isVisible(), false, 'Desktop does not see iPhone steps');
+    assert.equal(await deskPage.locator('#nonAndroidNote').isVisible(), true, 'Desktop sees guidance note');
+    await deskCtx.close();
   } finally {
     await browser?.close();
     server.kill();
