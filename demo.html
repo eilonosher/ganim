@@ -353,7 +353,7 @@ const pending = (a = act()) => !a?.fill ? [] : Object.entries(a.fill).filter(([s
   return !el.value.trim() || (a.fresh && el.value === G.init[sel]);
 });
 function go(c) {
-  G.c = Math.max(0, Math.min(CH.length - 1, c)); G.a = 0; G.hit = false; G.busy = false; G.init = {}; G.seen = null;
+  G.c = Math.max(0, Math.min(CH.length - 1, c)); G.a = 0; G.hit = false; G.busy = false; G.init = {}; G.seen = null; G.af = 0;
   const ch = CH[G.c];
   if (!ch.wide && document.body.classList.contains('wide') && !ch.acts.some(a => a.bar)) { document.body.classList.remove('wide'); }
   document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
@@ -402,9 +402,11 @@ function tick() {
   const a = act();
   if (a) {
     for (const sel of Object.keys(a.fill || {})) { const el = find(a.w, sel); if (el && !(sel in G.init)) G.init[sel] = el.tagName === 'SELECT' ? '' : el.value; }
-    const filled = !pending(a).length, done = a.tap ? G.hit : a.bar ? G.hit : filled;
+    const p = pending(a);
+    if (p.length && !G.busy && p.every(([sel]) => find(a.w, sel))) { if (!G.af) G.af = Date.now(); else if (Date.now() - G.af > 500) { G.af = 0; doIt(); } }
+    const filled = !p.length, done = a.tap ? G.hit : a.bar ? G.hit : filled;
     if (done && (!a.ok || a.ok()) && !G.busy) {
-      G.a++; G.hit = false; G.init = {}; G.seen = null; draw();
+      G.a++; G.hit = false; G.init = {}; G.seen = null; G.af = 0; draw();
       if (!act() && !CH[G.c].end) { G.busy = true; const c = G.c; setTimeout(() => { if (G.c === c) go(c + 1); }, 700); }
     }
     else if (!G.busy) $('#gDo').textContent = pending(a).length ? 'הקלדה בשבילי' : 'לחיצה בשבילי';
