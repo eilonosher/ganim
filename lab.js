@@ -601,6 +601,7 @@ export async function resetDevData(log) {
   const today = dayKey(now);
 
   log?.('info', 'מתחיל איפוס נתוני DEV (דרך Firebase SDK תחת חוקי האבטחה)...');
+  let failedAlertCancels = 0;
 
   for (const [oid, spec] of Object.entries(SEED_SPEC)) {
     const orgSnap = await F.getDoc(F.doc(db, 'orgs', oid));
@@ -609,22 +610,38 @@ export async function resetDevData(log) {
     }
     const curOrg = orgSnap.data();
 
-    // 1. Cancel all currently open trips & cancel their scheduled Worker alerts
+    // 1. Cancel scheduled Worker alerts first, then cancel open trips (keeps failed trips retryable)
     const openSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('status', '==', 'out')));
+    let canceledTrips = 0;
     for (const tDoc of openSnap.docs) {
       const trip = { id: tDoc.id, ...tDoc.data() };
-      await F.updateDoc(tDoc.ref, { status: 'cancel', at: now });
       const orgObj = { oid, ...curOrg };
       const dels = [
         ...POL.cancelTripLateAlerts(orgObj, trip, curOrg.alerts, { all: false }),
         ...POL.cancelStaleGpsDeadman(orgObj, trip, curOrg.alerts, { all: false }),
       ];
+      let tripAlertFailed = false;
       for (const d of dels) {
-        await cancelWorkerAlert(officer, { oid, topic: d.tp, sid: d.sid }).catch(() => {});
+        try {
+          const r = await cancelWorkerAlert(officer, { oid, topic: d.tp, sid: d.sid });
+          if (!r.ok && r.status !== 404) {
+            tripAlertFailed = true;
+            failedAlertCancels++;
+            log?.('error', `כשל בביטול התראה מתוזמנת ${d.sid} (${r.status}); הטיול ${trip.id} נשאר פתוח לניסיון חוזר`);
+          }
+        } catch (err) {
+          tripAlertFailed = true;
+          failedAlertCancels++;
+          log?.('error', `כשל בביטול התראה מתוזמנת ${d.sid}: ${err?.message || err}; הטיול ${trip.id} נשאר פתוח לניסיון חוזר`);
+        }
+      }
+      if (!tripAlertFailed) {
+        await F.updateDoc(tDoc.ref, { status: 'cancel', at: now });
+        canceledTrips++;
       }
     }
-    if (openSnap.size) {
-      log?.('firestore', `${spec.name}: בוטלו ${openSnap.size} טיולים פעילים`);
+    if (canceledTrips) {
+      log?.('firestore', `${spec.name}: בוטלו ${canceledTrips} טיולים פעילים`);
     }
 
     // 2. Delete all active GPS locs
@@ -702,6 +719,9 @@ export async function resetDevData(log) {
     log?.('firestore', `${spec.name}: שוחזרו רשימות ילדים ונוכחות להיום`);
   }
 
+  if (failedAlertCancels > 0) {
+    throw new Error(`איפוס חלקי: ${failedAlertCancels} התראות מתוזמנות ב-Worker לא בוטלו; הטיולים נשארו פתוחים — יש לנסות איפוס שוב.`);
+  }
   log?.('info', 'האיפוס הושלם! (הערה: היסטוריית טיולים שנסגרו נשארת לפי חוקי האבטחה של Firestore; לניקוי מלא של ההיסטוריה מריצים npm run reset:dev)');
 }
 
