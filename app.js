@@ -611,12 +611,12 @@ async function finishJoin() {
   // a link of another place opened during a trip waits until that trip is closed, so the return reaches the place it left from
   if (store.get('nextJ') && !getTrip()) { store.set('pendingJ', store.get('nextJ')); store.del('nextJ'); }
   const pm = store.get('pendingM'), pj = store.get('pendingJ'), pv = store.get('pendingV');
-  if (pv && f.isManager()) {
+  if (pv && f.isManager() && role() === 'viewer') {
     const [o, key] = pv.split('.');
     try { await f.join(o, key, 'viewer'); store.del('pendingV'); toast('המקום נוסף ללוח שלך'); }
     catch (e) { if (e?.code !== 'unavailable') { store.del('pendingV'); toast('הקישור לא בתוקף. צריך לבקש מהמנהלת קישור חדש'); } }
   }
-  if (pm && f.isManager()) {
+  if (pm && f.isManager() && role() !== 'viewer') {
     const [o, key] = pm.split('.');
     try { await f.join(o, key, 'manager'); store.del('pendingM'); setOrg(o, 'manager'); mtab = 'dash'; toast('הצטרפת לניהול המעון'); }
     catch (e) { if (e?.code !== 'unavailable') { store.del('pendingM'); toast('הקישור לא בתוקף. צריך לבקש קישור חדש'); } }
