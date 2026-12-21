@@ -137,6 +137,8 @@ test('officer map stale marker offers recipient choice (teacher or manager) with
   await T.fill('#kids', '12');
   await T.fill('#staff', '2');
   await press(T, '#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await press(T, '.sheet #sheetOk');
   await screenIs(T, 'trip');
 
   const tid = await T.evaluate(() => getTrip().id);
@@ -348,11 +350,13 @@ test('armAttendance skips Firestore-completed groups for today even on a fresh d
 });
 
 test('editing or disabling policies deletes orphaned ntfy alerts and replans active schedules', async () => {
-  // Teacher starts an active trip so late_return + stale_gps are armed
-  await T.evaluate(() => { LS.set('trip', null); render('home'); });
+  // Close previous trip cleanly before starting a fresh active trip for policy replan test
+  await T.tap('#countedAll'); await T.tap('#back'); await screenIs(T, 'done'); await T.tap('#new');
   await screenIs(T, 'home');
   await T.fill('#dest', 'גן העיר'); await T.fill('#kids', '8'); await T.fill('#staff', '2');
   await T.tap('#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await T.tap('.sheet #sheetOk');
   await screenIs(T, 'trip');
   const tid = await T.evaluate(() => getTrip().id);
   const tDels = () => T.net.ntfy.filter(r => r.method === 'DELETE').map(r => r.url);

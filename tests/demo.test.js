@@ -42,6 +42,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   await F('t').locator('[data-grp="בוגרים"]').click();
   await F('t').locator('#dest').fill('בריכת הדגים'); await F('t').locator('#kids').fill('12'); await F('t').locator('#staff').fill('2');
   await F('t').locator('#go').click();
+  await F('t').locator('.sheet #sheetOk').click();
   assert.ok(await until(async () => await screenOf('t') === 'trip'));
   assert.ok(await until(async () => (await text('k')).includes('בריכת הדגים') && (await text('m')).includes('בריכת הדגים')), 'the report is on both boards without a message');
   assert.ok(await p.locator('.fake:not([hidden])').count() === 0, 'nothing opened by itself');

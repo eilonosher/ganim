@@ -77,7 +77,7 @@ function getTrip(expectedOid = oid) {
   if (!t || typeof t !== 'object' || !(+t.start > 0)) return null;
   const tripOid = typeof t.oid === 'string' ? t.oid : '';
   if (tripOid && expectedOid && tripOid !== expectedOid) return null;
-  return { id: typeof t.id === 'string' ? t.id : '', oid: tripOid, start: +t.start, dest: String(t.dest ?? ''), kids: Math.max(0, Math.round(+t.kids) || 0), staff: Math.max(0, Math.round(+t.staff) || 0), eta: +t.eta > 0 ? +t.eta : null, by: typeof t.by === 'string' && t.by ? t.by : me() || '', grp: cleanName(t.grp), age: cleanName(t.age).slice(0, 20) };
+  return { id: typeof t.id === 'string' ? t.id : '', oid: tripOid, start: +t.start, dest: String(t.dest ?? ''), kids: Math.max(0, Math.round(+t.kids) || 0), staff: Math.max(0, Math.round(+t.staff) || 0), eta: +t.eta > 0 ? +t.eta : null, by: typeof t.by === 'string' && t.by ? t.by : me() || '', grp: cleanName(t.grp), age: cleanName(t.age).slice(0, 20), edits: Array.isArray(t.edits) ? t.edits : [] };
 }
 const sameDay = (a, b = Date.now()) => new Date(a).toDateString() === new Date(b).toDateString();
 const hhmm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -408,32 +408,100 @@ function watch() {
 const KEEP_H = 24;
 const NTFY = 'https://ntfy.sh/';
 const tripId = t => String(t.start) + '-' + [...String(t.by || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+const fbqItems = (tid = '') => (LS.get('fbq') || []).filter(x => x && x.oid === oid && (!tid || x.tid === tid));
+const fbqState = (tid = '') => {
+  const items = fbqItems(tid);
+  return { pending: items.length > 0, err: items.find(x => x.err)?.err || '', count: items.length };
+};
+function syncPendingUI() {
+  if (screen === 'done') doneScreen.sync?.();
+  else if (screen === 'trip') tripScreen.sync?.();
+  else if (screen === 'home') homeScreen.syncQ?.();
+}
+function syncBannerHtml(tid = '') {
+  const q = fbqState(tid);
+  if (!q.pending && !q.err) return '';
+  const isErr = !!q.err;
+  return `<section class="sync-bar ${isErr ? 'err' : 'wait'}" id="syncBanner" role="status">
+    <span class="si">${isErr ? I.alert : I.clock}</span>
+    <div><b>${isErr ? 'שגיאה בשליחת הדיווח' : 'נשמר בטלפון, עדיין לא הגיע'}</b>
+      <span>${isErr ? 'הדיווח נשמר בטלפון ולא נמחק. לוחצים לנסות שוב' : 'יישלח ללוח אוטומטית כשיחזור החיבור'}</span></div>
+    <button type="button" class="btn soft sm" id="retrySend">לנסות שוב</button>
+  </section>`;
+}
+function bindSyncRetry(root = app) {
+  const b = root.querySelector('#retrySend');
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    await fbFlush(true);
+    if (document.body.contains(b)) b.disabled = false;
+  };
+}
 // every report waits on the phone until the database has it, also across a closed app or no signal
 function report(k, t, extra = {}) {
   if (!oid || !t.id) return;
-  const at = Date.now();
-  const item = k === 'out'
-    ? { op: 'put', data: { by: t.by || me() || '', grp: t.grp || '', age: t.age || '', dest: t.dest, kids: t.kids, staff: t.staff, start: t.start, eta: t.eta || null, r: remindAt(t), status: 'out', back: null, at, month: monthOf(t.start) } }
-    : { op: 'patch', data: { status: k, at, ...(k === 'back' ? { back: extra.back } : {}) } };
+  const at = extra.at || Date.now();
+  let item;
+  if (k === 'out') {
+    item = { op: 'put', data: { by: t.by || me() || '', grp: t.grp || '', age: t.age || '', dest: t.dest, kids: t.kids, staff: t.staff, start: t.start, eta: t.eta || null, r: remindAt(t), status: 'out', back: null, at, month: monthOf(t.start) } };
+  } else if (k === 'edit') {
+    item = { op: 'patch', data: { dest: t.dest, kids: t.kids, staff: t.staff, eta: t.eta || null, r: remindAt(t), at, ...(extra.edits ? { edits: extra.edits } : {}) } };
+  } else if (k === 'fix_back') {
+    item = { op: 'patch', data: { back: extra.back, at, edits: extra.edits } };
+  } else if (k === 'undo_back') {
+    item = { op: 'patch', data: { status: 'out', back: null, at, edits: extra.edits } };
+  } else if (k === 'undo_cancel') {
+    item = { op: 'patch', data: { status: 'out', at, edits: extra.edits } };
+  } else {
+    item = { op: 'patch', data: { status: k, at, ...(k === 'back' ? { back: extra.back } : {}) } };
+  }
   LS.set('fbq', [...(LS.get('fbq') || []), { oid, tid: t.id, n: at + Math.random(), ...item }].slice(-50));
+  syncPendingUI();
   return fbFlush();
 }
 // give the database a moment to have the report before the phone moves on to another place
 const settle = (...ps) => Promise.race([Promise.allSettled(ps), new Promise(r => setTimeout(r, 3000))]);
 const sent = new Set();
-async function fbFlush() {
+const flushTid = new Set();
+async function fbFlush(retryErr = false) {
+  if (retryErr) {
+    const q = (LS.get('fbq') || []).map(x => x ? { ...x, err: '' } : x);
+    LS.set('fbq', q);
+    syncPendingUI();
+  }
+  if (!DEMO && navigator.onLine === false) return;
   const f = fb || await fbReady.catch(() => null);
   if (!f) return;
   try { await f.anon(); } catch { return; }
-  const writes = [];
-  for (const it of LS.get('fbq') || []) {
-    if (sent.has(it.n)) continue;
-    sent.add(it.n);
-    const done = () => LS.set('fbq', (LS.get('fbq') || []).filter(x => x.n !== it.n));
-    writes.push((it.op === 'put' ? f.putTrip(it.oid, it.tid, { ...it.data, uid: f.user().uid }) : f.patchTrip(it.oid, it.tid, it.data))
-      .then(done, e => { if (['unavailable', 'permission-denied'].includes(e?.code)) sent.delete(it.n); else done(); }));
-  }
-  await Promise.all(writes);
+  const tids = [...new Set((LS.get('fbq') || []).filter(Boolean).map(x => x.tid))];
+  await Promise.all(tids.map(async tid => {
+    if (flushTid.has(tid)) return;
+    flushTid.add(tid);
+    try {
+      while (true) {
+        if (!DEMO && navigator.onLine === false) break;
+        const it = (LS.get('fbq') || []).find(x => x && x.tid === tid && !sent.has(x.n) && !x.err);
+        if (!it) break;
+        sent.add(it.n);
+        try {
+          if (it.op === 'put') await f.putTrip(it.oid, it.tid, { ...it.data, uid: f.user().uid });
+          else await f.patchTrip(it.oid, it.tid, it.data);
+          LS.set('fbq', (LS.get('fbq') || []).filter(x => x && x.n !== it.n));
+          sent.delete(it.n);
+          syncPendingUI();
+        } catch (e) {
+          sent.delete(it.n);
+          // never drop a report silently: mark the error and keep it queued for retry
+          const code = e?.code || 'error';
+          LS.set('fbq', (LS.get('fbq') || []).map(x => x && x.n === it.n ? { ...x, err: code } : x));
+          syncPendingUI();
+          break;
+        }
+      }
+    } finally {
+      flushTid.delete(tid);
+    }
+  }));
 }
 // ---------- where a group on a trip is: the teacher's phone sends it while the app is open, the boards show it on a map ----------
 // A web app gets the place only while it is on the screen, so the screen is kept on during a trip; a locked phone leaves its last place, greyed.
@@ -633,16 +701,10 @@ async function finishJoin() {
       if (o !== oid) { setMe(null); LS.set('extraTeachers', []); LS.set('lastDone', null); LS.set('showDone', null); }
       // her own code: she is that teacher, no picking a name
       if (n) { setMe(n); store.set('myCode', n); } else store.del('myCode');
-      if (!getTrip(o)) {
-        const open = await f.myOpenTrip?.(o).catch(() => null);
-        if (open) {
-          LS.set('trip', { id: open.id, oid: o, start: open.start, dest: open.dest, kids: open.kids, staff: open.staff, eta: open.eta || null, by: open.by, ...(open.grp ? { grp: open.grp, age: open.age || '' } : {}) });
-          if (!me() && open.by) setMe(open.by);
-        }
-      }
+      if (!getTrip(o)) await restoreOpenTrip(f, o);
       setOrg(o, 'teacher');
       // reports denied while she was disconnected go out now
-      fbFlush(); attFlush();
+      fbFlush(true); attFlush();
     } catch (e) {
       if (e?.code === 'permission-denied') { store.del('pendingJ'); joinErr = 'הקישור לא בתוקף. צריך לבקש מהמנהלת קישור חדש'; }
       else joinErr = 'אין חיבור לאינטרנט. מנסים שוב לבד כשהחיבור חוזר';
@@ -650,7 +712,7 @@ async function finishJoin() {
   }
 }
 window.addEventListener('online', () => {
-  fbFlush(); attFlush();
+  fbFlush(true); attFlush();
   if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render());
   if (geo.native && geo.tid && !nativeGeo()?.isTracking?.()) nativeStart(getTrip());
 });
@@ -1114,9 +1176,9 @@ function ask({ title, text = '', ok = 'אישור', no = 'ביטול', danger = 
 const stepper = (id, val, label, step = 1) => `
   <div class="field"><label class="lbl" for="${id}">${label}</label>
     <div class="stepper"><button type="button" class="pl" data-step="${id}" data-d="${step}" aria-label="הוספה">${I.plus}</button><input id="${id}" type="number" inputmode="numeric" min="0" value="${esc(val)}" placeholder="0"><button type="button" data-step="${id}" data-d="-${step}" aria-label="הפחתה">−</button></div></div>`;
-function bindSteppers() {
-  app.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
-    const i = $('#' + b.dataset.step); i.value = Math.max(0, (+i.value || 0) + +b.dataset.d);
+function bindSteppers(root = app) {
+  root.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+    const i = root.querySelector('#' + b.dataset.step) || $('#' + b.dataset.step); i.value = Math.max(0, (+i.value || 0) + +b.dataset.d);
     i.parentElement.classList.remove('bump'); void i.offsetWidth; i.parentElement.classList.add('bump');
   });
 }
@@ -1633,7 +1695,7 @@ function pickScreen() {
     LS.set('extraTeachers', extras().filter(t => t !== n));
     render();
   });
-  app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { setMe(teachers()[+b.dataset.i]); render(); });
+  app.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => { setMe(teachers()[+b.dataset.i]); await restoreOpenTrip(fb); render(); });
   $('#add').onclick = () => {
     const sheet = openSheet(`${head(I.plus, 'הוספת השם שלך', 'השם יישמר בטלפון הזה')}
       ${inp(I.users, `<input id="newName" maxlength="${NAME_MAX}" placeholder="השם שלך" autocomplete="given-name">`)}
@@ -1652,27 +1714,86 @@ function pickScreen() {
   };
 }
 
+const UNDO_WINDOW_MS = 10 * 60000;
+const tripFromDoc = (o, open) => ({ id: open.id, oid: o, start: open.start, dest: open.dest, kids: open.kids, staff: open.staff, eta: open.eta || null, by: open.by, ...(open.grp ? { grp: open.grp, age: open.age || '' } : {}), ...(Array.isArray(open.edits) && open.edits.length ? { edits: open.edits } : {}) });
+const pendingCloseIds = o => new Set((LS.get('fbq') || []).filter(x => x && x.oid === o && (x.kind === 'back' || x.kind === 'cancel' || x.data?.status === 'back' || x.data?.status === 'cancel')).map(x => x.tid));
+async function restoreOpenTrip(f, targetOid = oid) {
+  if (!f || !targetOid || getTrip(targetOid)) return false;
+  const list = await f.openTrips?.(targetOid).catch(() => null);
+  if (!Array.isArray(list) || !list.length) return false;
+  const closing = pendingCloseIds(targetOid);
+  const myUid = f.user()?.uid, myName = me();
+  const active = list.filter(t => t && t.status === 'out' && !closing.has(t.id)).sort((a, b) => (b.start || 0) - (a.start || 0));
+  const open = (myUid ? active.find(t => t.uid === myUid) : null) || (myName ? active.find(t => t.by === myName) : null);
+  if (!open) return false;
+  LS.set('trip', tripFromDoc(targetOid, open));
+  if (!myName && open.by) setMe(open.by);
+  return true;
+}
+function findDupTrip(list, grpName, hasGroups, targetOid = oid) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const closing = pendingCloseIds(targetOid);
+  const active = list.filter(t => t && t.status === 'out' && !closing.has(t.id)).sort((a, b) => (b.start || 0) - (a.start || 0));
+  if (!hasGroups) return active[0] || null;
+  const target = cleanName(grpName);
+  return target ? active.find(t => cleanName(t.grp) === target) || null : null;
+}
+function makeEditEntry(act, from, to, at = Date.now()) {
+  const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return { act, by: cleanName(me() || '') || 'גננת', at, from: clean(from), to: clean(to) };
+}
+function deviceReadyInfo() {
+  if (nativeGeo()) return { ok: true, label: 'אפליקציית האנדרואיד', sub: 'המיקום עובד גם כשהמסך נעול', btn: '' };
+  if (standalone()) return { ok: true, label: 'מותקן במסך הבית', sub: isIOS ? 'באייפון משאירים את המסך פתוח בטיול' : 'האפליקציה פתוחה ממסך הבית', btn: '' };
+  if (isIOS) return { ok: false, label: 'אייפון — הוספה למסך הבית', sub: 'שיתוף ← הוספה למסך הבית. בטיול משאירים מסך פתוח', btn: 'איך מוסיפים' };
+  if (/Android/i.test(navigator.userAgent)) return { ok: false, label: 'אנדרואיד — הוספה למסך הבית', sub: 'תפריט ⋮ ← הוספה למסך הבית, או התקנת האפליקציה', btn: 'איך מוסיפים' };
+  return { ok: true, label: 'דפדפן מחשב', sub: 'בטיולים מומלץ לדווח מהטלפון', btn: '' };
+}
 function homeScreen() {
   const last = LS.get('last') || {};
   const today = dayKey();
   const h = new Date().getHours();
   const greet = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
   const gs = cfg?.g || [];
-  const mine = gs.find(g => (g.t || []).includes(me()))?.n;
-  let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
+  const myGroups = gs.filter(g => (g.t || []).includes(me()));
+  const allowedGs = myGroups.length ? myGroups : gs;
+  let grp = allowedGs.length === 1 ? allowedGs[0].n : (allowedGs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
+  let liveOpen = [];
   let rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [];
   let kidsEdited = false, kidsPrefilled = false;
+  let showReady = !DEMO && !LS.get('readyDone') && !LS.get('lastDone');
+  let geoReady = nativeGeo() ? 'native' : (LS.get('geoReady') || 'unknown');
+  const lc = LS.get('lastCancel');
+  const canUndoCancel = !!(lc && lc.trip && lc.trip.oid === oid && Date.now() - lc.at <= UNDO_WINDOW_MS);
+  const devInfo = deviceReadyInfo();
+  const alertsReady = !!(cfg?.t && (LS.get('alertsOn:' + alertTopic(me())) || (!DEMO && 'Notification' in window && Notification.permission === 'granted')));
+  const readyHtml = () => {
+    const gState = geoReady === 'ok' ? ['ok', 'מוכן', 'המיקום מאושר ועובד בטלפון הזה']
+      : geoReady === 'denied' ? ['bad', 'חסום', 'מאשרים גישה למיקום בהגדרות הטלפון/דפדפן']
+      : geoReady === 'native' ? ['warn', 'לבדוק', 'לוחצים לבדיקה ולאישור מיקום והתראות גם במסך נעול']
+      : ['warn', 'לבדוק', 'בודקים עכשיו שהמיקום מאושר לפני היציאה הראשונה'];
+    return `<section class="card ready-card" id="readyCard">
+      <div class="ready-head"><b>בדיקת מוכנות לפני טיול ראשון</b><button type="button" class="link sm" id="hideReady">להסתיר</button></div>
+      <div class="ready-row"><span class="rtag ${gState[0]}">${gState[1]}</span><div><b>מיקום (GPS)</b><span>${gState[2]}</span></div><button type="button" class="btn soft sm" id="checkGeo">בדיקה</button></div>
+      ${cfg?.t ? `<div class="ready-row"><span class="rtag ${alertsReady ? 'ok' : 'warn'}">${alertsReady ? 'מופעל' : 'כבוי'}</span><div><b>התראות איחור</b><span>${alertsReady ? 'מופעלות בטלפון הזה' : 'כדי לקבל תזכורת אם שכחת לסמן חזרה'}</span></div><button type="button" class="btn soft sm" id="checkAlerts">${alertsReady ? 'בדיקה' : 'הפעלה'}</button></div>` : ''}
+      <div class="ready-row"><span class="rtag ${devInfo.ok ? 'ok' : 'warn'}">${devInfo.ok ? 'מוכן' : 'מומלץ'}</span><div><b>${devInfo.label}</b><span>${devInfo.sub}</span></div>${devInfo.btn ? `<button type="button" class="btn soft sm" id="checkInst">${devInfo.btn}</button>` : ''}</div>
+    </section>`;
+  };
   app.innerHTML = `
     <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`, '', cfg?.logo || '')}
     <div class="body">
       <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
+      <div id="homeSync">${syncBannerHtml()}</div>
+      <div id="dupSlot"></div>
+      ${canUndoCancel ? `<section class="sync-bar undo" id="undoCancelBar" role="status"><span class="si">${I.refresh}</span><div><b>הטיול ל${esc(lc.trip.dest)} בוטל</b><span>לחצת בטעות? אפשר להחזיר אותו ללוח</span></div><button type="button" class="btn soft sm" id="undoCancel">החזרת הטיול</button></section>` : ''}
+      <div id="readySlot">${showReady ? readyHtml() : ''}</div>
       ${ATT_ON ? '' : '<!--'}<button type="button" class="att-card" id="openAtt"><span class="chi">${I.check}</span><span><b>נוכחות יומית</b><small>סימון מי הגיע היום</small></span>${I.chev}</button>${ATT_ON ? '' : '-->'}
       <section class="card">
-        ${gs.length ? `<div class="field"><span class="lbl" id="grpL">${GW.out}</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
+        ${allowedGs.length ? `<div class="field"><span class="lbl" id="grpL">${GW.out}</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${allowedGs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div>${myGroups.length && gs.length > myGroups.length ? `<p class="hint" id="grpLock">משויכת ל${esc(myGroups.map(g => g.n).join(', '))} · לשינוי כיתה פונים למנהלת</p>` : ''}</div>` : ''}
         <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" maxlength="80" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
           ${dests().length ? `<div class="seg quick" id="dests">${dests().map(d => `<button type="button" data-dest="${esc(d)}"${d === last.dest ? ' class="on"' : ''}>${esc(d)}</button>`).join('')}</div>` : ''}</div>
         <div class="grid2">
-          ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
+          ${stepper('kids', '', `<span class="tag p">${I.kid}</span>ילדים`)}
           ${stepper('staff', last.staff || '', `<span class="tag v">${I.users}</span>אנשי צוות`)}
         </div>
         <p class="att-note" id="kidsHint" aria-live="polite" hidden></p>
@@ -1680,10 +1801,65 @@ function homeScreen() {
           <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
           ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
       </section>
-      <div class="foot">${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${installBtn()}</div>
+      <div class="foot">
+        ${!DEMO ? `<button type="button" class="link" id="openReady">${I.pin}בדיקת מוכנות (מיקום והתראות)</button>` : ''}
+        ${cfg?.t ? `<button class="link bell${LS.get('alertsOn:' + alertTopic(me())) ? ' on' : ''}" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic(me())) ? 'התראות על איחור: מופעלות' : 'התראה לטלפון אם שכחתי לסמן חזרה'}</button>` : ''}${installBtn()}
+      </div>
     </div></div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
+  bindSyncRetry($('#homeSync'));
+  homeScreen.syncQ = () => {
+    if (screen !== 'home' || !$('#homeSync')) return;
+    $('#homeSync').innerHTML = syncBannerHtml();
+    bindSyncRetry($('#homeSync'));
+  };
+  const paintReady = () => {
+    if (screen !== 'home' || !$('#readySlot')) return;
+    $('#readySlot').innerHTML = showReady ? readyHtml() : '';
+    if (!showReady) return;
+    if ($('#hideReady')) $('#hideReady').onclick = () => { showReady = false; LS.set('readyDone', true); paintReady(); };
+    if ($('#checkAlerts')) $('#checkAlerts').onclick = () => alertSheet(me());
+    if ($('#checkInst')) $('#checkInst').onclick = () => install();
+    if ($('#checkGeo')) $('#checkGeo').onclick = () => {
+      if (nativeGeo()) {
+        try { nativeGeo().requestPermissions?.(); } catch {}
+        geoReady = 'ok'; LS.set('geoReady', 'ok'); paintReady();
+        return toast('הרשאות המיקום נבדקו — המיקום יפעל גם כשהמסך נעול');
+      }
+      if (!navigator.geolocation) { geoReady = 'denied'; paintReady(); return toast('הטלפון הזה לא תומך במיקום'); }
+      toast('בודקים מיקום…');
+      navigator.geolocation.getCurrentPosition(
+        () => { geoReady = 'ok'; LS.set('geoReady', 'ok'); paintReady(); toast('המיקום עובד ומוכן לטיול'); },
+        e => { geoReady = e?.code === 1 ? 'denied' : 'unknown'; paintReady(); toast(e?.code === 1 ? 'המיקום חסום בהגדרות הדפדפן' : 'אין קליטת GPS כרגע, לנסות שוב ליד חלון'); },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    };
+  };
+  paintReady();
+  if (!DEMO && !nativeGeo() && navigator.permissions?.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then(st => {
+      if (screen !== 'home') return;
+      if (st.state === 'granted') { geoReady = 'ok'; LS.set('geoReady', 'ok'); }
+      else if (st.state === 'denied') geoReady = 'denied';
+      if (showReady) paintReady();
+    }).catch(() => {});
+  }
+  if ($('#openReady')) $('#openReady').onclick = () => { showReady = !showReady; paintReady(); if (showReady) $('#readyCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+  if ($('#undoCancel')) $('#undoCancel').onclick = async () => {
+    const cur = LS.get('lastCancel');
+    if (!cur?.trip || cur.trip.oid !== oid) return;
+    if (Date.now() - cur.at > UNDO_WINDOW_MS) { LS.set('lastCancel', null); return render('home'); }
+    const now = Date.now();
+    const edits = [...(cur.trip.edits || []), makeEditEntry('undo_cancel', 'בוטל', 'בטיול', now)];
+    const restored = { ...cur.trip, edits };
+    LS.set('trip', restored);
+    LS.set('lastCancel', null);
+    report('undo_cancel', restored, { at: now, edits });
+    scheduleAlerts(restored);
+    toast('הטיול הוחזר ללוח');
+    render('trip');
+  };
   const syncAtt = () => {
     if (screen !== 'home') return;
     const btn = $('#openAtt'), hint = $('#kidsHint'), kidsIn = $('#kids');
@@ -1720,7 +1896,26 @@ function homeScreen() {
   };
   syncAtt();
   let alive = true, offs = [];
+  const openExistingTrip = dup => {
+    LS.set('trip', tripFromDoc(oid, dup));
+    render('trip');
+  };
+  const syncDup = () => {
+    if (screen !== 'home' || !$('#dupSlot')) return;
+    const dup = findDupTrip(liveOpen, grp, gs.length > 0);
+    $('#dupSlot').innerHTML = dup ? `<section class="sync-bar" id="dupBar" role="status"><span class="si">${I.alert}</span><div><b>כבר יש טיול פעיל${dup.grp ? ` (${esc(dup.grp)})` : ''}</b><span>${esc(dup.by)} בטיול ל${esc(dup.dest)} · ${dup.kids} ילדים</span></div><button type="button" class="btn soft sm" id="openActiveTrip">לטיול הפעיל</button></section>` : '';
+    if (dup && $('#openActiveTrip')) $('#openActiveTrip').onclick = () => openExistingTrip(dup);
+  };
+  const loadOpenTrips = f => {
+    if (!alive || !f?.openTrips || !oid) return;
+    f.openTrips(oid).then(list => {
+      if (!alive || screen !== 'home') return;
+      liveOpen = Array.isArray(list) ? list : [];
+      syncDup();
+    }).catch(() => {});
+  };
   const startWatch = f => {
+    loadOpenTrips(f);
     if (!ATT_ON || !alive || !f?.user() || !oid) return;
     const mine = oid, onErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
     offs = [
@@ -1737,7 +1932,7 @@ function homeScreen() {
   if ($('#switch')) $('#switch').onclick = () => { setMe(null); render(); };
   if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
   const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
-  app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; store.set('grp', grp); kidsEdited = false; pick($('#grps'), b); syncAtt(); });
+  app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; store.set('grp', grp); kidsEdited = false; pick($('#grps'), b); syncAtt(); syncDup(); });
   app.querySelectorAll('[data-dest]').forEach(b => b.onclick = () => { $('#dest').value = b.dataset.dest; pick($('#dests'), b); });
   $('#dest').oninput = () => $('#dests') && pick($('#dests'), [...$('#dests').children].find(b => b.dataset.dest === $('#dest').value.trim()));
   app.querySelectorAll('[data-in]').forEach(b => b.onclick = () => {
@@ -1754,11 +1949,25 @@ function homeScreen() {
     if (getTrip()) return render();
     const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim().slice(0, 80), etaV = $('#eta').value;
     if (gs.length && !grp) return toast(GW.out);
+    if (myGroups.length && !myGroups.some(x => x.n === grp)) return toast('אין הרשאה להוציא טיול לכיתה שלא שויכת אליה');
     if (!dest) return toast('לאן יוצאים?');
     if (!(kids > 0)) return toast(kids === 0 ? 'כמה ילדים יוצאים?' : 'מספר הילדים צריך להיות מספר שלם');
     if (kids > MAX_COUNT) return toast('מספר הילדים גדול מדי');
     if (!(staff > 0)) return toast(staff === 0 ? 'כמה אנשי צוות?' : 'מספר אנשי הצוות צריך להיות מספר שלם');
     if (staff > MAX_COUNT) return toast('מספר אנשי הצוות גדול מדי');
+    const freshOpen = await fb?.openTrips?.(oid).catch(() => liveOpen);
+    if (Array.isArray(freshOpen)) { liveOpen = freshOpen; syncDup(); }
+    const dup = findDupTrip(liveOpen, grp, gs.length > 0);
+    if (dup) {
+      const sheet = openSheet(`
+        <h2 class="sh">כבר יש טיול פעיל</h2>
+        <p class="sp">${dup.grp ? esc(dup.grp) + ' · ' : ''}${esc(dup.by)} בטיול ל${esc(dup.dest)} (${dup.kids} ילדים). לא ניתן לפתוח טיול שני במקביל לאותה כיתה</p>
+        <button type="button" class="btn" id="goActiveTrip">מעבר לטיול הפעיל</button>
+        <button type="button" class="btn sec" id="dupNo">סגירה</button>`, 'כבר יש טיול פעיל');
+      sheet.querySelector('#dupNo').onclick = sheet.close;
+      sheet.querySelector('#goActiveTrip').onclick = () => { sheet.close(); openExistingTrip(dup); };
+      return;
+    }
     let eta = null;
     if (etaV.trim()) {
       const m = etaV.trim().match(/^([01]?\d|2[0-3]):?([0-5]\d)$/);
@@ -1770,12 +1979,16 @@ function homeScreen() {
       eta = d.getTime();
     }
     const g = gs.find(x => x.n === grp);
-    const t = { id: newTripId(), oid, start: Date.now(), dest, kids, staff, eta, by: me(), ...(g ? { grp: g.n, age: g.a } : {}) };
+    const etaTxt = eta ? `חזרה משוערת ב-${hhmm(eta)}` : 'בלי שעת חזרה משוערת';
+    if (!await ask({ title: `יוצאים ל${esc(dest)} עם ${kids} ילדים ו${staff} צוות?`, text: `${g ? esc(g.n) + ' · ' : ''}${etaTxt}`, ok: 'כן, יוצאים לטיול', no: 'חזרה לתיקון' })) return;
+    if (getTrip()) return render();
+    const t = { id: newTripId(), oid, start: Date.now(), dest, kids, staff, eta, by: me(), ...(g ? { grp: g.n, age: g.a } : {}), edits: [] };
     if (g) store.set('grp', g.n);
-    LS.set('last', { dest, kids, staff });
+    LS.set('last', { dest, staff });
     LS.set('dests', [dest, ...dests().filter(d => d !== dest)].slice(0, 4));
     LS.set('trip', t);
     LS.set('showDone', null);
+    LS.set('lastCancel', null);
     report('out', t);
     scheduleAlerts(t);
     render();
@@ -1921,6 +2134,7 @@ const emergencyButton = () => phoneOk(normPhone(cfg?.emergency)) ? `<a class="bt
 function tripScreen() {
   const t = getTrip(oid);
   if (!t) return render('home');
+  let countedAll = false;
   app.innerHTML = `
     <div class="pg">${topbar(esc(cfg?.gan || ''), 'בטיול', who(t.by), '', cfg?.logo || '')}
     <div class="body">
@@ -1929,10 +2143,16 @@ function tripScreen() {
         <p class="meta">${t.kids} ילדים · ${t.staff} אנשי צוות</p>
         <div class="times"><div><span>יצאתם</span><b>${when(t.start)}</b></div><div><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span><b>${when(remindAt(t), t.start)}</b></div><div><span>בחוץ כבר</span><b class="timer" id="timer">${clock(Date.now() - t.start)}</b></div></div>
         <div id="late"></div>`)}
+      <div id="syncSlot">${syncBannerHtml(t.id)}</div>
       <section class="geo wait" id="geo" role="status"></section>
       <div id="emergencySlot">${emergencyButton()}</div>
-      <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
+      <section class="card">
+        ${stepper('kidsBack', '', `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}
+        <button type="button" class="btn soft count-ok" id="countedAll">${I.check}ספרתי, חזרו כל ${t.kids} הילדים</button>
+        <p class="hint" id="miss" aria-live="polite"></p>
+      </section>
       <div class="foot">
+        <button type="button" class="btn sec sm" id="editTrip">${I.gear}עריכת פרטי הטיול</button>
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
         <button class="link" id="resend">${I.wa}שליחת הודעה ב${cfg?.ch === 'sms' ? 'SMS' : 'וואטסאפ'} (לא חובה)</button>
         <button class="link danger" id="cancel">ביטול הטיול</button>
@@ -1940,16 +2160,76 @@ function tripScreen() {
     </div></div>
     <div class="dock"><button class="btn big ok" id="back"><span class="bi">${I.check}</span><span id="backL">חזרנו לגן</span></button></div>`;
   bindSteppers();
+  bindSyncRetry($('#syncSlot'));
+  tripScreen.sync = () => {
+    if (screen !== 'trip' || !$('#syncSlot')) return;
+    $('#syncSlot').innerHTML = syncBannerHtml(t.id);
+    bindSyncRetry($('#syncSlot'));
+  };
   geoPaint();
   const backLabel = () => {
-    const n = count($('#kidsBack').value), miss = n >= 0 && n < t.kids;
-    $('#backL').textContent = n === t.kids ? `חזרנו לגן, כל ${t.kids} הילדים` : n >= 0 && String($('#kidsBack').value).trim() !== '' ? `חזרנו לגן עם ${n} ילדים` : 'חזרנו לגן';
-    $('#back').classList.toggle('warnb', miss);
-    $('#miss').textContent = miss ? `יצאו ${t.kids}. חסרים ${t.kids - n}` : '';
+    const raw = String($('#kidsBack').value).trim();
+    const n = raw === '' ? NaN : count(raw);
+    const short = !isNaN(n) && n < t.kids;
+    const over = !isNaN(n) && n > t.kids;
+    $('#countedAll').classList.toggle('on', countedAll && n === t.kids);
+    $('#backL').textContent = raw === '' ? 'חזרנו לגן' : n === t.kids ? `חזרנו לגן, כל ${t.kids} הילדים` : !isNaN(n) ? `חזרנו לגן עם ${n} ילדים` : 'חזרנו לגן';
+    $('#back').classList.toggle('warnb', short || over);
+    $('#miss').textContent = short ? `יצאו ${t.kids}. חסרים ${t.kids - n}` : over ? `יצאו ${t.kids}, הוזנו ${n} (יותר מהיוצאים — יש לוודא)` : '';
   };
   backLabel();
-  $('#kidsBack').addEventListener('input', backLabel);
-  app.querySelectorAll('[data-step="kidsBack"]').forEach(b => b.addEventListener('click', backLabel));
+  $('#countedAll').onclick = () => { countedAll = true; $('#kidsBack').value = String(t.kids); backLabel(); };
+  $('#kidsBack').addEventListener('input', () => { countedAll = false; backLabel(); });
+  app.querySelectorAll('[data-step="kidsBack"]').forEach(b => b.addEventListener('click', () => { countedAll = false; backLabel(); }));
+  $('#editTrip').onclick = () => {
+    const cur = getTrip(oid);
+    if (!cur || cur.id !== t.id) return render();
+    const sheet = openSheet(`
+      <h2 class="sh">עריכת פרטי הטיול</h2>
+      <p class="sp">העדכון יופיע מיד בלוח עם תיעוד של השינוי</p>
+      <div class="field"><label class="lbl" for="edDest">יעד</label>${inp(I.pin, `<input id="edDest" maxlength="80" value="${esc(cur.dest)}">`)}</div>
+      <div class="grid2">
+        ${stepper('edKids', cur.kids, `<span class="tag p">${I.kid}</span>ילדים`)}
+        ${stepper('edStaff', cur.staff, `<span class="tag v">${I.users}</span>אנשי צוות`)}
+      </div>
+      <div class="field"><label class="lbl" for="edEta">שעת חזרה משוערת <small>לא חובה</small></label>${inp(I.clock, `<input id="edEta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="למשל 15:30" value="${cur.eta ? hhmm(cur.eta) : ''}">`)}</div>
+      <button type="button" class="btn" id="edSave">שמירת עדכון</button>
+      <button type="button" class="btn sec" id="edNo">ביטול</button>`, 'עריכת פרטי הטיול');
+    bindSteppers(sheet);
+    sheet.querySelector('#edNo').onclick = sheet.close;
+    sheet.querySelector('#edSave').onclick = () => {
+      const dest = sheet.querySelector('#edDest').value.replace(/\s+/g, ' ').trim().slice(0, 80);
+      const kids = count(sheet.querySelector('#edKids').value);
+      const staff = count(sheet.querySelector('#edStaff').value);
+      const etaV = sheet.querySelector('#edEta').value.trim();
+      if (!dest) return toast('לאן יוצאים?');
+      if (!(kids > 0)) return toast('כמה ילדים יוצאים?');
+      if (kids > MAX_COUNT) return toast('מספר הילדים גדול מדי');
+      if (!(staff > 0)) return toast('כמה אנשי צוות?');
+      if (staff > MAX_COUNT) return toast('מספר אנשי הצוות גדול מדי');
+      let eta = null;
+      if (etaV) {
+        const m = etaV.match(/^([01]?\d|2[0-3]):?([0-5]\d)$/);
+        if (!m) return toast('שעת החזרה צריכה להיות כמו 15:30');
+        const [, hh, mm] = m; const d = new Date(); d.setHours(+hh, +mm, 0, 0);
+        if (d <= Date.now()) { if (Date.now() - d < 12 * 3600000) return toast('שעת החזרה כבר עברה. לתקן או להשאיר ריק'); d.setDate(d.getDate() + 1); }
+        eta = d.getTime();
+      }
+      const changed = dest !== cur.dest || kids !== cur.kids || staff !== cur.staff || eta !== cur.eta;
+      if (!changed) { sheet.close(); return; }
+      const now = Date.now();
+      const from = `${cur.dest} · ${cur.kids} ילדים · ${cur.staff} צוות${cur.eta ? ' · ' + hhmm(cur.eta) : ''}`;
+      const to = `${dest} · ${kids} ילדים · ${staff} צוות${eta ? ' · ' + hhmm(eta) : ''}`;
+      const edits = [...(cur.edits || []), makeEditEntry('edit_trip', from, to, now)];
+      const next = { ...cur, dest, kids, staff, eta, edits };
+      LS.set('trip', next);
+      report('edit', next, { at: now, edits });
+      if (eta !== cur.eta) { cancelAlerts(cur); scheduleAlerts(next); scheduleNotif(next); }
+      sheet.remove();
+      toast('פרטי הטיול עודכנו');
+      render('trip');
+    };
+  };
   const tick = () => {
     const now = Date.now();
     $('#timer').textContent = clock(now - t.start);
@@ -1966,19 +2246,20 @@ function tripScreen() {
   $('#back').onclick = async () => {
     if (!getTrip() || getTrip().start !== t.start) return render();
     const v = $('#kidsBack').value, back = count(v);
-    if (String(v).trim() === '') return toast('כמה ילדים חזרו?');
+    if (String(v).trim() === '') return toast('כמה ילדים חזרו? סופרים ומזינים מספר');
     if (isNaN(back)) return toast('מספר הילדים צריך להיות מספר שלם');
     if (back > MAX_COUNT) return toast('מספר הילדים גדול מדי');
-    // a short return cannot be taken back once sent: she confirms the count first
-    if (back < t.kids && !await ask({ title: `חזרו ${back} מתוך ${t.kids} ילדים?`, text: `חסרים ${t.kids - back}. הדיווח יופיע מיד באדום בלוח של המנהלת והקב"ט, ואי אפשר לשנות אותו אחר כך`, ok: `כן, חזרו ${back} ילדים`, no: 'רגע, סופרים שוב', danger: true })) return;
+    if (back < t.kids && !await ask({ title: `חזרו ${back} מתוך ${t.kids} ילדים?`, text: `חסרים ${t.kids - back}. הדיווח יופיע מיד באדום בלוח של המנהלת והקב"ט`, ok: `כן, חזרו ${back} ילדים`, no: 'רגע, סופרים שוב', danger: true })) return;
+    else if (back > t.kids && !await ask({ title: `חזרו ${back} ילדים, אבל יצאו ${t.kids}?`, text: `יש ${back - t.kids} יותר ממה שדווח ביציאה. לאשר את המספר הזה?`, ok: `כן, חזרו ${back} ילדים`, no: 'רגע, מתקנים', danger: true })) return;
+    else if (back === t.kids && !countedAll && !await ask({ title: `ספרתי, חזרו כל ${back} הילדים?`, text: `${esc(t.dest)} · יצאו ${t.kids} ילדים`, ok: `כן, ספרתי (${back} ילדים)`, no: 'חזרה' })) return;
     if (!getTrip() || getTrip().start !== t.start) return render();
     const now = Date.now();
     const warn = back !== t.kids ? `\n⚠️ *שימו לב: יצאו ${t.kids} ילדים וחזרו ${back}*` : '';
     const msg = `✅ *חזרנו מהטיול*\n${placeLines(t)}\nגננת: ${me() || t.by}\nיעד: ${t.dest}\nילדים שחזרו: ${back} מתוך ${t.kids}\nשעת חזרה: ${when(now, t.start)} (משך הטיול: ${dur(now - t.start)})` + warn;
     LS.set('trip', null);
-    LS.set('lastDone', { dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg });
+    LS.set('lastDone', { tid: t.id, trip: t, dest: t.dest, back, kids: t.kids, at: now, took: now - t.start, msg, edits: t.edits || [] });
     LS.set('showDone', true);
-    const saved = report('back', t, { back });
+    const saved = report('back', t, { back, at: now });
     cancelAlerts(t);
     if (back < t.kids) triggerFewerChildrenAlerts(t, back, now);
     render();
@@ -1986,38 +2267,113 @@ function tripScreen() {
     if (store.get('nextJ')) finishJoin().then(() => render());
   };
   $('#resend').onclick = () => pickWhatsApp(outMsg(t));
-  $('#cancel').onclick = async () => { if (await ask({ title: 'לבטל את הטיול?', text: 'הטיול יימחק מהלוח ולא תישלח הודעה. משתמשים בזה רק אם לא יצאתם בפועל', ok: 'ביטול הטיול', no: 'השארת הטיול', danger: true }) && getTrip()?.start === t.start) { report('cancel', t); cancelAlerts(t); LS.set('trip', null); render('home'); if (store.get('nextJ')) finishJoin().then(() => render()); } };
+  $('#cancel').onclick = async () => {
+    if (await ask({ title: 'לבטל את הטיול?', text: 'הטיול יימחק מהלוח ולא תישלח הודעה. משתמשים בזה רק אם לא יצאתם בפועל', ok: 'ביטול הטיול', no: 'השארת הטיול', danger: true }) && getTrip()?.start === t.start) {
+      const now = Date.now();
+      LS.set('lastCancel', { trip: t, at: now });
+      report('cancel', t, { at: now });
+      cancelAlerts(t);
+      LS.set('trip', null);
+      render('home');
+      if (store.get('nextJ')) finishJoin().then(() => render());
+    }
+  };
 }
 
 function doneScreen() {
   const d = LS.get('lastDone') || {};
   const miss = d.kids != null && d.back !== d.kids;
   const short = d.kids != null && d.back < d.kids;
+  const q = fbqState(d.tid || '');
+  const tone = miss ? 'bad' : (q.pending || q.err) ? 'out' : 'ok';
+  const badge = q.err ? `${I.alert}שגיאה בשליחה`
+    : q.pending ? `${I.clock}נשמר בטלפון, עדיין לא הגיע`
+    : miss ? `${I.alert}דורש טיפול` : `${I.check}הגיע ללוח`;
+  const over = d.kids != null && d.back > d.kids;
+  const meta = miss
+    ? `יצאו ${d.kids} ילדים וחזרו ${d.back}${short ? '. מתקשרים מיד למנהלת' : over ? ' (יותר מהיוצאים)' : ''}${q.err ? ' · שגיאה בשליחה ללוח' : q.pending ? ' · נשמר בטלפון, עדיין לא הגיע ללוח' : ''}`
+    : q.err ? 'הדיווח נשמר בטלפון אך לא הגיע ללוח. לוחצים לנסות שוב'
+    : q.pending ? 'נשמר בטלפון, עדיין לא הגיע ללוח — יישלח אוטומטית כשיחזור החיבור'
+    : 'החזרה הגיעה ומופיעה בלוח של המנהלת והקב"ט';
+  const mgrPh = phoneOk(normPhone(cfg?.mph)) ? normPhone(cfg.mph) : phoneOk(normPhone(cfg?.phone)) ? normPhone(cfg.phone) : '';
+  const emPh = phoneOk(normPhone(cfg?.emergency)) ? normPhone(cfg.emergency) : '';
+  const canUndo = !!(d.trip && d.tid && d.at && Date.now() - d.at <= UNDO_WINDOW_MS);
+  const lastFix = [...(d.edits || [])].reverse().find(e => e.act === 'fix_back');
   app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || ''), 'סיום טיול', me() ? who(me()) : '', '', cfg?.logo || '')}
     <div class="body">
-      ${status(miss ? 'bad' : 'ok', miss ? `${I.alert}דורש טיפול` : `${I.check}הדיווח נשלח`, `<h1>${short ? 'חזרתם עם פחות ילדים' : miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
-        <p class="meta">${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}${short ? '. מתקשרים מיד למנהלת' : ''}` : 'החזרה כבר מופיעה בלוח של המנהלת והקב"ט'}</p>`)}
+      ${status(tone, badge, `<h1>${short ? 'חזרתם עם פחות ילדים' : over ? 'חזרתם עם יותר ילדים' : 'חזרתם בשלום'}</h1>
+        <p class="meta">${meta}</p>`)}
+      ${(q.pending || q.err) ? syncBannerHtml(d.tid || '') : ''}
+      ${short && mgrPh ? `<a class="btn emergency" id="callManager" href="tel:+${esc(mgrPh)}">${I.phone}<span><b>חיוג מיידי למנהלת</b><small>${esc(telShow(mgrPh))}</small></span></a>` : ''}
+      ${short && emPh && emPh !== mgrPh ? emergencyButton() : ''}
       <section class="card sum">
         <div><span>יעד</span><b>${esc(d.dest || '')}</b></div>
         <div><span>ילדים</span><b>${d.back ?? ''}${d.kids != null ? ` / ${d.kids}` : ''}</b></div>
         <div><span>משך</span><b>${d.took ? dur(d.took) : ''}</b></div>
       </section>
+      ${lastFix ? `<p class="hint center" id="fixAudit">תוקן על ידי ${esc(lastFix.by)} ב-${hhmm(lastFix.at)} (${esc(lastFix.from)} ← ${esc(lastFix.to)})</p>` : ''}
+      ${d.tid && d.kids != null ? `<button type="button" class="btn ${miss ? 'soft' : 'sec'} sm" id="fixCount">${I.gear}טעיתי במספר — לתקן</button>` : ''}
+      ${canUndo ? `<button type="button" class="btn sec sm" id="undoBack">${I.refresh}לחצתי בטעות — עדיין בטיול</button>` : ''}
       <div class="foot"><button class="link" id="resend">${I.wa}שליחת הודעה ב${cfg?.ch === 'sms' ? 'SMS' : 'וואטסאפ'} (לא חובה)</button></div>
     </div></div>
     <div class="dock"><button class="btn big go" id="new"><span class="bi">${I.bus}</span>טיול חדש</button></div>`;
+  bindSyncRetry(app);
+  doneScreen.sync = () => { if (screen === 'done') doneScreen(); };
   $('#new').onclick = () => { LS.set('showDone', null); render(); };
   $('#resend').onclick = () => d.msg && pickWhatsApp(d.msg);
+  if ($('#fixCount')) $('#fixCount').onclick = () => {
+    const sheet = openSheet(`
+      <h2 class="sh">תיקון מספר הילדים שחזרו</h2>
+      <p class="sp">יצאו ${d.kids} ילדים. התיקון יישמר בלוח עם השם שלך והשעה</p>
+      ${stepper('fixKids', d.back, `<span class="tag g">${I.kid}</span>כמה ילדים חזרו בפועל?`)}
+      <button type="button" class="btn" id="fixSave">שמירת תיקון</button>
+      <button type="button" class="btn sec" id="fixNo">ביטול</button>`, 'תיקון מספר הילדים שחזרו');
+    bindSteppers(sheet);
+    sheet.querySelector('#fixNo').onclick = sheet.close;
+    sheet.querySelector('#fixSave').onclick = () => {
+      const raw = String(sheet.querySelector('#fixKids').value).trim(), newBack = count(raw);
+      if (raw === '' || isNaN(newBack)) return toast('מספר הילדים צריך להיות מספר שלם');
+      if (newBack > MAX_COUNT) return toast('מספר הילדים גדול מדי');
+      if (newBack === d.back) { sheet.close(); return; }
+      const now = Date.now();
+      const edits = [...(d.edits || []), makeEditEntry('fix_back', `${d.back} ילדים`, `${newBack} ילדים`, now)];
+      const prevBack = d.back;
+      const warn = newBack !== d.kids ? `\n⚠️ *שימו לב: יצאו ${d.kids} ילדים וחזרו ${newBack}*` : '';
+      const msg = d.trip ? `✅ *תיקון דיווח חזרה*\n${placeLines(d.trip)}\nגננת: ${me() || d.trip.by}\nיעד: ${d.dest}\nילדים שחזרו: ${newBack} מתוך ${d.kids}` + warn : d.msg;
+      const nextDone = { ...d, back: newBack, edits, msg };
+      LS.set('lastDone', nextDone);
+      report('fix_back', { id: d.tid }, { back: newBack, at: now, edits });
+      if (newBack < d.kids && prevBack >= d.kids && d.trip) triggerFewerChildrenAlerts(d.trip, newBack, now);
+      sheet.remove();
+      toast('מספר הילדים עודכן בלוח');
+      doneScreen();
+    };
+  };
+  if ($('#undoBack')) $('#undoBack').onclick = async () => {
+    if (!d.trip || !d.tid || Date.now() - d.at > UNDO_WINDOW_MS) return toast('עבר הזמן לביטול החזרה');
+    if (!await ask({ title: 'לחזור לטיול פעיל?', text: 'החזרה תבוטל והטיול יחזור להופיע כפעיל בלוח (עם תיעוד של הביטול)', ok: 'כן, עדיין בטיול', no: 'להישאר כאן' })) return;
+    const now = Date.now();
+    const edits = [...(d.edits || []), makeEditEntry('undo_back', `חזרו ${d.back}`, 'בטיול', now)];
+    const restored = { ...d.trip, edits };
+    LS.set('trip', restored);
+    LS.set('showDone', null);
+    report('undo_back', restored, { at: now, edits });
+    scheduleAlerts(restored);
+    toast('החזרה בוטלה — חזרתם לטיול פעיל');
+    render('trip');
+  };
 }
 
 const isLate = (t, now = Date.now(), gMs = graceMs()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + gMs;
 const missing = t => t.status === 'back' && t.back != null && t.back < t.kids;
+const overCount = t => t.status === 'back' && t.back != null && t.back > t.kids;
 const tripCard = (t, now = Date.now(), l) => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
     <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
     <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
       : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
     ${l === undefined ? '' : l ? (f => `<div class="gl ${f.old ? 'old' : ''}">${I.pin}<span>${f.txt}</span></div>`)(locAge(l.at, now)) : `<div class="gl none">${I.pin}<span>עוד אין מיקום מהטלפון</span></div>`}
   </article>`;
-const backRow = t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk">${missing(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
+const backRow = t => `<div class="rr ${missing(t) || overCount(t) ? 'bad' : ''}"><span class="rk">${missing(t) || overCount(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : overCount(t) ? `חזרו ${t.back} ילדים (יצאו ${t.kids} — יותר מהיוצאים)` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
 // ---------- dashboards: numbers, filters and a colored tile for every class ----------
 const RANK = { miss: 0, late: 1, out: 2, in: 3 };
 const ST_TXT = { late: 'מאחרים', miss: 'חזרו עם פחות ילדים', out: 'בטיול', in: 'במעון' };
@@ -2671,7 +3027,7 @@ function histScreen() {
           ${gs.length > 1 || f.g ? `<div class="sels"><select id="hg" aria-label="סינון לפי גן"><option value="">כל הגנים</option>${gs.map(g => `<option${f.g === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}</section>` : ''}
         ${statsHtml(list, t => t.grp, 'לפי גן')}
         <h2 class="dh2">כל הטיולים</h2>
-        ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
+        ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) || overCount(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) || overCount(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${overCount(t) ? ' · יותר מהיוצאים' : ''}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
         ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : ''}`}
       </div></div>${tabs('hist')}`);
     bindTabs();
@@ -2723,6 +3079,7 @@ render();
 fbReady.then(async f => {
   if (DEV_SLOT && DEV_USER) await devAutoSignIn(f);
   await finishJoin();
+  if (role() === 'teacher' && oid && !getTrip(oid)) await restoreOpenTrip(f, oid);
   watch(); fbFlush(); attFlush(); flushAlerts(); pushRefresh();
   if (!['home', 'trip', 'welcome'].includes(screen) || route() !== screen) render();
 }, () => { devBooting = false; if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });

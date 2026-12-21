@@ -50,6 +50,7 @@ async function fillOut(p, { grp, dest = 'הספרייה', kids = '12', staff = '
   if (grp) await p.locator('[data-grp]', { hasText: grp }).first().tap();
   await p.fill('#dest', dest); await p.fill('#kids', String(kids)); await p.fill('#staff', String(staff)); await p.fill('#eta', eta);
   await hideToast(p); await p.tap('#go');
+  await sheetOpen(p); await p.tap('#sheetOk');
 }
 const trips = (p, o) => p.evaluate(o => fb.monthTrips(o || oid, monthOf(Date.now())), o);
 async function teacher(inv, name) {
@@ -421,6 +422,7 @@ test('GPS: on a trip her phone sends where the group is; the manager and the off
   }
   await ctx.setOffline(false);
   // back: off the map, and her phone can no longer write it
+  await G.tap('#countedAll');
   await G.tap('#back'); await screenIs(G, 'done');
   await until(async () => (await where(M)) === null, 'the place is deleted on return');
   await until(async () => (await M.locator('.lmk').count()) === 0 && (await K.locator('.lmk').count()) === 0, 'off both maps');

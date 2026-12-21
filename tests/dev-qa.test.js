@@ -115,6 +115,7 @@ test('seed-dev creates 1 officer, 2 gans, 2 managers, and 3 personal-code teache
     await f3.locator('#kids').fill('9');
     await f3.locator('#staff').fill('2');
     await f3.locator('#go').click();
+    await f3.locator('.sheet #sheetOk').click();
     await f3.locator('body[data-screen="trip"]').waitFor({ timeout: 15000 });
 
     await f2.locator('text=גינת בדיקת 3 מכשירים').first().waitFor({ timeout: 15000 });

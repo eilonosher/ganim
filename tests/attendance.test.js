@@ -150,6 +150,8 @@ test('trip departure form pre-fills today present count per group, stays editabl
   await T.fill('#dest', 'הגינה הציבורית');
   await T.fill('#staff', '2');
   await T.tap('#go');
+  await T.waitForSelector('.sheet #sheetOk');
+  await T.tap('.sheet #sheetOk');
   await screenIs(T, 'trip');
 
   await M.tap('[data-tab="dash"]');
@@ -224,6 +226,7 @@ test('tenant isolation and security rules: other org, viewer-only officer, bad c
 
 test('attendance and home screens fit cleanly on a 320px phone with no horizontal overflow', async () => {
   // Close active trip first so teacher can inspect home & att at 320px
+  await T.tap('#countedAll');
   await T.tap('#back');
   await screenIs(T, 'done');
   await T.tap('#new');
@@ -268,6 +271,8 @@ test('revoked teacher clears active trip, stops web & native GPS, clears oid que
   await T3.locator('[data-grp]').first().tap();
   await T3.fill('#dest', 'הפארק'); await T3.fill('#kids', '4'); await T3.fill('#staff', '1');
   await T3.tap('#go');
+  await T3.waitForSelector('.sheet #sheetOk');
+  await T3.tap('.sheet #sheetOk');
   await screenIs(T3, 'trip');
   await T3.evaluate(o => {
     LS.set('fbq', [...(LS.get('fbq') || []), { oid: o, id: 'queued1', data: { status: 'out' } }]);

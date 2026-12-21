@@ -198,6 +198,8 @@ test('officer uploads a large logo in settings: resized/compressed and shown acr
 
   await T1.fill('#dest', 'הפארק'); await T1.fill('#kids', '10'); await T1.fill('#staff', '2');
   await T1.tap('#go');
+  await T1.waitForSelector('.sheet #sheetOk');
+  await T1.tap('.sheet #sheetOk');
   await screenIs(T1, 'trip');
   assert.equal((await topbarLogoInfo(T1))?.src, logo1, 'teacher trip shows logo');
 
@@ -327,6 +329,7 @@ test('security & tenant isolation: manager/teacher/viewer cannot replace logo; F
 
 test('officer removes logo (with dismissible confirm) -> reverts to accessible fallback; runtime img error falls back cleanly; 320px fits', async () => {
   // Teacher T1 is still on trip screen; close trip to verify done screen also had logo1
+  await T1.tap('#countedAll');
   await T1.tap('#back');
   await screenIs(T1, 'done');
   assert.equal((await topbarLogoInfo(T1))?.src, logo1, 'teacher done screen shows logo');

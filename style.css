@@ -463,3 +463,31 @@ button.rr.att-mgr:active{background:var(--field)}
 .pol-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .pol-add{border:1px dashed var(--brand-line);background:var(--brand-soft);color:var(--brand-ink);border-radius:10px;padding:6px 10px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 .pol-reset{margin-top:10px;display:flex;justify-content:flex-end}
+
+/* teacher flow: offline sync banner, readiness check, explicit count, fix/undo */
+.btn.sm{min-height:44px;padding:8px 14px;font-size:14.5px;width:auto}
+.btn.count-ok{margin-top:10px;min-height:46px}
+.btn.count-ok.on{background:var(--ok-soft);color:var(--ok);border:2px solid var(--ok)}
+.sync-bar{display:flex;align-items:center;gap:10px;border-radius:var(--r);padding:12px 14px;margin:0 0 12px;border:1.5px solid var(--warn-line);background:var(--warn-soft);box-shadow:var(--shadow-sm)}
+.sync-bar.err{border-color:var(--bad-line);background:var(--bad-soft)}
+.sync-bar.undo{border-color:var(--brand-line);background:var(--brand-soft)}
+.sync-bar .si{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:none;background:var(--warn);color:#fff}
+.sync-bar.err .si{background:var(--bad)}
+.sync-bar.undo .si{background:var(--brand)}
+.sync-bar div{flex:1;min-width:0}
+.sync-bar b{display:block;font-size:14.5px;font-weight:700}
+.sync-bar span{display:block;font-size:13px;color:var(--muted)}
+.sync-bar .btn.sm{flex:none;margin:0}
+.ready-card{padding:14px;margin-bottom:14px}
+.ready-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.ready-head b{font-size:15.5px;font-weight:800}
+.ready-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);min-width:0}
+.ready-row div{flex:1;min-width:0}
+.ready-row b{display:block;font-size:14.5px;font-weight:700}
+.ready-row span{display:block;font-size:12.5px;color:var(--muted)}
+.ready-row .btn.sm{flex:none;margin:0}
+.rtag{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px;flex:none;background:var(--field);color:var(--muted)}
+.rtag.ok{background:var(--ok-soft);color:var(--ok)}
+.rtag.warn{background:var(--warn-soft);color:var(--warn)}
+.rtag.bad{background:var(--bad-soft);color:var(--bad)}
+#fixCount,#undoBack,#editTrip{width:100%;margin-bottom:8px}

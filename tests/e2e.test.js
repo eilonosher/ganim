@@ -112,6 +112,7 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   await T.goto(inv).catch(() => {}); // reopening the link keeps her name and daycare
   await screenIs(T, 'home');
   await goOut(T, { grp: 'חצב', dest: 'הספרייה', kids: 12 });
+  await sheetOk(T);
   await screenIs(T, 'trip');
   assert.equal(await T.locator('#emergencyCall').count(), 0, 'no emergency call before a number is configured');
   await M.evaluate(o => fb.saveOrg(o, { emergency: '972507654321' }), oid1);
@@ -184,6 +185,7 @@ test('cancel removes the trip from the board; it is not in the history', async (
   await T.goto(inv).catch(() => {}); await screenIs(T, 'done'); await T.tap('#new');
   await T.evaluate(() => { sendWhatsApp = () => {}; });
   await goOut(T, { grp: 'רימון', dest: 'הפארק', kids: 8 });
+  await sheetOk(T);
   await screenIs(T, 'trip');
   await M.tap('[data-tab="dash"]');
   await until(async () => (await M.textContent('#grpBoard')).includes('בטיול, 8 ילדים'), 'רימון out');
@@ -197,6 +199,7 @@ test('no signal: the trip waits on the phone and reaches the board when the sign
   await T3.evaluate(() => { sendWhatsApp = () => {}; });
   await T3.ctx.setOffline(true);
   await goOut(T3, { grp: 'רימון', dest: 'החורשה', kids: 9 });
+  await sheetOk(T3);
   await screenIs(T3, 'trip');
   await sleep(1500);
   assert.ok(!(await M.textContent('.db')).includes('החורשה'));
