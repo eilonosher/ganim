@@ -185,6 +185,20 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   // Manager's live map displays the pin from the native REST write
   await until(() => M.locator('.lmk', { hasText: 'חצב' }).count(), 'pin on manager map from native REST write');
 
+  // Manual GPS ping from officer/manager reaches the teacher in-app even in native Android mode
+  await M.evaluate(({ tid }) => fb.putPing(oid, `${tid}_teacher`, {
+    tripId: tid,
+    role: 'teacher',
+    teacher: 'שירה',
+    at: Date.now(),
+    by: 'קב"ט',
+    byUid: fb.user().uid,
+  }), { tid: s.tripId });
+  await until(async () => {
+    const txt = await T.locator('#toast').textContent().catch(() => '');
+    return /נא לחדש עדכון GPS/.test(txt || '');
+  }, 'teacher in Android WebView receives in-app manual GPS ping toast');
+
   // 5. Security & privacy invariants enforced by firestore.rules over REST:
   // (a) No route history / extra fields allowed
   const badFieldRes = await restPatchLoc(s, { lat: 32.7, lng: 35.44, extra: { route: { stringValue: 'history' } } });

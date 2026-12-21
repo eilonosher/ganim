@@ -308,7 +308,14 @@ const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: 
 const nativeGeo = () => !DEMO && window.GanimAndroid && typeof window.GanimAndroid.startTrip === 'function' ? window.GanimAndroid : null;
 window.__ganimAndroidGeo = st => {
   if (!geo.native || !geo.tid) return;
-  if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+  if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) {
+    geo.st = st;
+    geoPaint();
+    if (st === 'off' || st === 'none') {
+      const t = getTrip();
+      if (t && t.id === geo.tid) rearmStaleGps(t, t.start || Date.now(), Date.now(), true);
+    }
+  }
 };
 const metres = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
 // the live demo walks the group away from its place instead of asking the phone
@@ -364,12 +371,26 @@ function nativeStart(t) {
     } catch { geo.st = 'none'; geoPaint(); }
   }, retry);
 }
+function watchTripPing(t) {
+  if (!fb?.watchPing || !oid || !t) return;
+  const seenKey = `pingSeen:${oid}:${t.id}`;
+  geo.pingSeen = +(LS.get(seenKey) || 0);
+  geo.pingOff = fb.watchPing(oid, `${t.id}_teacher`, p => {
+    if (!p || !p.at || p.at <= geo.pingSeen) return;
+    geo.pingSeen = p.at;
+    LS.set(seenKey, p.at);
+    toast(`התראה מ${p.by}: נא לחדש עדכון GPS`);
+    showBrowserNotif('התראה מהקב"ט — נא לפתוח את האפליקציה', 'הקב"ט ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת', `ping-${t.id}`);
+    geo.ask?.();
+  }, () => {});
+}
 function geoStart(t) {
   if (!t || geo.tid === t.id) return geoPaint();
   geoStop();
   const ng = nativeGeo();
   if (ng) {
     Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: true });
+    watchTripPing(t);
     geoPaint();
     nativeStart(t);
     return;
@@ -396,18 +417,7 @@ function geoStart(t) {
     geo.off = () => src.clearWatch(id);
   } catch { geo.st = 'none'; }
   // listen for manual GPS pings from the officer/manager while the trip is out
-  if (fb?.watchPing && oid) {
-    const seenKey = `pingSeen:${oid}:${t.id}`;
-    geo.pingSeen = +(LS.get(seenKey) || 0);
-    geo.pingOff = fb.watchPing(oid, `${t.id}_teacher`, p => {
-      if (!p || !p.at || p.at <= geo.pingSeen) return;
-      geo.pingSeen = p.at;
-      LS.set(seenKey, p.at);
-      toast(`התראה מ${p.by}: נא לחדש עדכון GPS`);
-      showBrowserNotif('התראה מהקב"ט — נא לפתוח את האפליקציה', 'הקב"ט ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת', `ping-${t.id}`);
-      geo.ask?.();
-    }, () => {});
-  }
+  watchTripPing(t);
   geo.hb = setInterval(() => geoSend(false), DEMO ? 1500 : 20000);
   awake(true);
   geoPaint();
@@ -632,7 +642,7 @@ function scheduleAlerts(t, now = Date.now()) {
 const cancelAlerts = t => {
   const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
   if (dels.length) queueAlerts(dels);
-  if (nativeGeo() && geo.native) {
+  if (nativeGeo() && geo.native && nativeGeo().isTracking?.()) {
     const o = orgForPolicies();
     if (o.oid && t) {
       const staleDels = POL.cancelStaleGpsDeadman(o, t, o.alerts);

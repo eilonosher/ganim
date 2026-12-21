@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 class TripLocationService : Service() {
 
@@ -82,7 +83,9 @@ class TripLocationService : Service() {
     }
 
     private val client = FirestoreLocationClient()
-    private val deadman = StaleGpsRearmer()
+    private val deadmanClient = NtfyDeadmanClient()
+    private val deadman = StaleGpsRearmer(deadmanClient)
+    private val generation = AtomicLong(0L)
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private var heartbeat: ScheduledFuture<*>? = null
 
@@ -198,6 +201,7 @@ class TripLocationService : Service() {
         ServiceCompat.startForeground(this, NOTIF_ID, notif, fgType)
 
         val sameTrip = session?.oid == newSession.oid && session?.tripId == newSession.tripId
+        generation.incrementAndGet()
         isRunning = true
         session = newSession
         if (!sameTrip) {
@@ -349,6 +353,7 @@ class TripLocationService : Service() {
     }
 
     private fun stopCleanly(dropLoc: Boolean) {
+        val stopGen = generation.incrementAndGet()
         val toDelete = if (dropLoc) session else null
         isRunning = false
         session = null
@@ -358,6 +363,7 @@ class TripLocationService : Service() {
         failCount = 0
         nextRetryAtMs = 0L
         currentStatus = ""
+        deadman.reset()
 
         heartbeat?.cancel(false)
         heartbeat = null
@@ -375,15 +381,18 @@ class TripLocationService : Service() {
                 } catch (_: Exception) {
                 }
                 try {
-                    toDelete.staleGpsArm?.let { deadman.cancel(it) }
+                    toDelete.staleGpsArm?.let { deadmanClient.cancel(it) }
                 } catch (_: Exception) {
                 } finally {
-                    stopSelf()
+                    if (generation.get() == stopGen && !isRunning) {
+                        stopSelf()
+                    }
                 }
             }
         } else {
-            deadman.reset()
-            stopSelf()
+            if (generation.get() == stopGen && !isRunning) {
+                stopSelf()
+            }
         }
     }
 
