@@ -32,7 +32,7 @@ export function walk(oid, tid, start, now = Date.now(), fast = 1) {
   return [la + k * Math.sin(a) + bend * Math.cos(a), ln + (k * Math.cos(a) - bend * Math.sin(a)) / 0.84];
 }
 const spot = (p, oid, id, t, now, ago = 3) => { const [lat, lng] = walk(oid, id, t.start, now - ago * 60000); (p.locs ||= {})[id] = { lat, lng, acc: 12 + hash(id) % 20, at: now - ago * 60000, uid: t.uid }; };
-export const db = { orgs: {}, codes: {}, tcodes: {}, subs: new Set(), auth: {} };
+export const db = { orgs: {}, codes: {}, tcodes: {}, officers: {}, subs: new Set(), auth: {} };
 
 function place(oid, o, now) {
   const mk = code();
@@ -57,7 +57,7 @@ function history(p, groups, teachers, i, now) {
 // guided: everyone signed out and no place yet, the presenter builds it all; the council comes in later by addCouncil()
 export function reset(guided = false) {
   for (const s of db.subs) s.dead = true;
-  db.subs.clear(); db.orgs = {}; db.codes = {}; db.tcodes = {};
+  db.subs.clear(); db.orgs = {}; db.codes = {}; db.tcodes = {}; db.officers = {};
   db.auth = guided ? {} : { k: USERS.k, m: USERS.m, t: USERS.t };
   const now = Date.now();
   if (!guided) {

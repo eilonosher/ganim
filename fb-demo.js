@@ -33,7 +33,12 @@ export async function createOrg(o, owned = false) {
   D.codes[mk] = { oid };
   return oid;
 }
-export async function saveOrg(oid, o) { const p = admin(oid); Object.assign(p.data, S.own(o), { u: Date.now() }); changed(oid); }
+export async function saveOrg(oid, o) {
+  const p = admin(oid);
+  if (p.data.owner && p.data.owner !== uid() && 'logo' in o && o.logo !== (p.data.logo || '')) throw fail('permission-denied');
+  Object.assign(p.data, S.own(o), { u: Date.now() });
+  changed(oid);
+}
 export async function getKeys(oid) { return structuredClone(admin(oid).keys); }
 export async function newKey(oid, which) {
   const p = admin(oid);
@@ -148,4 +153,24 @@ export async function monthTrips(oid, month) {
   await pause();
   const o = org(oid); if (!reads(o)) throw fail('permission-denied');
   return Object.entries(o.trips).filter(([, t]) => t.month === month).map(([id, t]) => ({ id, ...structuredClone(t) }));
+}
+export async function getOfficerProfile() {
+  const u = uid();
+  return u && D.officers[u] ? structuredClone(D.officers[u]) : null;
+}
+export function watchOfficerProfile(cb) {
+  const u = uid();
+  const off = S.listen({ oid: 'officer:' + u, fire() { cb(u && D.officers[u] ? structuredClone(D.officers[u]) : null); } });
+  mine.add(off);
+  return off;
+}
+export async function saveCouncilLogo(logo, ownedOids = []) {
+  const u = uid(), now = Date.now();
+  if (!u) throw fail('permission-denied');
+  D.officers[u] = S.own({ logo, u: now });
+  S.emit('officer:' + u);
+  for (const id of new Set(ownedOids.filter(Boolean))) {
+    const p = D.orgs[id];
+    if (p && p.data.owner === u) { p.data.logo = logo; p.data.u = now; changed(id); }
+  }
 }
