@@ -522,6 +522,15 @@ export async function finishRealTrip(session, oid, tid, { status = 'back', back 
   return patch;
 }
 
+export async function findTripOwnerSession(tripUid, oid) {
+  const candidates = ['officer', oid === 'devganrimon02' ? 'manager_rimon' : 'manager_alon'];
+  for (const roleKey of candidates) {
+    const sess = await getSession(roleKey);
+    if (sess.uid === tripUid) return sess;
+  }
+  return null;
+}
+
 export async function writeRealLoc(session, oid, tid, { lat, lng, acc = 12, at = Date.now() }, log) {
   const { db, F, uid } = session;
   const loc = {

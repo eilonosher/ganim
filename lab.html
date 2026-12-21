@@ -682,6 +682,7 @@ import {
   runScenario,
   listOpenTrips,
   createRealTrip,
+  findTripOwnerSession,
   writeRealLoc,
   saveRealRoster,
   readRoster,
@@ -1131,6 +1132,7 @@ function initLab(envInfo) {
       for (const t of list) {
         const opt = document.createElement('option');
         opt.value = t.id;
+        opt.dataset.uid = t.uid || '';
         opt.textContent = `${t.grp} · ${t.by} (${t.dest})`;
         mgTrip.appendChild(opt);
       }
@@ -1170,9 +1172,13 @@ function initLab(envInfo) {
     e.preventDefault();
     if (!mgTrip.value) return addLog('error', 'יש לבחור טיול פעיל תחילה.');
     try {
-      const officer = await getSession('officer');
+      const tripUid = mgTrip.selectedOptions[0]?.dataset?.uid || '';
+      const ownerSess = tripUid ? await findTripOwnerSession(tripUid, mgOrg.value) : await getSession('officer');
+      if (!ownerSess) {
+        return addLog('error', 'לפי חוקי האבטחה (firestore.rules), רק המכשיר שפתח את הטיול יכול לעדכן לו GPS. יש לפתוח טיול חדש מהמעבדה או לעדכן ממסך הגננת שפתחה אותו.');
+      }
       const ageMin = Math.max(0, Number(document.getElementById('mgAge').value) || 0);
-      await writeRealLoc(officer, mgOrg.value, mgTrip.value, {
+      await writeRealLoc(ownerSess, mgOrg.value, mgTrip.value, {
         lat: Number(document.getElementById('mgLat').value),
         lng: Number(document.getElementById('mgLng').value),
         acc: 10,
