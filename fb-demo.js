@@ -68,6 +68,7 @@ export async function teacherCodes(oid, names) {
 export async function placeOfTeacherCode(c) { await pause(); const x = D.tcodes[c]; if (!x) throw fail('not-found'); return { ...x }; }
 export const teacherOfCode = async (oid, c) => D.tcodes[c]?.oid === oid ? D.tcodes[c].n || '' : '';
 export async function sharedPhones(oid) { return Object.values(admin(oid).members).filter(m => m.role === 'teacher' && !('n' in m)).length; }
+export async function joinedTeachers(oid) { return [...new Set(Object.values(admin(oid).members).filter(m => m.role === 'teacher' && m.n).map(m => m.n))]; }
 export async function kickTeachers(oid) {
   const p = admin(oid);
   if (p.keys.tc) delete D.tcodes[p.keys.tc];

@@ -121,7 +121,8 @@ test('manager edits escalation policies (including stale GPS cooldown), saves to
 test('officer map stale marker offers recipient choice (teacher or manager) with real delivery, audit, and anti-spam cooldown', async () => {
   // Officer signs up and joins the daycare via viewer link
   K = await phone(viewInv1, { width: 1024, height: 768 });
-  await screenIs(K, 'login'); await K.tap('#mode');
+  await screenIs(K, 'login');
+  assert.equal(await K.textContent('#go'), 'הרשמה');
   await K.fill('#em', `pol-kabat-${uniq}@example.com`);
   await K.fill('#pw', 'secret123');
   await K.tap('#go');

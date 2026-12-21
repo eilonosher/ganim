@@ -128,6 +128,11 @@ export async function sharedPhones(oid) {
   const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
   return q.docs.filter(x => !('n' in x.data())).length;
 }
+// names of teachers who have already joined with their personal code
+export async function joinedTeachers(oid) {
+  const q = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'members'), F.where('role', '==', 'teacher')));
+  return [...new Set(q.docs.map(x => x.data().n).filter(Boolean))];
+}
 // the old shared link and code stop working, and the phones that came in with them are disconnected
 export async function kickTeachers(oid) {
   const old = (await getKeys(oid))?.tc;
