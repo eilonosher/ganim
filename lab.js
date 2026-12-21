@@ -287,10 +287,17 @@ export function getRelayUrl() {
   assertDevOnly();
   const env = resolveEnv();
   let override = '';
-  try {
-    const q = new URLSearchParams(location.search).get('relay') || '';
-    if (q && /^https?:\/\//i.test(q)) override = q;
-  } catch { /* ignore */ }
+  if (env.name === 'emulator') {
+    try {
+      const q = new URLSearchParams(location.search).get('relay') || '';
+      if (q) {
+        const u = new URL(q);
+        if ((u.protocol === 'http:' || u.protocol === 'https:') && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) {
+          override = u.href;
+        }
+      }
+    } catch { /* ignore */ }
+  }
   const base = override || env.ntfyRelay || '';
   if (!base) return '';
   return base.endsWith('/') ? base : base + '/';
@@ -515,6 +522,15 @@ export async function finishRealTrip(session, oid, tid, { status = 'back', back 
   return patch;
 }
 
+export async function findTripOwnerSession(tripUid, oid) {
+  const candidates = ['officer', oid === 'devganrimon02' ? 'manager_rimon' : 'manager_alon'];
+  for (const roleKey of candidates) {
+    const sess = await getSession(roleKey);
+    if (sess.uid === tripUid) return sess;
+  }
+  return null;
+}
+
 export async function writeRealLoc(session, oid, tid, { lat, lng, acc = 12, at = Date.now() }, log) {
   const { db, F, uid } = session;
   const loc = {
@@ -528,6 +544,13 @@ export async function writeRealLoc(session, oid, tid, { lat, lng, acc = 12, at =
   const ageMin = Math.max(0, Math.round((Date.now() - loc.at) / 60000));
   log?.('firestore', `נכתב מיקום GPS: ${oid}/locs/${tid} (${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}${ageMin ? `, לפני ${ageMin} דק'` : ', עדכני'})`);
   return loc;
+}
+
+export async function readRoster(session, oid, grp) {
+  const { db, F } = session;
+  const gid = grpKey(grp);
+  const snap = await F.getDoc(F.doc(db, 'orgs', oid, 'rosters', gid));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
 export async function saveRealRoster(session, oid, grp, kids, byLabel, log) {
@@ -587,6 +610,7 @@ export async function resetDevData(log) {
   const today = dayKey(now);
 
   log?.('info', 'מתחיל איפוס נתוני DEV (דרך Firebase SDK תחת חוקי האבטחה)...');
+  let failedAlertCancels = 0;
 
   for (const [oid, spec] of Object.entries(SEED_SPEC)) {
     const orgSnap = await F.getDoc(F.doc(db, 'orgs', oid));
@@ -595,31 +619,68 @@ export async function resetDevData(log) {
     }
     const curOrg = orgSnap.data();
 
-    // 1. Cancel all currently open trips & cancel their scheduled Worker alerts
+    // 1. Cancel scheduled Worker alerts first, then cancel open trips (keeps failed trips retryable)
     const openSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('status', '==', 'out')));
+    let canceledTrips = 0;
+    const keptOpenTripIds = new Set();
     for (const tDoc of openSnap.docs) {
       const trip = { id: tDoc.id, ...tDoc.data() };
-      await F.updateDoc(tDoc.ref, { status: 'cancel', at: now });
       const orgObj = { oid, ...curOrg };
       const dels = [
         ...POL.cancelTripLateAlerts(orgObj, trip, curOrg.alerts, { all: false }),
         ...POL.cancelStaleGpsDeadman(orgObj, trip, curOrg.alerts, { all: false }),
       ];
+      let tripAlertFailed = false;
       for (const d of dels) {
-        await cancelWorkerAlert(officer, { oid, topic: d.tp, sid: d.sid }).catch(() => {});
+        try {
+          const r = await cancelWorkerAlert(officer, { oid, topic: d.tp, sid: d.sid });
+          if (!r.ok && r.status !== 404) {
+            tripAlertFailed = true;
+            failedAlertCancels++;
+            log?.('error', `כשל בביטול התראה מתוזמנת ${d.sid} (${r.status}); הטיול ${trip.id} נשאר פתוח לניסיון חוזר`);
+          }
+        } catch (err) {
+          tripAlertFailed = true;
+          failedAlertCancels++;
+          log?.('error', `כשל בביטול התראה מתוזמנת ${d.sid}: ${err?.message || err}; הטיול ${trip.id} נשאר פתוח לניסיון חוזר`);
+        }
+      }
+      if (!tripAlertFailed) {
+        await F.updateDoc(tDoc.ref, { status: 'cancel', at: now });
+        canceledTrips++;
+      } else {
+        keptOpenTripIds.add(trip.id);
       }
     }
-    if (openSnap.size) {
-      log?.('firestore', `${spec.name}: בוטלו ${openSnap.size} טיולים פעילים`);
+    if (canceledTrips) {
+      log?.('firestore', `${spec.name}: בוטלו ${canceledTrips} טיולים פעילים`);
     }
 
-    // 2. Delete all active GPS locs
-    const locsSnap = await F.getDocs(F.collection(db, 'orgs', oid, 'locs'));
-    for (const lDoc of locsSnap.docs) {
-      await F.deleteDoc(lDoc.ref);
+    // 1b. Age closed trips from the last 24h past the live board's KEEP_H window (allowed by okMove: only 'at' changes)
+    // so closed short-return (fewer_children) warnings clear from live boards while keeping immutable history intact.
+    const boardSince = now - 24 * 3600000;
+    const recentSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('at', '>=', boardSince)));
+    let clearedClosed = 0;
+    for (const tDoc of recentSnap.docs) {
+      const td = tDoc.data();
+      if (td.status === 'out') continue;
+      await F.updateDoc(tDoc.ref, { at: now - 25 * 3600000 });
+      clearedClosed++;
     }
-    if (locsSnap.size) {
-      log?.('firestore', `${spec.name}: נמחקו ${locsSnap.size} מיקומי GPS`);
+    if (clearedClosed) {
+      log?.('firestore', `${spec.name}: נוקו ${clearedClosed} טיולים סגורים מהלוח החי`);
+    }
+
+    // 2. Delete active GPS locs (preserving locs for trips kept open on alert-cancel failure)
+    const locsSnap = await F.getDocs(F.collection(db, 'orgs', oid, 'locs'));
+    let deletedLocs = 0;
+    for (const lDoc of locsSnap.docs) {
+      if (keptOpenTripIds.has(lDoc.id)) continue;
+      await F.deleteDoc(lDoc.ref);
+      deletedLocs++;
+    }
+    if (deletedLocs) {
+      log?.('firestore', `${spec.name}: נמחקו ${deletedLocs} מיקומי GPS`);
     }
 
     // 3. Restore org doc (preserving immutable nt, createdAt, owner, logo & admins per firestore.rules)
@@ -688,6 +749,9 @@ export async function resetDevData(log) {
     log?.('firestore', `${spec.name}: שוחזרו רשימות ילדים ונוכחות להיום`);
   }
 
+  if (failedAlertCancels > 0) {
+    throw new Error(`איפוס חלקי: ${failedAlertCancels} התראות מתוזמנות ב-Worker לא בוטלו; הטיולים נשארו פתוחים — יש לנסות איפוס שוב.`);
+  }
   log?.('info', 'האיפוס הושלם! (הערה: היסטוריית טיולים שנסגרו נשארת לפי חוקי האבטחה של Firestore; לניקוי מלא של ההיסטוריה מריצים npm run reset:dev)');
 }
 
@@ -893,16 +957,23 @@ export const SCENARIOS = [
       await F.updateDoc(F.doc(db, 'orgs', oid), { alerts: nextAlerts, u: now });
       ctx.log('firestore', `עודכנה מדיניות נוכחות ב-${oid}: שעת יעד ${pastCutoff}`);
 
-      const attDoc = await saveRealAttendance(officer, oid, 'תמר', { kdev09: 'in' }, 3, {
+      const today = dayKey(now);
+      await saveRealAttendance(officer, oid, 'תמר', { kdev09: 'in' }, 3, {
         done: false,
         by: 'יעל (בדיקה)',
-        day: dayKey(now),
+        day: today,
       }, ctx.log);
 
       await ctx.pause(1200);
       ctx.step(2, 2, 'שולח התראת נוכחות שלא הושלמה (attendance) אמיתית דרך ה-Worker...');
+      const attSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'attendance'), F.where('day', '==', today)));
+      const completedGroups = attSnap.docs
+        .map(d => d.data())
+        .filter(d => d && d.done && typeof d.grp === 'string')
+        .map(d => d.grp);
       const updatedOrg = { ...org, alerts: nextAlerts };
-      const due = POL.planAttendanceAlerts(updatedOrg, [attDoc], nextAlerts, now)
+      const attSummary = { date: today, completed: false, completedGroups };
+      const due = POL.planAttendanceAlerts(updatedOrg, attSummary, nextAlerts, now)
         .filter(a => a.channels.includes('ntfy') && a.tp);
       const fallbackAlerts = due.length ? due : [{
         tp: POL.topicFor(org.nt, 'manager'),

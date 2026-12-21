@@ -682,8 +682,10 @@ import {
   runScenario,
   listOpenTrips,
   createRealTrip,
+  findTripOwnerSession,
   writeRealLoc,
   saveRealRoster,
+  readRoster,
   saveRealAttendance,
 } from './lab.js';
 
@@ -1130,6 +1132,7 @@ function initLab(envInfo) {
       for (const t of list) {
         const opt = document.createElement('option');
         opt.value = t.id;
+        opt.dataset.uid = t.uid || '';
         opt.textContent = `${t.grp} · ${t.by} (${t.dest})`;
         mgTrip.appendChild(opt);
       }
@@ -1146,7 +1149,8 @@ function initLab(envInfo) {
     try {
       const officer = await getSession('officer');
       const now = Date.now();
-      const etaMin = Number(document.getElementById('mtEta').value) || 45;
+      const rawEta = document.getElementById('mtEta').value;
+      const etaMin = rawEta === '' || Number.isNaN(Number(rawEta)) ? 45 : Number(rawEta);
       const spec = SEED_SPEC[mtOrg.value];
       const grpObj = spec?.groups?.find(g => g.n === mtGrp.value);
       await createRealTrip(officer, mtOrg.value, {
@@ -1168,9 +1172,13 @@ function initLab(envInfo) {
     e.preventDefault();
     if (!mgTrip.value) return addLog('error', 'יש לבחור טיול פעיל תחילה.');
     try {
-      const officer = await getSession('officer');
+      const tripUid = mgTrip.selectedOptions[0]?.dataset?.uid || '';
+      const ownerSess = tripUid ? await findTripOwnerSession(tripUid, mgOrg.value) : await getSession('officer');
+      if (!ownerSess) {
+        return addLog('error', 'לפי חוקי האבטחה (firestore.rules), רק המכשיר שפתח את הטיול יכול לעדכן לו GPS. יש לפתוח טיול חדש מהמעבדה או לעדכן ממסך הגננת שפתחה אותו.');
+      }
       const ageMin = Math.max(0, Number(document.getElementById('mgAge').value) || 0);
-      await writeRealLoc(officer, mgOrg.value, mgTrip.value, {
+      await writeRealLoc(ownerSess, mgOrg.value, mgTrip.value, {
         lat: Number(document.getElementById('mgLat').value),
         lng: Number(document.getElementById('mgLng').value),
         acc: 10,
@@ -1183,11 +1191,24 @@ function initLab(envInfo) {
 
   document.getElementById('mRosterForm').onsubmit = async e => {
     e.preventDefault();
+    const oid = mrOrg.value;
+    const grp = mrGrp.value;
+    const lines = mrKids.value.split('\n').map(s => s.trim()).filter(Boolean);
     try {
       const officer = await getSession('officer');
-      const lines = mrKids.value.split('\n').map(s => s.trim()).filter(Boolean);
-      const kids = lines.map((n, i) => ({ id: `kman${Date.now().toString(36)}${i}`, n }));
-      await saveRealRoster(officer, mrOrg.value, mrGrp.value, kids, 'קב"ט בדיקה (DEV)', addLog);
+      const existing = await readRoster(officer, oid, grp);
+      const existingByName = new Map();
+      for (const k of existing?.kids || []) {
+        if (!k?.n || !k?.id) continue;
+        if (!existingByName.has(k.n)) existingByName.set(k.n, []);
+        existingByName.get(k.n).push(k.id);
+      }
+      const kids = lines.map((n, i) => {
+        const pool = existingByName.get(n);
+        const id = pool && pool.length ? pool.shift() : `kman${Date.now().toString(36)}${i}`;
+        return { id, n };
+      });
+      await saveRealRoster(officer, oid, grp, kids, 'קב"ט בדיקה (DEV)', addLog);
     } catch (err) {
       addLog('error', `שמירת רשימת ילדים נכשלה: ${err?.message || err}`);
     }
@@ -1195,15 +1216,28 @@ function initLab(envInfo) {
 
   document.getElementById('mAttForm').onsubmit = async e => {
     e.preventDefault();
+    const oid = maOrg.value;
+    const grp = maGrp.value;
+    const present = Math.max(0, Number(document.getElementById('maPresent').value) || 0);
+    const absent = Math.max(0, Number(document.getElementById('maAbsent').value) || 0);
+    const done = document.getElementById('maDone').checked;
     try {
       const officer = await getSession('officer');
-      const present = Math.max(0, Number(document.getElementById('maPresent').value) || 0);
-      const absent = Math.max(0, Number(document.getElementById('maAbsent').value) || 0);
+      const roster = await readRoster(officer, oid, grp);
+      const rosterKids = Array.isArray(roster?.kids) ? roster.kids.filter(k => k?.id) : [];
       const marks = {};
-      for (let i = 0; i < present; i++) marks[`km_in_${i}`] = 'in';
-      for (let i = 0; i < absent; i++) marks[`km_out_${i}`] = 'out';
-      await saveRealAttendance(officer, maOrg.value, maGrp.value, marks, present + absent, {
-        done: document.getElementById('maDone').checked,
+      if (rosterKids.length) {
+        const pCount = Math.min(present, rosterKids.length);
+        const aCount = Math.min(absent, Math.max(0, rosterKids.length - pCount));
+        for (let i = 0; i < pCount; i++) marks[rosterKids[i].id] = 'in';
+        for (let i = 0; i < aCount; i++) marks[rosterKids[pCount + i].id] = 'out';
+      } else {
+        for (let i = 0; i < present; i++) marks[`km_in_${i}`] = 'in';
+        for (let i = 0; i < absent; i++) marks[`km_out_${i}`] = 'out';
+      }
+      const total = rosterKids.length || (present + absent);
+      await saveRealAttendance(officer, oid, grp, marks, total, {
+        done,
         by: 'קב"ט בדיקה (DEV)',
       }, addLog);
     } catch (err) {
