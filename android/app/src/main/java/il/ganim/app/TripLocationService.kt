@@ -142,7 +142,8 @@ class TripLocationService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val raw = intent.getStringExtra(EXTRA_SESSION_JSON) ?: ""
-                val parsed = TripSession.fromJson(raw, allowLocalhost = BuildConfig.DEBUG)
+                val allowLocal = BuildConfig.DEBUG && OriginGuard.isLocalOrigin(BuildConfig.APP_URL)
+                val parsed = TripSession.fromJson(raw, allowLocalhost = allowLocal)
                 if (parsed == null) {
                     stopCleanly(dropLoc = false)
                     return START_NOT_STICKY

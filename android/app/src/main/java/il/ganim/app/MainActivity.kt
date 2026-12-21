@@ -74,7 +74,7 @@ class MainActivity : AppCompatActivity() {
                     openExternal(uri)
                     return true
                 }
-                if (OriginGuard.isTrustedAppUrl(uri.toString(), BuildConfig.APP_URL, BuildConfig.DEBUG)) {
+                if (OriginGuard.isTrustedAppUrl(uri.toString(), BuildConfig.APP_URL)) {
                     return false
                 }
                 openExternal(uri)
@@ -87,7 +87,7 @@ class MainActivity : AppCompatActivity() {
                 origin: String?,
                 callback: GeolocationPermissions.Callback?,
             ) {
-                val trusted = OriginGuard.isTrustedAppUrl(origin, BuildConfig.APP_URL, BuildConfig.DEBUG)
+                val trusted = OriginGuard.isTrustedAppUrl(origin, BuildConfig.APP_URL)
                 callback?.invoke(origin, trusted && hasLocationPermission(), false)
             }
         }
@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val data = intent.dataString
-        if (!data.isNullOrBlank() && OriginGuard.isTrustedAppUrl(data, BuildConfig.APP_URL, BuildConfig.DEBUG)) {
+        if (!data.isNullOrBlank() && OriginGuard.isTrustedAppUrl(data, BuildConfig.APP_URL)) {
             webView.loadUrl(data)
         }
     }
@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun resolveStartUrl(intent: Intent?): String {
         val data = intent?.dataString
-        if (!data.isNullOrBlank() && OriginGuard.isTrustedAppUrl(data, BuildConfig.APP_URL, BuildConfig.DEBUG)) {
+        if (!data.isNullOrBlank() && OriginGuard.isTrustedAppUrl(data, BuildConfig.APP_URL)) {
             return data
         }
         return BuildConfig.APP_URL
@@ -176,7 +176,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun runIfTrustedOrigin(block: () -> Unit) {
         runOnUiThread {
-            if (OriginGuard.isTrustedAppUrl(webView.url, BuildConfig.APP_URL, BuildConfig.DEBUG)) {
+            if (OriginGuard.isTrustedAppUrl(webView.url, BuildConfig.APP_URL)) {
                 block()
             }
         }
@@ -186,7 +186,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun startTrip(sessionJson: String) {
             runIfTrustedOrigin {
-                val parsed = TripSession.fromJson(sessionJson, allowLocalhost = BuildConfig.DEBUG)
+                val allowLocal = BuildConfig.DEBUG && OriginGuard.isLocalOrigin(BuildConfig.APP_URL)
+                val parsed = TripSession.fromJson(sessionJson, allowLocalhost = allowLocal)
                 if (parsed == null) {
                     pushGeoStatus("none")
                     return@runIfTrustedOrigin
