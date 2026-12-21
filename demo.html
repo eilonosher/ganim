@@ -303,6 +303,7 @@ function start() {
   if (guided) clearPhones(); else phones();
   document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
   document.body.classList.remove('wide'); $('#wd iframe').src = 'about:blank'; $('#wide').textContent = 'לוח מועצה במסך רחב';
+  for (const k of Object.keys(SNAP)) delete SNAP[k];
   setRole(guided ? 'k' : 't');
   for (const w of ['k', 'm', 't']) load(frame(w), w);
   $('#gAct').hidden = true;
@@ -426,6 +427,26 @@ const CH = [
   { t: 'שליטה, בלי לתפעל', s: 'הקב"ט רואה הכול, המנהלת מנהלת, והגננת רק מדווחת. שאלות?', wide: true, acts: [], end: true },
 ];
 const G = { c: 0, a: 0, hit: false, busy: false, init: {}, seen: null, st: 0, tries: 0, done: 0 };
+const SNAP = {};
+function saveSnap(c) {
+  SNAP[c] = {
+    db: JSON.stringify({ orgs: S.db.orgs, codes: S.db.codes, tcodes: S.db.tcodes, officers: S.db.officers, auth: S.db.auth }),
+    ls: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('demo-')).map(k => [k, localStorage.getItem(k)])),
+    wide: document.body.classList.contains('wide'),
+  };
+}
+function restoreSnap(c) {
+  const s = SNAP[c];
+  if (!s) return false;
+  const d = JSON.parse(s.db);
+  Object.assign(S.db, { orgs: d.orgs, codes: d.codes, tcodes: d.tcodes, officers: d.officers, auth: d.auth });
+  clearPhones();
+  for (const [k, v] of Object.entries(s.ls)) localStorage.setItem(k, v);
+  document.body.classList.toggle('wide', !!s.wide);
+  if (s.wide) load($('#wd iframe'), 'k'); else $('#wd iframe').src = 'about:blank';
+  for (const w of ['k', 'm', 't']) load(frame(w), w);
+  return true;
+}
 const val = v => typeof v === 'function' ? v() : v;
 const act = () => CH[G.c]?.acts[G.a];
 const pending = (a = act()) => !a?.fill ? [] : Object.entries(a.fill).filter(([sel, v]) => {
@@ -436,6 +457,7 @@ const pending = (a = act()) => !a?.fill ? [] : Object.entries(a.fill).filter(([s
 });
 function go(c) {
   G.c = Math.max(0, Math.min(CH.length - 1, c)); G.a = 0; G.hit = false; G.busy = false; G.init = {}; G.seen = null; G.af = 0;
+  if (!SNAP[G.c]) saveSnap(G.c);
   const ch = CH[G.c];
   if (!ch.wide && document.body.classList.contains('wide') && !ch.acts.some(a => a.bar)) { document.body.classList.remove('wide'); }
   document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
@@ -581,7 +603,7 @@ async function skipStep() {
           for (let i = 0; i < 20; i++) { const el = find(a.w, sel); if (el) return el; await new Promise(r => setTimeout(r, 50)); }
           return null;
         };
-        for (const [sel, v] of pending(a)) {
+        for (const [sel, v] of Object.entries(a.fill || {})) {
           const el = await waitForEl(sel);
           if (!el) continue;
           const tv = val(v);
@@ -602,7 +624,14 @@ async function skipStep() {
   }
   if (G.c === startC) go(startC + 1);
 }
-$('#gPrev').onclick = () => { if (G.c > 0) { G.busy = false; go(G.c - 1); } };
+$('#gPrev').onclick = () => {
+  if (G.c <= 0) return;
+  const prev = G.c - 1;
+  G.busy = false;
+  for (const k of Object.keys(SNAP)) if (Number(k) > prev) delete SNAP[k];
+  restoreSnap(prev);
+  go(prev);
+};
 $('#gDo').onclick = doIt;
 $('#gSkip').onclick = skipStep;
 $('#gSkipBar').onclick = skipStep;
@@ -649,7 +678,7 @@ function fit() {
     const col = document.querySelector('.col.m-active') || document.querySelector('.col');
     const w = (col?.offsetWidth || 390) + 20, h = (col?.offsetHeight || 760) + 20;
     const s = Math.min(1, (innerWidth - 16) / w, (st.clientHeight - 8) / h);
-    r.style.transform = `scale(${Math.max(0.45, s)})`;
+    r.style.transform = `scale(${Math.max(0.1, s)})`;
     return;
   }
   const w = r.scrollWidth + 30, h = r.scrollHeight + 24;

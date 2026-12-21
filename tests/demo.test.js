@@ -215,6 +215,7 @@ test('mobile demo: one phone at a time with role tabs, skip/prev rescue, and quo
   assert.equal(await p.locator('#gPrev').isDisabled(), false);
   await p.click('#gPrev');
   assert.ok(await until(async () => (await p.locator('#gStep').textContent()) === 'שלב 1 מתוך 24'), 'prev returns to step 1 without restart');
+  assert.ok(await until(async () => await p.frameLocator('.col[data-w="k"] iframe').locator('body').getAttribute('data-screen') === 'welcome'), 'prev restores officer phone to welcome screen so step 1 is playable');
 
   // Entering free mode (or reaching end) reveals the quote CTA and opens pricing cleanly on mobile
   await p.click('#toFree');
@@ -224,6 +225,16 @@ test('mobile demo: one phone at a time with role tabs, skip/prev rescue, and quo
   const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 2, `no horizontal overflow on mobile pricing (got ${overflow})`);
   await p.click('#pX');
+
+  // Short landscape viewport keeps the entire phone inside #stage without clipping bottom controls
+  await p.setViewportSize({ width: 844, height: 390 });
+  await sleep(150);
+  const fitInfo = await p.evaluate(() => {
+    const st = document.getElementById('stage').getBoundingClientRect();
+    const ph = document.querySelector('.col.m-active .ph').getBoundingClientRect();
+    return { phBottom: ph.bottom, stBottom: st.bottom };
+  });
+  assert.ok(fitInfo.phBottom <= fitInfo.stBottom + 2, `landscape phone must fit inside #stage (${fitInfo.phBottom} <= ${fitInfo.stBottom})`);
 
   assert.deepEqual(errors, []);
   await ctx.close();
