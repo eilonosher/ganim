@@ -360,3 +360,17 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .gl{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--muted)}.gl svg{width:16px;height:16px;flex:none}
 .gl.old{color:#374151;font-weight:700;background:#e5e7eb;border-radius:8px;padding:6px 8px}
 .gc.late .gl.old{color:var(--bad);background:#fff}
+
+/* council logo */
+.clogo{width:34px;height:34px;border-radius:10px;overflow:hidden;display:grid;place-items:center;flex:none;background:#fff;border:1px solid var(--line)}
+.clogo img{width:100%;height:100%;object-fit:contain;display:block}
+.clogo.fallback{background:var(--brand-soft);color:var(--brand);border-color:#c7d2fe;font-size:19px}
+.clogo.opt-logo{width:40px;height:40px;border-radius:var(--rs)}
+.clogo.lg{width:68px;height:68px;border-radius:16px;font-size:32px}
+.clogo-row{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.clogo-meta{flex:1;min-width:0}
+.clogo-meta b{display:block;font-size:16px;font-weight:700}
+.clogo-meta span{display:block;font-size:14px;color:var(--muted);margin-top:2px}
+.btn.sec.danger-txt{color:var(--bad);border-color:var(--bad-line);background:var(--bad-soft)}
+.btn.sec.danger-txt svg{color:var(--bad)}
+@media (max-width:360px){.tabs button{font-size:11.5px;padding:0 2px}}

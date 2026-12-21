@@ -110,7 +110,84 @@ fbReady.catch(() => {});
 let oid = store.get('oid') || '';
 const role = () => store.get('role') || '';
 const setRole = r => r ? store.set('role', r) : store.del('role');
-const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', mph: o.mph || '', kabat: !!o.owner, ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
+const LOGO_MAX_FILE = 5 * 1024 * 1024;
+const LOGO_MAX_DIM = 256;
+const LOGO_MAX_BYTES = 60000;
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+const isSafeLogo = v => typeof v === 'string' && v.length > 0 && v.length <= LOGO_MAX_BYTES && LOGO_RE.test(v);
+const councilLogoHtml = (url, cls = '') => isSafeLogo(url)
+  ? `<span class="clogo${cls ? ' ' + cls : ''}" data-council-logo="img"><img src="${esc(url)}" alt="לוגו המועצה"></span>`
+  : `<span class="clogo fallback${cls ? ' ' + cls : ''}" data-council-logo="fallback" role="img" aria-label="סמל המועצה">${I.bus}</span>`;
+function replaceWithFallback(el) {
+  if (!el) return;
+  const cls = [...el.classList].filter(c => c !== 'clogo' && c !== 'fallback').join(' ');
+  el.outerHTML = councilLogoHtml('', cls);
+  quiet(app);
+}
+function bindLogoFallbacks(root = app) {
+  root.querySelectorAll('.clogo img').forEach(img => {
+    if (img.dataset.fbBound) return;
+    img.dataset.fbBound = '1';
+    img.addEventListener('error', () => replaceWithFallback(img.closest('.clogo')));
+    if (img.complete && !img.naturalWidth) replaceWithFallback(img.closest('.clogo'));
+  });
+}
+function syncLogo(url) {
+  const slot = app.querySelector('.topbar .clogo');
+  if (!slot) return;
+  const cls = [...slot.classList].filter(c => c !== 'clogo' && c !== 'fallback').join(' ');
+  slot.outerHTML = councilLogoHtml(url, cls);
+  quiet(app);
+  bindLogoFallbacks(app);
+}
+async function processLogoFile(file) {
+  if (!file) throw new Error('לא נבחרה תמונה');
+  if (!LOGO_TYPES.includes(file.type)) throw new Error('אפשר להעלות רק תמונת PNG, JPG או WebP');
+  if (file.size > LOGO_MAX_FILE) throw new Error('התמונה גדולה מדי (עד 5MB)');
+  const blobUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => no(new Error('לא הצלחתי לקרוא את התמונה. כדאי לנסות קובץ אחר'));
+      i.src = blobUrl;
+    });
+    const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+    if (!sw || !sh) throw new Error('לא הצלחתי לקרוא את התמונה. כדאי לנסות קובץ אחר');
+    if (sw > 8192 || sh > 8192) throw new Error('ממדי התמונה גדולים מדי');
+    const encode = (maxDim, mime, quality, bg) => {
+      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      const w = Math.max(1, Math.round(sw * scale)), h = Math.max(1, Math.round(sh * scale));
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d');
+      if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); }
+      ctx.drawImage(img, 0, 0, w, h);
+      return cv.toDataURL(mime, quality);
+    };
+    const tries = [
+      [LOGO_MAX_DIM, 'image/webp', 0.85, null],
+      [LOGO_MAX_DIM, 'image/webp', 0.7, null],
+      [LOGO_MAX_DIM, 'image/webp', 0.55, null],
+      [192, 'image/webp', 0.65, null],
+      [128, 'image/webp', 0.65, null],
+      [LOGO_MAX_DIM, 'image/jpeg', 0.8, '#ffffff'],
+      [192, 'image/jpeg', 0.7, '#ffffff'],
+      [128, 'image/jpeg', 0.65, '#ffffff'],
+      [128, 'image/png', undefined, null],
+      [96, 'image/png', undefined, null],
+    ];
+    for (const [dim, mime, q, bg] of tries) {
+      const out = encode(dim, mime, q, bg);
+      if (isSafeLogo(out)) return out;
+    }
+    throw new Error('התמונה גדולה מדי גם אחרי כיווץ. כדאי לבחור לוגו פשוט יותר');
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', mph: o.mph || '', kabat: !!o.owner, logo: isSafeLogo(o.logo) ? o.logo : '', ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
 let org = oid ? LS.get('org:' + oid) : null;
 let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
@@ -129,6 +206,8 @@ function watch() {
   watch.off = fb.watchOrg(oid, o => {
     if (oid !== mine || !o) return;
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
+    // council logo updates reach every open screen immediately without disturbing inputs or timers
+    syncLogo(cfg.logo);
     // the security officer's number reaches the manager's settings by itself
     if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
     // a manager's change shows on the teachers' phones by itself; never while someone is typing
@@ -483,8 +562,8 @@ const head = (icon, title, sub, tone = 'v') => `<div class="ch"><span class="chi
 const inp = (icon, html) => `<label class="inp"><span class="ii">${icon}</span>${html}</label>`;
 // one look for every screen: a white top bar with the title, then plain cards
 const backBtn = id => `<button type="button" class="tbk" id="${id}" aria-label="חזרה">${I.fwd}</button>`;
-const topbar = (title, sub = '', end = '', back = '') => `<header class="topbar dbt">${back}<div class="tb"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${end}</header>`;
-const pageHead = (sub, title, end = '') => topbar(title, sub, end);
+const topbar = (title, sub = '', end = '', back = '', logo = null) => `<header class="topbar dbt">${back}${logo === null ? '' : councilLogoHtml(logo)}<div class="tb"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${end}</header>`;
+const pageHead = (sub, title, end = '', logo = null) => topbar(title, sub, end, '', logo);
 const page = (sub, title, body, text = '') => `<div class="pg">${pageHead(sub, title)}<div class="body">${text ? `<p class="psub">${text}</p>` : ''}${body}</div></div>`;
 const brand = () => `<header class="brand"><span class="logo">${I.bus}</span><b>יוצאים לטיול</b><span>דיווח יציאה וחזרה מטיולים בגן ובמעון</span></header>`;
 const opt = (attr, icon, title, sub) => `<button type="button" class="opt" ${attr}><span class="chi">${icon}</span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${I.chev}</button>`;
@@ -558,7 +637,7 @@ function iosManifest() {
   l.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(m));
 }
 const quiet = (root = document) => root.querySelectorAll('svg:not([aria-hidden]),.av').forEach(x => x.setAttribute('aria-hidden', 'true'));
-new MutationObserver(m => m.forEach(r => r.addedNodes.forEach(n => n.nodeType === 1 && quiet(n)))).observe(document.body, { childList: true, subtree: true });
+new MutationObserver(m => m.forEach(r => r.addedNodes.forEach(n => n.nodeType === 1 && (quiet(n), bindLogoFallbacks(n))))).observe(document.body, { childList: true, subtree: true });
 function render(force) {
   clearInterval(render.tick); render.off?.(); render.off = null;
   document.querySelector('.sheet')?.remove();
@@ -569,6 +648,7 @@ function render(force) {
   ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
     pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, kabat: kabatScreen })[screen]();
   quiet();
+  bindLogoFallbacks();
   window.scrollTo(0, 0);
 }
 const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
@@ -706,7 +786,9 @@ function orgsScreen() {
   $('#code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   fb.myOrgs().then(list => {
     if (screen !== 'orgs') return;
-    $('#list').innerHTML = list.length ? `<h2 class="sec-t">הגנים שלי</h2><div class="opts">${list.map((o, i) => opt(`data-o="${i}"`, I.home, esc(o.name), `${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות`)).join('')}</div>` : '';
+    $('#list').innerHTML = list.length ? `<h2 class="sec-t">הגנים שלי</h2><div class="opts">${list.map((o, i) => isSafeLogo(o.logo)
+      ? `<button type="button" class="opt" data-o="${i}">${councilLogoHtml(o.logo, 'opt-logo')}<span><b>${esc(o.name)}</b><small>${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות</small></span>${I.chev}</button>`
+      : opt(`data-o="${i}"`, I.home, esc(o.name), `${(o.groups || []).length ? (o.groups || []).length + ' גנים · ' : ''}${(o.teachers || []).length} גננות`)).join('')}</div>` : '';
     app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { const o = list[+b.dataset.o]; org = o; LS.set('org:' + o.oid, o); setOrg(o.oid, 'manager'); cfg = toCfg(o); mtab = 'dash'; render(); });
   }, () => { $('#list').innerHTML = '<p class="hint">אין חיבור לאינטרנט</p>'; });
 }
@@ -714,7 +796,8 @@ async function signOutAll() {
   if (!await ask({ title: 'לצאת מהחשבון?', text: 'רק בטלפון הזה. אפשר להיכנס שוב עם המייל והסיסמה', ok: 'יציאה מהחשבון' })) return;
   watch.off?.(); await fb.signOut().catch(() => {});
   if (oid) store.del('org:' + oid);
-  store.del('oid'); oid = ''; org = null; cfg = null; setRole(null); fresh = false; mtab = 'dash';
+  store.del('oid'); store.del('ktab'); oid = ''; org = null; cfg = null; setRole(null); fresh = false; mtab = 'dash';
+  Object.assign(kabatScreen, { uid: null, logo: '', logoLoaded: false, f: null, pf: null, rep: null });
   render();
 }
 
@@ -729,7 +812,7 @@ function setupScreen() {
   // the security officer opened this place: he sets where the reports go
   const locked = !isNew && !!org.owner && org.owner !== fb.user()?.uid;
   app.innerHTML = `
-    <div class="pg">${pageHead(isNew ? 'מעון חדש' : esc(c.name), isNew ? 'פתיחת מעון' : 'הגדרות')}
+    <div class="pg">${pageHead(isNew ? 'מעון חדש' : esc(c.name), isNew ? 'פתיחת מעון' : 'הגדרות', '', isNew ? null : (cfg?.logo || ''))}
     <p class="psub">${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי קישור חדש'}</p>
     <div class="body">
       ${isNew ? '' : '<h2 class="sec-t">שיתוף</h2><div id="invite"></div>'}
@@ -895,7 +978,7 @@ async function inviteCard() {
 }
 
 function pickScreen() {
-  app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || 'יוצאים לטיול'), 'גננת')}
+  app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || 'יוצאים לטיול'), 'גננת', '', '', cfg?.logo || '')}
     <div class="body">
       <h1 class="pt">מי את?</h1><p class="psub">בוחרים פעם אחת, והאפליקציה זוכרת</p>
       <div class="names">
@@ -937,7 +1020,7 @@ function homeScreen() {
   const mine = gs.find(g => (g.t || []).includes(me()))?.n;
   let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
   app.innerHTML = `
-    <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`)}
+    <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`, '', cfg?.logo || '')}
     <div class="body">
       <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
       <section class="card">
@@ -1012,7 +1095,7 @@ const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v)
 function tripScreen() {
   const t = getTrip();
   app.innerHTML = `
-    <div class="pg">${topbar(esc(cfg?.gan || ''), 'בטיול', who(t.by))}
+    <div class="pg">${topbar(esc(cfg?.gan || ''), 'בטיול', who(t.by), '', cfg?.logo || '')}
     <div class="body">
       ${status('out', `${I.bus}${t.grp ? esc(t.grp) + ' · ' : ''}בטיול עכשיו`, `
         <h1 class="dest">${esc(t.dest)}</h1>
@@ -1082,7 +1165,7 @@ function doneScreen() {
   const d = LS.get('lastDone') || {};
   const miss = d.kids != null && d.back !== d.kids;
   const short = d.kids != null && d.back < d.kids;
-  app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || ''), 'סיום טיול', me() ? who(me()) : '')}
+  app.innerHTML = `<div class="pg">${topbar(esc(cfg?.gan || ''), 'סיום טיול', me() ? who(me()) : '', '', cfg?.logo || '')}
     <div class="body">
       ${status(miss ? 'bad' : 'ok', miss ? `${I.alert}דורש טיפול` : `${I.check}הדיווח נשלח`, `<h1>${short ? 'חזרתם עם פחות ילדים' : miss ? 'חזרתם – שימו לב' : 'חזרתם בשלום'}</h1>
         <p class="meta">${miss ? `יצאו ${d.kids} ילדים וחזרו ${d.back}${short ? '. מתקשרים מיד למנהלת' : ''}` : 'החזרה כבר מופיעה בלוח של המנהלת והקב"ט'}</p>`)}
@@ -1295,7 +1378,7 @@ function dashScreen() {
     const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
     const sub = !trips ? '' : shortN ? 'כדאי לבדוק מיד עם הגננת' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
-    redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(err))}
+    redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(err), '', cfg?.logo || '')}
       ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
       ${trips ? `${kpisHtml(us, ts, f, now)}
       ${mapHtml(sp, false)}
@@ -1323,7 +1406,7 @@ function dashScreen() {
 
 // the security officer (קב"ט): every place he opened or got a link to, on one live board, with its numbers, filters and reports
 const sendCode = (name, c) => { go('https://wa.me/?text=' + encodeURIComponent(`שלום! פתחתי את ${name} באפליקציית הטיולים.\nנכנסים ל-${appLink()} , לוחצים "אני מנהלת", נרשמים עם מייל וסיסמה ומקלידים את הקוד:\n${fmtCode(c)}`)); };
-function placeSheet() {
+function placeSheet(logo = '') {
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
   sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'גן או מעון חדש');
@@ -1344,7 +1427,7 @@ function placeSheet() {
     if ($('#placePhone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
     $('#placeOk').disabled = true;
     try {
-      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
+      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', ch: '', remind: 120, groups: [], teachers: [], ...(isSafeLogo(logo) ? { logo } : {}) }, true), c = (await fb.getKeys(id)).mk;
       store.set('ktab', 'places');
       sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
         <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>
@@ -1356,15 +1439,16 @@ function placeSheet() {
   };
   $('#placeName').focus();
 }
-const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות'], ['settings', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 function kabatScreen() {
   let places = null, err = false;
   const trips = {}, locs = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
   let spNow = { on: [], none: [] };
-  if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null });
+  if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null, logo: '', logoLoaded: false });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
   const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
-  const tab = () => ['dash', 'places', 'rep'].includes(store.get('ktab')) ? store.get('ktab') : 'dash';
+  const tab = () => ['dash', 'places', 'rep', 'settings'].includes(store.get('ktab')) ? store.get('ktab') : 'dash';
+  const officerLogo = () => isSafeLogo(kabatScreen.logo) ? kabatScreen.logo : '';
   const loadRep = async () => {
     const want = rep.m, list = places || [];
     rep.rows = null; rep.err = false; draw();
@@ -1435,12 +1519,30 @@ function kabatScreen() {
       ${!rep.rows ? `<p class="hint">${rep.err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `${monthCharts(list, rep.m)}${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
       ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : '<p class="hint">אין טיולים בחודש הזה</p>'}`}`;
   };
+  const settingsHtml = () => {
+    const logo = officerLogo(), ownedCount = (places || []).filter(p => p.owner === uid).length;
+    return `<h2 class="sec-t">מיתוג המועצה</h2>
+      <section class="card" id="logoCard">
+        ${head(I.home, 'לוגו המועצה', 'הלוגו מופיע בכל מסכי המועצה, המנהלות והגננות בגנים שפתחת')}
+        <div class="clogo-row">
+          ${councilLogoHtml(logo, 'lg')}
+          <div class="clogo-meta">
+            <b>${logo ? 'לוגו המועצה פעיל' : 'סמל ברירת מחדל'}</b>
+            <span>${logo ? (ownedCount ? `מוצג כעת ב-${ownedCount} גנים ומעונות שפתחת` : 'יופיע אוטומטית בכל גן ומעון שתפתח') : 'עוד לא הועלה לוגו מועצה'}</span>
+          </div>
+        </div>
+        <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" hidden>
+        ${logo ? `<div class="acts2"><button type="button" class="btn" id="logoPick">${I.plus}החלפת לוגו</button><button type="button" class="btn sec danger-txt" id="logoDel">${I.x}הסרת הלוגו</button></div>`
+          : `<button type="button" class="btn" id="logoPick" style="margin:0">${I.plus}העלאת לוגו</button>`}
+        <p class="hint">PNG, JPG או WebP (עד 5MB). התמונה מוקטנת ונדחסת אוטומטית.</p>
+      </section>`;
+  };
   const draw = () => {
     if (screen !== 'kabat') return;
     const now = Date.now(), y = scrollY, t = tab();
     if (t === 'rep' && !rep.rows && !rep.err && places && rep.m !== rep.loading) { rep.loading = rep.m; loadRep(); return; }
-    redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות' }[t], 'לוח קב"ט', live(err))}
-      ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : repHtml()}
+    redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות', settings: 'הגדרות' }[t], 'לוח קב"ט', live(err), '', officerLogo())}
+      ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : t === 'rep' ? repHtml() : settingsHtml()}
       <div class="foot">${installBtn()}<button class="link" id="out">יציאה מהחשבון</button></div>
     </div>${ktabs(t)}`);
     $('#out').onclick = signOutAll;
@@ -1448,7 +1550,46 @@ function kabatScreen() {
     if ($('#toPlaces')) $('#toPlaces').onclick = () => { store.set('ktab', 'places'); draw(); };
     if (t === 'dash') { bindFilters(f, draw); mapMount(spNow.on, places && places.length > 1); }
     if ($('#pq')) $('#pq').oninput = e => { pf.q = e.target.value; draw(); };
-    if ($('#newPlace')) $('#newPlace').onclick = placeSheet;
+    if ($('#newPlace')) $('#newPlace').onclick = () => placeSheet(officerLogo());
+    if (t === 'settings') {
+      const fileIn = $('#logoFile'), pickBtn = $('#logoPick'), delBtn = $('#logoDel');
+      if (pickBtn && fileIn) pickBtn.onclick = () => fileIn.click();
+      if (fileIn) fileIn.onchange = async e => {
+        const file = e.target.files?.[0];
+        fileIn.value = '';
+        if (!file) return;
+        if (pickBtn) pickBtn.disabled = true;
+        try {
+          const dataUrl = await processLogoFile(file);
+          const allPlaces = places || await fb.viewOrgs().catch(() => []);
+          const owned = allPlaces.filter(p => p.owner === uid);
+          await fb.saveCouncilLogo(dataUrl, owned.map(p => p.oid));
+          kabatScreen.logo = dataUrl;
+          for (const p of owned) p.logo = dataUrl;
+          draw();
+          toast('לוגו המועצה נשמר ומופיע בכל המסכים');
+        } catch (err) {
+          if (pickBtn) pickBtn.disabled = false;
+          toast(err?.message && !err?.code ? err.message : 'לא נשמר. לבדוק את החיבור ולנסות שוב');
+        }
+      };
+      if (delBtn) delBtn.onclick = async () => {
+        if (!await ask({ title: 'להסיר את לוגו המועצה?', text: 'יוצג שוב סמל ברירת המחדל בכל מסכי המועצה, המנהלות והגננות', ok: 'הסרת הלוגו', danger: true })) return;
+        delBtn.disabled = true;
+        try {
+          const allPlaces = places || await fb.viewOrgs().catch(() => []);
+          const owned = allPlaces.filter(p => p.owner === uid);
+          await fb.saveCouncilLogo('', owned.map(p => p.oid));
+          kabatScreen.logo = '';
+          for (const p of owned) p.logo = '';
+          draw();
+          toast('לוגו המועצה הוסר');
+        } catch {
+          delBtn.disabled = false;
+          toast('לא נשמר. לבדוק את החיבור ולנסות שוב');
+        }
+      };
+    }
     if (t === 'rep') {
       $('#prev').onclick = () => { rep.m = shiftMonth(rep.m, -1); rep.loading = rep.m; loadRep(); };
       $('#next').onclick = () => { rep.m = shiftMonth(rep.m, 1); rep.loading = rep.m; loadRep(); };
@@ -1473,6 +1614,12 @@ function kabatScreen() {
     scrollTo(0, y);
   };
   draw();
+  offs.push(fb.watchOfficerProfile(d => {
+    if (screen !== 'kabat') return;
+    kabatScreen.logo = isSafeLogo(d?.logo) ? d.logo : '';
+    kabatScreen.logoLoaded = true;
+    draw();
+  }, () => {}));
   fb.viewOrgs().then(list => {
     if (screen !== 'kabat') return;
     places = list;
@@ -1577,7 +1724,7 @@ function histScreen() {
     const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp), f.g].filter(Boolean))];
     const q = f.q.trim().toLowerCase();
     const list = all.filter(t => (!f.g || t.grp === f.g) && (!q || [t.grp, t.by, t.dest].join(' ').toLowerCase().includes(q)));
-    redraw(() => app.innerHTML = `<div class="pg">${topbar('דוחות', esc(cfg?.gan || ''))}
+    redraw(() => app.innerHTML = `<div class="pg">${topbar('דוחות', esc(cfg?.gan || ''), '', '', cfg?.logo || '')}
       <div class="body">
         <div class="seg monb"><button type="button" id="prev">› הקודם</button><b class="mon">${esc(monthName(m))}</b><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>הבא ‹</button></div>
         ${!rows ? `<p class="hint">${err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `

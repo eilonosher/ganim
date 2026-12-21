@@ -155,3 +155,19 @@ export async function monthTrips(oid, month) {
   const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month)));
   return s.docs.map(x => ({ id: x.id, ...x.data() }));
 }
+const officerDoc = (u = user()?.uid) => F.doc(db, 'officers', u);
+export async function getOfficerProfile() {
+  const s = await F.getDoc(officerDoc());
+  return s.exists() ? s.data() : null;
+}
+export const watchOfficerProfile = (cb, err) => F.onSnapshot(officerDoc(), s => cb(s.exists() ? s.data() : null), err);
+// saves the officer's council logo and propagates it to every facility he owns
+export async function saveCouncilLogo(logo, ownedOids = []) {
+  const now = Date.now(), ids = [...new Set(ownedOids.filter(Boolean))];
+  await F.setDoc(officerDoc(), { logo, u: now });
+  for (let i = 0; i < ids.length; i += 400) {
+    const b = F.writeBatch(db);
+    for (const id of ids.slice(i, i + 400)) b.update(d(id), { logo, u: now });
+    await b.commit();
+  }
+}
