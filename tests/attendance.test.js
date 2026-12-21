@@ -243,6 +243,115 @@ test('attendance and home screens fit cleanly on a 320px phone with no horizonta
   await checkFit('teacher attendance screen (edit roster mode)');
 });
 
+test('revoked teacher clears active trip, stops web & native GPS, clears oid queue, and does not render old trip in new daycare', async () => {
+  // Add a temporary teacher 'מיכל' to oid1, get her personal code, start a trip with native bridge stub + pending fbq
+  await M.tap('[data-tab="setup"]');
+  await screenIs(M, 'setup');
+  await M.fill('#teachers', 'מיכל'); await M.tap('#tAdd');
+  await M.tap('#save'); await toastIs(M, 'נשמר');
+  await M.waitForSelector('[data-tcode="מיכל"]');
+  const tCodeMichal = (await M.textContent('[data-tcode="מיכל"]')).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const inv2 = await M2.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.tk, 't')));
+
+  const T3 = await phone(BASE + `#j=${oid1}.${tCodeMichal}`);
+  await screenIs(T3, 'home');
+  await T3.evaluate(() => {
+    window.__nativeStops = [];
+    window.GanimAndroid = {
+      isTracking: () => true,
+      startTrip: () => {},
+      stopTrip: payload => window.__nativeStops.push(JSON.parse(payload)),
+      updateAuth: () => {},
+    };
+  });
+  await T3.locator('[data-grp]').first().tap();
+  await T3.fill('#dest', 'הפארק'); await T3.fill('#kids', '4'); await T3.fill('#staff', '1');
+  await T3.tap('#go');
+  await screenIs(T3, 'trip');
+  await T3.evaluate(o => {
+    LS.set('fbq', [...(LS.get('fbq') || []), { oid: o, id: 'queued1', data: { status: 'out' } }]);
+  }, oid1);
+
+  // Manager revokes מיכל
+  await M.locator('.tcr', { hasText: 'מיכל' }).locator('[data-tx]').tap();
+  await M.locator('.sheet #sheetOk').tap();
+  await toastIs(M, 'מיכל הוצאה');
+
+  await until(async () => (await T3.evaluate(() => document.body.dataset.screen)) === 'joining', 'revoked teacher disconnected from active trip');
+  const afterRevoke = await T3.evaluate(o => ({
+    trip: LS.get('trip'),
+    fbqForOid: (LS.get('fbq') || []).filter(x => x.oid === o),
+    nativeStops: window.__nativeStops,
+    geoTid: geo.tid,
+  }), oid1);
+  assert.equal(afterRevoke.trip, null, 'revoked teacher trip cleared from localStorage');
+  assert.deepEqual(afterRevoke.fbqForOid, [], 'pending fbq items for revoked oid cleared');
+  assert.ok(afterRevoke.nativeStops.length >= 1, 'native Android bridge stopTrip called on revocation');
+  assert.equal(afterRevoke.geoTid, null, 'web GPS stopped on revocation');
+
+  // Even if a stale trip from oid1 were present in localStorage, joining M2's daycare never renders it
+  await T3.evaluate(o => LS.set('trip', { id: 'stale1', oid: o, start: Date.now(), dest: 'ישן', kids: 3, staff: 1, by: 'מיכל' }), oid1);
+  await T3.goto(inv2);
+  await screenIs(T3, 'pick');
+  await T3.locator('.name').first().tap();
+  await screenIs(T3, 'home');
+  assert.equal(await T3.evaluate(() => getTrip()), null, 'getTrip never returns a trip belonging to another oid');
+  await T3.ctx.close();
+});
+
+test('offline attendance marks queue durably, show Hebrew status, survive snapshots, and sync on reconnect', async () => {
+  if ((await T.evaluate(() => document.body.dataset.screen)) !== 'att') {
+    await T.tap('#openAtt');
+    await screenIs(T, 'att');
+  }
+
+  // Go truly offline at the browser context level
+  await T.ctx.setOffline(true);
+
+  // Toggle first child to absent ('out') while offline
+  const firstKid = await T.locator('[data-krow]').first().getAttribute('data-krow');
+  await T.locator(`[data-krow="${firstKid}"] [data-val="out"]`).tap();
+  await T.waitForSelector('#attPending');
+  const pendingTxt = plain(await T.textContent('#attPending'));
+  assert.ok(pendingTxt.includes('נשמר בטלפון'), `pending status shown in Hebrew (got: ${pendingTxt})`);
+
+  // Verify the queued mark is persisted in attq and visible in UI
+  const queuedState = await T.evaluate(({ kid }) => ({
+    q: LS.get('attq') || [],
+    isOut: document.querySelector(`[data-krow="${kid}"] [data-val="out"]`)?.classList.contains('on'),
+  }), { kid: firstKid });
+  assert.equal(queuedState.isOut, true, 'queued offline mark stays visible');
+  assert.ok(queuedState.q.some(x => x.patch && x.patch[firstKid] === 'out'), 'mark durably queued in attq');
+
+  // Reconnect -> online event flushes attq and syncs to Firestore
+  await T.ctx.setOffline(false);
+  await until(async () => (await T.locator('#attPending').count()) === 0, 'pending banner cleared after reconnect sync', 20000);
+  await until(async () => {
+    const docs = await M.evaluate(async () => fb.getAttendance(oid, dayKey()));
+    return docs.some(d => d.marks && d.marks[firstKid] === 'out');
+  }, 'offline attendance mark synced to Firestore', 20000);
+});
+
+test('signOutAll clears all rosters and attendance caches across every daycare', async () => {
+  // Seed localStorage with rosters/att caches for multiple daycares on M2
+  await M2.evaluate(() => {
+    LS.set('rosters:other_org_1', [{ id: 'g1', kids: [{ id: 'k1', n: 'ילד-סודי-1' }] }]);
+    LS.set('att:other_org_1:2026-05-10', [{ id: '2026-05-10_g1', marks: { k1: 'in' } }]);
+    LS.set('rosters:other_org_2', [{ id: 'g2', kids: [{ id: 'k2', n: 'ילד-סודי-2' }] }]);
+    LS.set('att:other_org_2:2026-05-10', [{ id: '2026-05-10_g2', marks: { k2: 'out' } }]);
+  });
+  await M2.tap('[data-tab="setup"]');
+  await screenIs(M2, 'setup');
+  await M2.tap('#out');
+  await M2.locator('.sheet #sheetOk').tap();
+  await screenIs(M2, 'welcome');
+
+  const leftover = await M2.evaluate(() =>
+    Object.keys(localStorage).filter(k => k.includes('rosters:') || k.includes('att:') || k.includes('attq'))
+  );
+  assert.deepEqual(leftover, [], 'signOutAll cleared every rosters:*, att:*, and attq key across all orgs');
+});
+
 test('no page errors', async () => {
   assert.deepEqual(errors, []);
   await M?.ctx.close();

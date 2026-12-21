@@ -149,6 +149,18 @@ export function watchAttendance(oid, day, cb, err) {
   mine.add(off);
   return off;
 }
+export async function getAttendance(oid, day) {
+  const o = org(oid); if (!writes(o)) throw fail('permission-denied');
+  return Object.entries(o.attendance || {}).filter(([, a]) => a.day === day).map(([id, a]) => ({ id, ...structuredClone(a) }));
+}
+export async function openTrips(oid) {
+  const o = org(oid); if (!reads(o)) throw fail('permission-denied');
+  return Object.entries(o.trips).filter(([, t]) => t.status === 'out').map(([id, t]) => ({ id, ...structuredClone(t) }));
+}
+export async function myOpenTrip(oid) {
+  const list = (await openTrips(oid)).filter(t => t.uid === uid()).sort((a, b) => b.start - a.start);
+  return list[0] || null;
+}
 export async function putPing(oid, pid, p) {
   const o = org(oid); if (!sees(o)) throw fail('permission-denied');
   const t = o.trips[p.tripId]; if (!t || t.status !== 'out') throw fail('permission-denied');

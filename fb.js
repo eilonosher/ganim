@@ -183,6 +183,20 @@ export const mergeAttendance = (oid, aid, gid, fn) => F.runTransaction(db, async
   return next;
 });
 export const watchAttendance = (oid, day, cb, err) => F.onSnapshot(F.query(F.collection(db, 'orgs', oid, 'attendance'), F.where('day', '==', day)), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
+export async function getAttendance(oid, day) {
+  const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'attendance'), F.where('day', '==', day)));
+  return s.docs.map(x => ({ id: x.id, ...x.data() }));
+}
+export async function openTrips(oid) {
+  const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('status', '==', 'out')));
+  return s.docs.map(x => ({ id: x.id, ...x.data() }));
+}
+export async function myOpenTrip(oid) {
+  const me = user()?.uid;
+  if (!me) return null;
+  const list = (await openTrips(oid)).filter(t => t.uid === me).sort((a, b) => b.start - a.start);
+  return list[0] || null;
+}
 // manual GPS alert pings (audit + in-app delivery)
 export const putPing = (oid, pid, p) => F.setDoc(d(oid, 'pings', pid), p);
 export const watchPings = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'pings'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);

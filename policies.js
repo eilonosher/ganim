@@ -320,18 +320,45 @@
     return out;
   }
 
-  function cancelTripLateAlerts(org, trip, policies) {
+  function collectCancelDeletes(base, armed, prefix) {
+    const out = [], seen = new Set();
+    const add = (tp, sid) => {
+      if (!tp || !sid) return;
+      const k = `${tp}|${sid}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ tp, sid, del: 1 });
+    };
+    for (const item of base) add(item.tp, item.sid);
+    if (Array.isArray(armed)) {
+      for (const item of armed) {
+        if (item && item.tp && item.sid && (!prefix || item.sid.startsWith(prefix))) add(item.tp, item.sid);
+      }
+    }
+    return out;
+  }
+
+  function cancelTripLateAlerts(org, trip, policies, opts = {}) {
     const p = normalizePolicies(policies || org?.alerts).late_return;
     const nt = orgTopic(org), oid = orgIdOf(org);
     if (!nt || !trip) return [];
     const tk = tripKey(trip);
-    const out = [];
-    p.steps.forEach((step, idx) => {
-      const tp = topicFor(nt, step.role, trip.by);
-      if (!tp) return;
-      out.push({ tp, sid: stepSid(oid, 'late_return', tk, idx), del: 1 });
-    });
-    return out;
+    const prefix = `${orgPrefix(oid)}-${POLICY_TAG.late_return}-${tk}-`;
+    const base = [];
+    if (opts && opts.all) {
+      for (let idx = 0; idx < MAX_STEPS; idx++) {
+        for (const role of ROLES) {
+          const tp = topicFor(nt, role, trip.by);
+          if (tp) base.push({ tp, sid: stepSid(oid, 'late_return', tk, idx) });
+        }
+      }
+    } else {
+      p.steps.forEach((step, idx) => {
+        const tp = topicFor(nt, step.role, trip.by);
+        if (tp) base.push({ tp, sid: stepSid(oid, 'late_return', tk, idx) });
+      });
+    }
+    return collectCancelDeletes(base, opts?.armed, prefix);
   }
 
   function planFewerChildrenAlerts(org, trip, policies, now = Date.now()) {
@@ -450,18 +477,27 @@
     return out;
   }
 
-  function cancelStaleGpsDeadman(org, trip, policies) {
+  function cancelStaleGpsDeadman(org, trip, policies, opts = {}) {
     const p = normalizePolicies(policies || org?.alerts).stale_gps;
     const nt = orgTopic(org), oid = orgIdOf(org);
     if (!nt || !trip) return [];
     const entityId = String(trip.id || tripKey(trip));
-    const out = [];
-    p.steps.forEach((step, idx) => {
-      const tp = topicFor(nt, step.role, trip.by);
-      if (!tp) return;
-      out.push({ tp, sid: stepSid(oid, 'stale_gps', entityId, idx), del: 1 });
-    });
-    return out;
+    const prefix = `${orgPrefix(oid)}-${POLICY_TAG.stale_gps}-${entityId}-`;
+    const base = [];
+    if (opts && opts.all) {
+      for (let idx = 0; idx < MAX_STEPS; idx++) {
+        for (const role of ROLES) {
+          const tp = topicFor(nt, role, trip.by);
+          if (tp) base.push({ tp, sid: stepSid(oid, 'stale_gps', entityId, idx) });
+        }
+      }
+    } else {
+      p.steps.forEach((step, idx) => {
+        const tp = topicFor(nt, step.role, trip.by);
+        if (tp) base.push({ tp, sid: stepSid(oid, 'stale_gps', entityId, idx) });
+      });
+    }
+    return collectCancelDeletes(base, opts?.armed, prefix);
   }
 
   function rearmStaleGpsDeadman(org, trip, refAt, policies, now = Date.now(), lastRearmAt = 0, opts = {}) {
@@ -625,7 +661,7 @@
       const cutoffMs = todayAt(dayMs, p.at);
       const doneSet = new Set(Array.isArray(completedByDate?.[dKey]) ? completedByDate[dKey] : []);
       for (const g of groups) {
-        if (g.n && doneSet.has(g.n)) continue;
+        if (doneSet.has(g.n)) continue;
         const gKey = g.n ? nameKey(g.n) : 'all';
         const gTeachers = Array.isArray(g.t) && g.t.length ? g.t : (Array.isArray(org?.teachers) ? org.teachers : []);
         p.steps.forEach((step, idx) => {
@@ -684,7 +720,7 @@
     return out;
   }
 
-  function cancelAttendanceAlerts(org, groupName, dateStr, policies) {
+  function cancelAttendanceAlerts(org, groupName, dateStr, policies, opts = {}) {
     const p = normalizePolicies(policies || org?.alerts).attendance;
     const nt = orgTopic(org), oid = orgIdOf(org);
     if (!nt || !dateStr) return [];
@@ -692,27 +728,36 @@
       ? org.groups.filter(g => g && typeof g.n === 'string' && g.n)
       : [{ n: '', t: Array.isArray(org?.teachers) ? org.teachers : [] }];
     const targets = groupName ? allGroups.filter(g => g.n === groupName) : allGroups;
-    const out = [];
+    const prefix = groupName
+      ? `${orgPrefix(oid)}-${POLICY_TAG.attendance}-${dateStr}-${nameKey(groupName)}-`
+      : `${orgPrefix(oid)}-${POLICY_TAG.attendance}-${dateStr}-`;
+    const base = [];
+    const addRoleStep = (gKey, gTeachers, role, idx) => {
+      if (role === 'teacher') {
+        const tList = gTeachers.length ? gTeachers : [''];
+        for (const teacherName of tList) {
+          const tp = topicFor(nt, 'teacher', teacherName);
+          if (!tp) continue;
+          const tTag = teacherName ? nameKey(teacherName) : 't';
+          base.push({ tp, sid: stepSid(oid, 'attendance', `${dateStr}-${gKey}-${tTag}`, idx) });
+        }
+      } else {
+        const tp = topicFor(nt, role, '');
+        if (tp) base.push({ tp, sid: stepSid(oid, 'attendance', `${dateStr}-${gKey}`, idx) });
+      }
+    };
     for (const g of targets) {
       const gKey = g.n ? nameKey(g.n) : 'all';
       const gTeachers = Array.isArray(g.t) && g.t.length ? g.t : (Array.isArray(org?.teachers) ? org.teachers : []);
-      p.steps.forEach((step, idx) => {
-        if (step.role === 'teacher') {
-          const tList = gTeachers.length ? gTeachers : [''];
-          for (const teacherName of tList) {
-            const tp = topicFor(nt, 'teacher', teacherName);
-            if (!tp) continue;
-            const tTag = teacherName ? nameKey(teacherName) : 't';
-            out.push({ tp, sid: stepSid(oid, 'attendance', `${dateStr}-${gKey}-${tTag}`, idx), del: 1 });
-          }
-        } else {
-          const tp = topicFor(nt, step.role, '');
-          if (!tp) return;
-          out.push({ tp, sid: stepSid(oid, 'attendance', `${dateStr}-${gKey}`, idx), del: 1 });
+      if (opts && opts.all) {
+        for (let idx = 0; idx < MAX_STEPS; idx++) {
+          for (const role of ROLES) addRoleStep(gKey, gTeachers, role, idx);
         }
-      });
+      } else {
+        p.steps.forEach((step, idx) => addRoleStep(gKey, gTeachers, step.role, idx));
+      }
     }
-    return out;
+    return collectCancelDeletes(base, opts?.armed, prefix);
   }
 
   function hasFired(fired, key) {

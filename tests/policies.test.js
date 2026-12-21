@@ -421,3 +421,45 @@ test('no duplicate when a live board is also open: dead-man switch and live-boar
   const liveDedup = POL.evaluateEscalations({ org: ORG_A, trips: [trip], locs: [loc], attendance: { date: '2026-05-10', completedGroups: [] }, now: evalTime, armedSids });
   assert.equal(liveDedup.due.filter(a => a.policy === 'stale_gps' || a.policy === 'attendance').length, 0);
 });
+
+test('generic cancel helpers delete orphaned alerts after policy steps are edited or disabled', () => {
+  const broker = makeFakeNtfyBroker();
+  const t0 = atTime(2026, 5, 10, 8, 0);
+  const trip = { id: 'orphan1', by: 'רינה', grp: 'חצב', dest: 'הפארק', kids: 10, staff: 2, start: t0, r: t0 + 120 * 60000, status: 'out', back: null };
+
+  // Arm with 3-step policies
+  const oldPol = POL.defaultPolicies();
+  oldPol.late_return.steps = [
+    { role: 'teacher', after: 10, channels: ['ntfy'] },
+    { role: 'manager', after: 20, channels: ['ntfy'] },
+    { role: 'officer', after: 30, channels: ['ntfy'] },
+  ];
+  const armedLate = POL.planTripLateAlerts(ORG_A, trip, oldPol, t0);
+  const armedGps = POL.planStaleGpsDeadman(ORG_A, trip, t0, oldPol, t0);
+  const armedAtt = POL.planAttendanceSchedule(ORG_A, oldPol, t0, { days: 1 });
+  broker.apply([...armedLate, ...armedGps, ...armedAtt], t0);
+  assert.ok(broker.pending.size >= 8);
+
+  // Now shrink/disable policies
+  const shrunkPol = POL.defaultPolicies();
+  shrunkPol.late_return.enabled = false;
+  shrunkPol.late_return.steps = [{ role: 'teacher', after: 15, channels: ['ntfy'] }];
+  shrunkPol.stale_gps.enabled = false;
+  shrunkPol.stale_gps.steps = [{ role: 'teacher', after: 10, channels: ['ntfy'] }];
+  shrunkPol.attendance.enabled = false;
+  shrunkPol.attendance.steps = [{ role: 'manager', after: 0, channels: ['ntfy'] }];
+
+  const armedList = [...armedLate, ...armedGps, ...armedAtt].map(a => ({ sid: a.sid, tp: a.tp }));
+  const dels = [
+    ...POL.cancelTripLateAlerts(ORG_A, trip, shrunkPol, { all: true, armed: armedList }),
+    ...POL.cancelStaleGpsDeadman(ORG_A, trip, shrunkPol, { all: true, armed: armedList }),
+    ...POL.cancelAttendanceAlerts(ORG_A, '', '2026-05-10', shrunkPol, { all: true, armed: armedList }),
+  ];
+  broker.apply(dels, atTime(2026, 5, 10, 8, 5));
+  assert.equal(broker.pending.size, 0, 'all previously armed alerts deleted even after policy shrink/disable');
+
+  // Default unnamed group skipped when completedByDate contains ''
+  const singleOrg = { oid: 'orgsingle1', name: 'גן אחד', nt: 'single-nt', groups: [], teachers: ['רינה'] };
+  const skipped = POL.planAttendanceSchedule(singleOrg, null, t0, { days: 1, completedByDate: { '2026-05-10': [''] } });
+  assert.equal(skipped.length, 0, 'completed unnamed default group is not re-armed');
+});
