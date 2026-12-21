@@ -656,6 +656,21 @@ export async function resetDevData(log) {
       log?.('firestore', `${spec.name}: בוטלו ${canceledTrips} טיולים פעילים`);
     }
 
+    // 1b. Age closed trips from the last 24h past the live board's KEEP_H window (allowed by okMove: only 'at' changes)
+    // so closed short-return (fewer_children) warnings clear from live boards while keeping immutable history intact.
+    const boardSince = now - 24 * 3600000;
+    const recentSnap = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('at', '>=', boardSince)));
+    let clearedClosed = 0;
+    for (const tDoc of recentSnap.docs) {
+      const td = tDoc.data();
+      if (td.status === 'out') continue;
+      await F.updateDoc(tDoc.ref, { at: now - 25 * 3600000 });
+      clearedClosed++;
+    }
+    if (clearedClosed) {
+      log?.('firestore', `${spec.name}: נוקו ${clearedClosed} טיולים סגורים מהלוח החי`);
+    }
+
     // 2. Delete active GPS locs (preserving locs for trips kept open on alert-cancel failure)
     const locsSnap = await F.getDocs(F.collection(db, 'orgs', oid, 'locs'));
     let deletedLocs = 0;
