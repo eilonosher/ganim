@@ -392,7 +392,7 @@ test('QA items 1, 2, 7, 11: restore active trip after refresh, block duplicate t
   // Manager dashboard backRow must NOT say "חזרו כל 10 הילדים"
   await M2.locator('[data-tab="dash"]').tap();
   await screenIs(M2, 'dash');
-  await until(async () => (await M2.textContent('#app')).includes('חזרו 12 ילדים'), 'manager board shows real over-count');
+  await until(async () => /חזרו 12.*10/.test(await M2.textContent('#app')), 'manager board shows real over-count');
   assert.ok(!(await M2.textContent('#app')).includes('חזרו כל 10 הילדים'), 'board must not normalize over-count to all returned');
 
   await M2.ctx.close(); await R.ctx.close(); await D.ctx.close();
