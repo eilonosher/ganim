@@ -634,11 +634,14 @@ async function finishJoin() {
       if (o !== oid) { setMe(null); LS.set('extraTeachers', []); LS.set('lastDone', null); LS.set('showDone', null); }
       // her own code: she is that teacher, no picking a name
       if (n) { setMe(n); store.set('myCode', n); } else store.del('myCode');
-      if (!getTrip(o)) {
-        const open = await f.myOpenTrip?.(o).catch(() => null);
+      const curTrip = getTrip(o);
+      if (!curTrip || DEV_SLOT) {
+        const open = await f.myOpenTrip?.(o).catch(() => undefined);
         if (open) {
           LS.set('trip', { id: open.id, oid: o, start: open.start, dest: open.dest, kids: open.kids, staff: open.staff, eta: open.eta || null, by: open.by, ...(open.grp ? { grp: open.grp, age: open.age || '' } : {}) });
           if (!me() && open.by) setMe(open.by);
+        } else if (open === null && curTrip && DEV_SLOT) {
+          LS.set('trip', null);
         }
       }
       setOrg(o, 'teacher');
