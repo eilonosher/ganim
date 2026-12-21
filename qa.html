@@ -523,7 +523,7 @@ function initQa(envInfo) {
     const frame = document.createElement('iframe');
     frame.name = `qa-device-${idx + 1}`;
     frame.title = `מכשיר ${idx + 1}`;
-    frame.allow = 'geolocation';
+    frame.allow = "geolocation 'none'";
     ph.appendChild(frame);
 
     col.append(head, ph);
