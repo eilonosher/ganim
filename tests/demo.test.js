@@ -150,6 +150,8 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   await p.keyboard.press('ArrowLeft');
   const care = await slide();
   for (const x of [/תחזוקה חודשית/, /כולל מינוי אחראי מערכת/, /30 ₪[\s\S]*לכל גן, בחודש/, /30 גנים[\s\S]*900 ₪[\s\S]*לחודש/, /לפני מע"מ/]) assert.match(care, x);
+  await p.keyboard.press('ArrowLeft');
+  assert.match(await slide(), /לוח זמנים[\s\S]*מערכת וובית[\s\S]*שבועיים[\s\S]*אפליקציה בחנויות[\s\S]*6–8 שבועות/);
   assert.equal(await p.locator('#pNext').isDisabled(), true);
   await p.click('#pX');
   assert.equal(await p.locator('#price').isVisible(), false);
