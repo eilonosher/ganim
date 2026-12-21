@@ -27,20 +27,11 @@ service cloud.firestore {
     function num(v, a, b) { return v is int && v >= a && v <= b; }
     function ms(v) { return v is int && v > 1577836800000 && v < 4102444800000; }
     function okLogo(v) { return v is string && (v == '' || (v.size() <= 65536 && v.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$'))); }
-    function okStep(st, i) {
-      return st.size() <= i || (st[i] is map
-        && st[i].keys().hasOnly(['role', 'after', 'channels'])
-        && st[i].role in ['teacher', 'manager', 'officer']
-        && num(st[i].after, 0, 1440)
-        && st[i].channels is list && st[i].channels.size() >= 1 && st[i].channels.size() <= 2
-        && st[i].channels.hasOnly(['ntfy', 'browser']));
-    }
     function okAlertRule(r, hasAt, hasThreshold) {
       return r is map
         && r.keys().hasOnly(['enabled', 'steps', 'at', 'threshold', 'pingCooldown'])
         && r.enabled is bool
         && r.steps is list && r.steps.size() <= 5
-        && okStep(r.steps, 0) && okStep(r.steps, 1) && okStep(r.steps, 2) && okStep(r.steps, 3) && okStep(r.steps, 4)
         && (!('at' in r) || (hasAt && r.at is string && r.at.matches('([01][0-9]|2[0-3]):[0-5][0-9]')))
         && (!('threshold' in r) || (hasThreshold && num(r.threshold, 1, 240)))
         && (!('pingCooldown' in r) || (hasThreshold && num(r.pingCooldown, 1, 120)));
