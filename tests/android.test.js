@@ -58,6 +58,9 @@ async function openPhone(url = BASE, { androidBridge = false } = {}) {
         requestPermissions() {
           window.__androidCalls.push({ fn: 'requestPermissions' });
         },
+        saveFile(name, mime, content) {
+          window.__androidCalls.push({ fn: 'saveFile', data: { name, mime, content } });
+        },
         getStatus() { return window.__androidStatus; },
         isTracking() { return window.__androidTracking; },
       };
@@ -173,6 +176,15 @@ test('Android APK bridge: starts only on trip, writes orgs/{oid}/locs/{tripId} v
   // (c) Teacher cannot read locs
   const readRes = await fetch(restLocUrl(s), { headers: { Authorization: `Bearer ${s.idToken}` } });
   assert.equal(readRes.status, 403, 'teacher cannot read locs');
+
+  // Calendar reminder (.ics) delegates to native saveFile inside the Android WebView
+  await T.tap('#cal');
+  const calCall = await until(async () => {
+    const calls = await T.evaluate(() => window.__androidCalls);
+    return calls.find(c => c.fn === 'saveFile') || null;
+  }, 'GanimAndroid.saveFile called for calendar reminder');
+  assert.equal(calCall.data.name, 'tizkoret-tiyul.ics');
+  assert.match(calCall.data.content, /BEGIN:VCALENDAR/);
 
   // 6. Teacher marks return -> stopTrip({ drop: true }) called immediately, loc deleted, post-return writes blocked
   await T.tap('#back');

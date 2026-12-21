@@ -378,6 +378,13 @@ window.addEventListener('online', () => {
 });
 
 const remindAt = t => t.eta || t.start + (cfg?.remind || 120) * 60000;
+function saveFile(name, mime, txt) {
+  if (nativeGeo()?.saveFile) { try { nativeGeo().saveFile(name, mime, txt); return; } catch {} }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: mime }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function icsFile(t) {
   const f = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const at = Math.max(remindAt(t), Date.now() + 2 * 60000), url = appLink();
@@ -389,10 +396,7 @@ function icsFile(t) {
     `SUMMARY:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, `DESCRIPTION:${e('חזרתם? לסמן "חזרנו לגן" באפליקציה: ' + url)}`, `URL:${url}`,
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, 'TRIGGER:PT0M', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar;charset=utf-8' }));
-  a.download = 'tizkoret-tiyul.ics';
-  document.body.appendChild(a); a.click(); a.remove();
+  saveFile('tizkoret-tiyul.ics', 'text/calendar;charset=utf-8', txt);
 }
 function showBrowserNotif(title, body, tag = 'trip') {
   if (DEMO || !('Notification' in window) || Notification.permission !== 'granted') return;
@@ -1813,10 +1817,7 @@ const dayOf = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', m
 function csvDownload(list, m, withPlace = false) {
   const head = [...(withPlace ? ['מקום'] : []), 'תאריך', 'גן', 'גיל', 'גננת', 'יעד', 'ילדים שיצאו', 'ילדים שחזרו', 'אנשי צוות', 'שעת יציאה', 'שעת חזרה', 'חזרה מתוכננת', 'באיחור', 'מצב'];
   const lines = [head, ...list.map(t => [...(withPlace ? [t.place] : []), dayOf(t.start), t.grp, t.age, t.by, t.dest, t.kids, t.back ?? '', t.staff, hhmm(t.start), t.status === 'back' ? hhmm(t.at) : '', hhmm(t.r), isLate(t) ? 'כן' : 'לא', t.status === 'back' ? 'חזרו' : 'בחוץ'])];
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-  a.download = `tiyulim-${m}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
+  saveFile(`tiyulim-${m}.csv`, 'text/csv;charset=utf-8', '\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n'));
 }
 // a month in numbers: totals, trips per gan, the usual destinations, and which weekdays they go out
 function bars(rows) {

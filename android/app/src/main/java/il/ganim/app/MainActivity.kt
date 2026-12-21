@@ -19,7 +19,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -232,6 +234,35 @@ class MainActivity : AppCompatActivity() {
                 val missing = neededPermissions()
                 if (missing.isNotEmpty()) {
                     permissionLauncher.launch(missing)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun saveFile(name: String, mime: String, content: String) {
+            runIfTrustedOrigin {
+                val safeName = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "export.txt" }
+                val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+                try {
+                    val dir = File(cacheDir, "exports").apply { mkdirs() }
+                    val file = File(dir, safeName)
+                    file.writeText(content, Charsets.UTF_8)
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", file)
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, cleanMime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try {
+                        startActivity(viewIntent)
+                    } catch (_: Exception) {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = cleanMime
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, safeName))
+                    }
+                } catch (_: Exception) {
                 }
             }
         }
