@@ -311,8 +311,11 @@ class TripLocationService : Service() {
         if (now - lastSentAtMs < LocationThrottle.DEFAULT_INTERVAL_MS) return
         if (now - lastStatusCheckMs < LocationThrottle.DEFAULT_INTERVAL_MS) return
         lastStatusCheckMs = now
+        val checkGen = generation.get()
         when (client.checkTripStatus(s)) {
-            TripRemoteStatus.ENDED, TripRemoteStatus.FORBIDDEN -> stopCleanly(dropLoc = true)
+            TripRemoteStatus.ENDED, TripRemoteStatus.FORBIDDEN -> {
+                if (generation.get() == checkGen) stopCleanly(dropLoc = true)
+            }
             else -> {}
         }
     }
@@ -347,9 +350,10 @@ class TripLocationService : Service() {
                     s
                 }
                 // If the trip was ended or the teacher was disconnected, stop automatically.
+                val checkGen = generation.get()
                 when (client.checkTripStatus(activeSession)) {
                     TripRemoteStatus.ENDED, TripRemoteStatus.FORBIDDEN -> {
-                        stopCleanly(dropLoc = true)
+                        if (generation.get() == checkGen) stopCleanly(dropLoc = true)
                     }
                     else -> scheduleBackoff(now)
                 }
