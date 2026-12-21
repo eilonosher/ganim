@@ -6,16 +6,29 @@ import { resolveEnv } from './env-config.js';
 const B = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const env = resolveEnv();
 export const isProd = env.isProd;
+export const devSlot = (() => {
+  if (isProd) return '';
+  try {
+    const s = new URLSearchParams(location.search).get('devslot') || '';
+    return /^[a-z0-9_-]{1,24}$/i.test(s) ? s : '';
+  } catch { return ''; }
+})();
 
 let A, F, auth, db, emu = false;
 export async function init() {
   if (db) return;
   const [{ initializeApp }, a, f] = await Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]);
   A = a; F = f;
-  const app = initializeApp(env.firebase);
-  auth = A.getAuth(app);
-  // trips reported without signal are kept on the phone and sent when it comes back
-  try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
+  // In DEV multi-device QA (?devslot=...), isolate Auth & Firestore in memory per frame/window so multiple users run side by side.
+  const app = devSlot ? initializeApp(env.firebase, 'devqa-' + devSlot) : initializeApp(env.firebase);
+  if (devSlot) {
+    try { auth = A.initializeAuth(app, { persistence: A.inMemoryPersistence }); } catch { auth = A.getAuth(app); }
+    try { db = F.initializeFirestore(app, { localCache: F.memoryLocalCache() }); } catch { db = F.getFirestore(app); }
+  } else {
+    auth = A.getAuth(app);
+    // trips reported without signal are kept on the phone and sent when it comes back
+    try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
+  }
   if (env.emulators) {
     emu = true;
     A.connectAuthEmulator(auth, env.emulators.authUrl, { disableWarnings: true });

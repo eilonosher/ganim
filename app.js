@@ -30,13 +30,24 @@ const color = s => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLO
 const mem = {};
 // the live demo (demo.html): three phones on one page, each with its own storage, and a made-up database
 const DEMO = (() => { try { const d = new URLSearchParams(location.search).get('demo'); return /^[kmt]$/.test(d) && window.top !== window && top.ganimDemo ? d : ''; } catch { return ''; } })();
-const NS = DEMO ? 'demo-' + DEMO + ':' : '';
+// DEV-only multi-device QA (?devslot=...&devuser=...): isolated in-memory storage & auth per frame/window; never active on PROD hosts
+const PROD_HOSTS = ['ganim-app.web.app', 'ganim-app.firebaseapp.com', 'gan-tiyulim-db.web.app', 'gan-tiyulim-db.firebaseapp.com'];
+const DEV_SLOT = (() => {
+  if (DEMO || PROD_HOSTS.includes(location.hostname.toLowerCase())) return '';
+  try { const s = new URLSearchParams(location.search).get('devslot') || ''; return /^[a-z0-9_-]{1,24}$/i.test(s) ? s : ''; } catch { return ''; }
+})();
+const DEV_USER = (() => {
+  if (!DEV_SLOT) return '';
+  try { const u = new URLSearchParams(location.search).get('devuser') || ''; return /^[a-z0-9_-]{1,32}$/i.test(u) ? u : ''; } catch { return ''; }
+})();
+let devBooting = !!(DEV_SLOT && DEV_USER);
+const NS = DEMO ? 'demo-' + DEMO + ':' : DEV_SLOT ? 'devqa-' + DEV_SLOT + ':' : '';
 // the demo shows a daycare's groups, a real place may call them gans
 const GW = DEMO ? {sec: 'המעון והקבוצות', many: 'הקבוצות במעון', sub: 'לא חובה. שם הקבוצה והגיל', name: 'שם הקבוצה, למשל: בוגרים', add: 'הוספת קבוצה', pick: 'ליד כל גננת בוחרים את הקבוצה שלה', of: 'הקבוצה של', which: 'איזו קבוצה?', ask: 'מה שם הקבוצה?', out: 'איזו קבוצה יוצאת?'} : {sec: 'המעון והגנים', many: 'הגנים במעון', sub: 'לא חובה. שם הגן והגיל', name: 'שם הגן, למשל: גן חצב', add: 'הוספת גן', pick: 'ליד כל גננת בוחרים את הגן שלה', of: 'הגן של', which: 'איזה גן?', ask: 'מה שם הגן?', out: 'איזה גן יוצא?'};
 const store = {
-  get(k) { try { const v = localStorage.getItem(NS + k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
-  set(k, v) { mem[k] = v; try { localStorage.setItem(NS + k, v); } catch { /* blocked or full */ } },
-  del(k) { delete mem[k]; try { localStorage.removeItem(NS + k); } catch { /* blocked */ } },
+  get(k) { if (!DEV_SLOT) try { const v = localStorage.getItem(NS + k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
+  set(k, v) { mem[k] = v; if (!DEV_SLOT) try { localStorage.setItem(NS + k, v); } catch { /* blocked or full */ } },
+  del(k) { delete mem[k]; if (!DEV_SLOT) try { localStorage.removeItem(NS + k); } catch { /* blocked */ } },
 };
 const LS = { get: k => { try { return JSON.parse(store.get(k)); } catch { return null; } }, set: (k, v) => v == null ? store.del(k) : store.set(k, JSON.stringify(v)) };
 
@@ -323,7 +334,7 @@ function clearAttCache(id) {
   clearAttQueue(id);
   const pfx = 'att:' + id + ':';
   for (const k of Object.keys(mem)) if (k.startsWith(pfx)) delete mem[k];
-  try {
+  if (!DEV_SLOT) try {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(NS + pfx)) keys.push(k); }
     keys.forEach(k => localStorage.removeItem(k));
@@ -334,7 +345,7 @@ function clearAllAttCaches() {
   for (const k of Object.keys(mem)) {
     if (k.startsWith('rosters:') || k.startsWith('att:')) delete mem[k];
   }
-  try {
+  if (!DEV_SLOT) try {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -585,10 +596,10 @@ const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x
 function takeLink(h = location.hash) {
   const j = hashArg('j', h), m = hashArg('m', h), v = hashArg('v', h), [o, key] = (j || m || v).split('.');
   if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{8,64}$/.test(key)) {
-    if ((j || m || v) && h === location.hash) { try { history.replaceState(null, '', location.pathname + (DEMO ? location.search : '')); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
+    if ((j || m || v) && h === location.hash) { try { history.replaceState(null, '', location.pathname + (DEMO || DEV_SLOT ? location.search : '')); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
     return false;
   }
-  try { history.replaceState(null, '', location.pathname + (DEMO ? location.search : '')); } catch { /* ignore */ }
+  try { history.replaceState(null, '', location.pathname + (DEMO || DEV_SLOT ? location.search : '')); } catch { /* ignore */ }
   if (j) { store.set('pendingJ', o + '.' + key); store.set('joinLink', appLink() + '#j=' + o + '.' + key); }
   else if (v) { store.set('pendingV', o + '.' + key); setRole('viewer'); }
   else { store.set('pendingM', o + '.' + key); setRole('manager'); }
@@ -1124,6 +1135,7 @@ const strip = (theme, icon, title, sub) => `<section class="strip ${theme}" role
 // ---------- screens ----------
 let screen = null, mtab = 'dash', fresh = false, attGrp = '';
 function route() {
+  if (devBooting) return 'loading';
   if (store.get('pendingJ') || joinErr) return 'joining';
   if (role() === 'manager') {
     if (!fb) return 'loading';
@@ -2672,14 +2684,43 @@ function histScreen() {
   load();
 }
 
+async function devAutoSignIn(f) {
+  if (!DEV_SLOT || !DEV_USER || f.isProd) { devBooting = false; return; }
+  try {
+    const mod = await import('./dev-qa-personas.js');
+    if (!mod.isDevQaAllowed()) { devBooting = false; return; }
+    const p = mod.getPersona(DEV_USER);
+    if (!p) { devBooting = false; return; }
+    if (p.kind === 'officer') {
+      await f.signIn(p.email, p.password);
+      setRole('viewer');
+    } else if (p.kind === 'manager') {
+      await f.signIn(p.email, p.password);
+      const mine = await f.myOrgs().catch(() => []);
+      const found = mine.find(x => x.oid === p.oid);
+      if (found) LS.set('org:' + p.oid, found);
+      setOrg(p.oid, 'manager');
+      mtab = 'dash';
+    } else if (p.kind === 'teacher') {
+      store.set('pendingJ', p.oid + '.' + p.code);
+      store.set('joinLink', appLink() + '#j=' + p.oid + '.' + p.code);
+    }
+  } catch {
+    joinErr = 'משתמש הבדיקה לא נמצא בסביבת DEV. יש להריץ seed:dev ואז לרענן';
+  } finally {
+    devBooting = false;
+  }
+}
+
 // ---------- start ----------
 takeLink();
 render();
-fbReady.then(async () => {
+fbReady.then(async f => {
+  if (DEV_SLOT && DEV_USER) await devAutoSignIn(f);
   await finishJoin();
   watch(); fbFlush(); attFlush(); flushAlerts(); pushRefresh();
   if (!['home', 'trip', 'welcome'].includes(screen) || route() !== screen) render();
-}, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
+}, () => { devBooting = false; if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
 document.addEventListener('visibilitychange', () => {
@@ -2693,4 +2734,4 @@ document.addEventListener('visibilitychange', () => {
     }
   }
 });
-if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!DEMO && !DEV_SLOT && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

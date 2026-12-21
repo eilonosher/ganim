@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>מסך בדיקה — 3 מכשירים (DEV)</title>
+<link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
+<style>
+:root {
+  --bg: #f3f5fb;
+  --surface: #ffffff;
+  --ink: #111827;
+  --muted: #5b6476;
+  --border: #dfe4f0;
+  --brand: #0e7490;
+  --brand-soft: #e0f2fe;
+  --officer-bg: #ede9fe;
+  --officer-ink: #5b21b6;
+  --manager-bg: #ccfbf1;
+  --manager-ink: #115e59;
+  --teacher-bg: #fef3c7;
+  --teacher-ink: #92400e;
+  --warn-bg: #fff7ed;
+  --warn-border: #fb923c;
+  --warn-ink: #9a3412;
+  --danger-bg: #fef2f2;
+  --danger-border: #f87171;
+  --danger-ink: #991b1b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  display: flex;
+  flex-direction: column;
+  font-family: 'Rubik', system-ui, -apple-system, sans-serif;
+  background: linear-gradient(180deg, #eef2fa 0%, #e5ebf6 100%);
+  color: var(--ink);
+}
+header.bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .05);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--brand);
+  white-space: nowrap;
+}
+.env-pill {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-ink);
+  white-space: nowrap;
+}
+.spacer { flex: 1; }
+.seg {
+  display: inline-flex;
+  background: #edf1f8;
+  border-radius: 12px;
+  padding: 3px;
+  gap: 3px;
+}
+.seg button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 9px;
+  padding: 7px 12px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg button.on {
+  background: var(--surface);
+  color: var(--brand);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .1);
+}
+.hdr-btn {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hdr-btn:hover { background: #f8fafc; }
+.hdr-btn.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.hdr-btn.primary:hover { filter: brightness(.95); }
+.hdr-btn[hidden] { display: none; }
+
+.subbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 7px 18px;
+  background: #f8fafd;
+  border-bottom: 1px solid var(--border);
+}
+.subbar .lbl-sm {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-inline-end: 4px;
+}
+.preset-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.preset-btn:hover { border-color: var(--brand); color: var(--brand); }
+.preset-btn.on {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+#splitTabs {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 18px;
+  background: #edf2fa;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+body.mode-split #splitTabs { display: flex; }
+.split-tab {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 7px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.split-tab.on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+#stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow: hidden;
+  padding: 12px 16px;
+}
+#row {
+  display: flex;
+  gap: 32px;
+  transform-origin: top center;
+  align-items: flex-start;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 390px;
+}
+.col-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 6px 8px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .06);
+}
+.role-pill {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.role-pill.officer { background: var(--officer-bg); color: var(--officer-ink); }
+.role-pill.manager { background: var(--manager-bg); color: var(--manager-ink); }
+.role-pill.teacher { background: var(--teacher-bg); color: var(--teacher-ink); }
+
+.user-select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 5px 8px;
+  background: #f8fafc;
+  color: var(--ink);
+  cursor: pointer;
+}
+.icon-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 5px 8px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.icon-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+
+.ph {
+  position: relative;
+  width: 390px;
+  height: 760px;
+  border-radius: 32px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 9px #1f2937, 0 18px 36px rgba(15, 23, 42, .22);
+}
+.ph iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #fff;
+}
+
+/* Split / Single-device mode */
+body.mode-split .col:not(.focused) { display: none; }
+body.mode-split.split-wide #stage { align-items: stretch; }
+body.mode-split.split-wide #row {
+  width: 100%;
+  height: 100%;
+  transform: none !important;
+  justify-content: center;
+}
+body.mode-split.split-wide .col.focused {
+  width: min(1160px, 100%);
+  height: 100%;
+}
+body.mode-split.split-wide .col.focused .ph {
+  width: 100%;
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--border), 0 14px 32px rgba(15, 23, 42, .14);
+}
+
+/* Blocked (PROD) screen */
+#prodBlocked {
+  max-width: 520px;
+  margin: 60px auto;
+  background: var(--danger-bg);
+  border: 2px solid var(--danger-border);
+  color: var(--danger-ink);
+  border-radius: 20px;
+  padding: 28px 24px;
+  text-align: center;
+  box-shadow: 0 12px 28px rgba(153, 27, 27, .12);
+}
+#prodBlocked h1 { margin: 0 0 10px; font-size: 22px; }
+#prodBlocked p { margin: 0 0 14px; font-size: 15px; line-height: 1.55; }
+#prodBlocked a {
+  display: inline-block;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+}
+#prodBlocked[hidden], #qaApp[hidden] { display: none; }
+#qaApp {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+</style>
+</head>
+<body>
+<section id="prodBlocked" hidden role="alert">
+  <h1>מסך הבדיקה חסום בסביבת ייצור (PROD)</h1>
+  <p>מסך שלושת המכשירים זמין רק בסביבת הפיתוח (<strong>DEV</strong>) או באמולטור מקומי, כדי שלעולם לא ייגע בנתוני אמת.</p>
+  <a href="./">חזרה לאפליקציה</a>
+</section>
+
+<div id="qaApp" hidden>
+  <header class="bar">
+    <div class="brand">
+      <h1>מסך בדיקה — 3 מכשירים</h1>
+      <span id="envPill" class="env-pill">DEV</span>
+    </div>
+    <div class="seg" role="group" aria-label="תצוגת מכשירים">
+      <button type="button" id="modeParallel" class="on">3 מכשירים במקביל</button>
+      <button type="button" id="modeSplit">פיצול / מכשיר בודד</button>
+    </div>
+    <button type="button" id="splitWideToggle" class="hdr-btn" hidden>תצוגת מסך רחב</button>
+    <div class="spacer"></div>
+    <button type="button" id="popoutAll" class="hdr-btn">פתח הכל בנפרד ↗</button>
+    <button type="button" id="reloadAll" class="hdr-btn primary">רענן הכל ↻</button>
+  </header>
+
+  <div class="subbar" id="presetsBar">
+    <span class="lbl-sm">תרחישים מהירים:</span>
+  </div>
+
+  <nav id="splitTabs" aria-label="בחירת מכשיר ממוקד"></nav>
+
+  <main id="stage">
+    <div id="row"></div>
+  </main>
+</div>
+
+<script type="module">
+import { resolveEnv } from './env-config.js';
+import {
+  DEV_QA_PERSONAS,
+  DEV_QA_DEFAULT_SLOTS,
+  DEV_QA_PRESETS,
+  getPersona,
+  isDevQaAllowed,
+} from './dev-qa-personas.js';
+
+const env = resolveEnv();
+const prodBlocked = document.getElementById('prodBlocked');
+const qaApp = document.getElementById('qaApp');
+
+if (env.isProd || !isDevQaAllowed()) {
+  prodBlocked.hidden = false;
+  qaApp.hidden = true;
+} else {
+  qaApp.hidden = false;
+  initQa(env);
+}
+
+function initQa(envInfo) {
+  document.getElementById('envPill').textContent = `${envInfo.label} · ${envInfo.firebase.projectId}`;
+
+  const params = new URLSearchParams(location.search);
+  const validId = (id, fallback) => (getPersona(id) ? id : fallback);
+  const state = {
+    slots: [
+      validId(params.get('u1'), DEV_QA_DEFAULT_SLOTS[0]),
+      validId(params.get('u2'), DEV_QA_DEFAULT_SLOTS[1]),
+      validId(params.get('u3'), DEV_QA_DEFAULT_SLOTS[2]),
+    ],
+    mode: params.get('mode') === 'split' ? 'split' : 'parallel',
+    focus: [0, 1, 2].includes(Number(params.get('focus')) - 1) ? Number(params.get('focus')) - 1 : 0,
+    wide: params.get('wide') === '1',
+  };
+
+  const row = document.getElementById('row');
+  const stage = document.getElementById('stage');
+  const presetsBar = document.getElementById('presetsBar');
+  const splitTabs = document.getElementById('splitTabs');
+  const modeParallelBtn = document.getElementById('modeParallel');
+  const modeSplitBtn = document.getElementById('modeSplit');
+  const splitWideBtn = document.getElementById('splitWideToggle');
+
+  const groups = [];
+  for (const p of DEV_QA_PERSONAS) {
+    let g = groups.find(x => x.name === p.group);
+    if (!g) { g = { name: p.group, items: [] }; groups.push(g); }
+    g.items.push(p);
+  }
+
+  const slotUrl = (slotIdx, personaId, prefix = 'qa') =>
+    `./?devslot=${encodeURIComponent(prefix + (slotIdx + 1))}&devuser=${encodeURIComponent(personaId)}`;
+
+  function syncUrl() {
+    const q = new URLSearchParams();
+    q.set('u1', state.slots[0]);
+    q.set('u2', state.slots[1]);
+    q.set('u3', state.slots[2]);
+    if (state.mode === 'split') {
+      q.set('mode', 'split');
+      q.set('focus', String(state.focus + 1));
+      if (state.wide) q.set('wide', '1');
+    }
+    try { history.replaceState(null, '', `${location.pathname}?${q.toString()}`); } catch { /* ignore */ }
+  }
+
+  // Build presets bar
+  const presetButtons = DEV_QA_PRESETS.map(preset => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-btn';
+    btn.dataset.preset = preset.id;
+    btn.textContent = preset.label;
+    btn.onclick = () => {
+      preset.slots.forEach((pid, idx) => setSlotPersona(idx, pid));
+      updatePresetHighlight();
+      syncUrl();
+    };
+    presetsBar.appendChild(btn);
+    return { preset, btn };
+  });
+
+  function updatePresetHighlight() {
+    for (const { preset, btn } of presetButtons) {
+      const match = preset.slots.every((pid, idx) => state.slots[idx] === pid);
+      btn.classList.toggle('on', match);
+    }
+  }
+
+  // Build 3 persistent device columns
+  const cols = [0, 1, 2].map(idx => {
+    const col = document.createElement('section');
+    col.className = 'col';
+    col.dataset.slot = String(idx + 1);
+
+    const head = document.createElement('div');
+    head.className = 'col-head';
+
+    const pill = document.createElement('span');
+    pill.className = 'role-pill';
+
+    const sel = document.createElement('select');
+    sel.className = 'user-select';
+    sel.setAttribute('aria-label', `בחירת משתמש למכשיר ${idx + 1}`);
+    for (const g of groups) {
+      const og = document.createElement('optgroup');
+      og.label = g.name;
+      for (const p of g.items) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.label;
+        og.appendChild(opt);
+      }
+      sel.appendChild(og);
+    }
+    sel.onchange = () => {
+      setSlotPersona(idx, sel.value);
+      updatePresetHighlight();
+      syncUrl();
+    };
+
+    const focusBtn = document.createElement('button');
+    focusBtn.type = 'button';
+    focusBtn.className = 'icon-btn btn-focus';
+    focusBtn.onclick = () => {
+      if (state.mode === 'split' && state.focus === idx) {
+        state.mode = 'parallel';
+      } else {
+        state.mode = 'split';
+        state.focus = idx;
+      }
+      applyLayout();
+      syncUrl();
+    };
+
+    const popoutLink = document.createElement('a');
+    popoutLink.className = 'icon-btn btn-popout';
+    popoutLink.target = '_blank';
+    popoutLink.rel = 'noopener';
+    popoutLink.textContent = 'נפרד ↗';
+    popoutLink.title = 'פתח מכשיר זה בחלון/לשונית נפרדת';
+
+    const reloadBtn = document.createElement('button');
+    reloadBtn.type = 'button';
+    reloadBtn.className = 'icon-btn btn-reload';
+    reloadBtn.textContent = '↻';
+    reloadBtn.title = 'רענן מכשיר זה';
+    reloadBtn.onclick = () => reloadSlot(idx);
+
+    head.append(pill, sel, focusBtn, popoutLink, reloadBtn);
+
+    const ph = document.createElement('div');
+    ph.className = 'ph';
+    const frame = document.createElement('iframe');
+    frame.name = `qa-device-${idx + 1}`;
+    frame.title = `מכשיר ${idx + 1}`;
+    frame.allow = 'geolocation';
+    ph.appendChild(frame);
+
+    col.append(head, ph);
+    row.appendChild(col);
+
+    // Tab button for split mode
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'split-tab';
+    tab.dataset.slot = String(idx + 1);
+    tab.onclick = () => {
+      state.focus = idx;
+      applyLayout();
+      syncUrl();
+    };
+    splitTabs.appendChild(tab);
+
+    return { idx, col, pill, sel, focusBtn, popoutLink, frame, tab };
+  });
+
+  function updateSlotChrome(idx) {
+    const c = cols[idx];
+    const p = getPersona(state.slots[idx]);
+    c.sel.value = p.id;
+    c.pill.textContent = p.roleLabel;
+    c.pill.className = `role-pill ${p.kind}`;
+    c.popoutLink.href = slotUrl(idx, p.id, 'solo');
+    c.focusBtn.textContent = state.mode === 'split' && state.focus === idx ? '3 במקביל' : 'התמקד';
+    c.tab.innerHTML = `<span class="role-pill ${p.kind}">${p.roleLabel}</span><span>מכשיר ${idx + 1}: ${p.label}</span>`;
+    c.tab.classList.toggle('on', state.focus === idx);
+  }
+
+  function loadSlot(idx) {
+    const c = cols[idx];
+    c.frame.src = slotUrl(idx, state.slots[idx], 'qa');
+  }
+
+  function reloadSlot(idx) {
+    const c = cols[idx];
+    const base = slotUrl(idx, state.slots[idx], 'qa');
+    c.frame.src = `${base}&_r=${Date.now()}`;
+  }
+
+  function setSlotPersona(idx, personaId) {
+    if (!getPersona(personaId)) return;
+    state.slots[idx] = personaId;
+    updateSlotChrome(idx);
+    loadSlot(idx);
+  }
+
+  function fit() {
+    if (state.mode === 'split' && state.wide) {
+      row.style.transform = '';
+      return;
+    }
+    const availW = Math.max(200, stage.clientWidth - 24);
+    const availH = Math.max(200, stage.clientHeight - 20);
+    const needW = state.mode === 'split' ? 390 : (390 * 3 + 32 * 2);
+    const needH = 760 + 56;
+    const scale = Math.min(1, availW / needW, availH / needH);
+    row.style.transform = scale < 0.995 ? `scale(${scale.toFixed(4)})` : '';
+  }
+
+  function applyLayout() {
+    document.body.classList.toggle('mode-split', state.mode === 'split');
+    document.body.classList.toggle('split-wide', state.mode === 'split' && state.wide);
+    modeParallelBtn.classList.toggle('on', state.mode === 'parallel');
+    modeSplitBtn.classList.toggle('on', state.mode === 'split');
+    splitWideBtn.hidden = state.mode !== 'split';
+    splitWideBtn.textContent = state.wide ? 'תצוגת טלפון' : 'תצוגת מסך רחב';
+    cols.forEach((c, idx) => {
+      c.col.classList.toggle('focused', idx === state.focus);
+      updateSlotChrome(idx);
+    });
+    fit();
+  }
+
+  modeParallelBtn.onclick = () => {
+    state.mode = 'parallel';
+    applyLayout();
+    syncUrl();
+  };
+  modeSplitBtn.onclick = () => {
+    state.mode = 'split';
+    applyLayout();
+    syncUrl();
+  };
+  splitWideBtn.onclick = () => {
+    state.wide = !state.wide;
+    applyLayout();
+    syncUrl();
+  };
+  document.getElementById('reloadAll').onclick = () => {
+    [0, 1, 2].forEach(reloadSlot);
+  };
+  document.getElementById('popoutAll').onclick = () => {
+    [0, 1, 2].forEach(idx => {
+      window.open(slotUrl(idx, state.slots[idx], 'solo'), `ganim-dev-solo-${idx + 1}`, 'noopener');
+    });
+  };
+
+  // Initial mount
+  [0, 1, 2].forEach(idx => {
+    updateSlotChrome(idx);
+    loadSlot(idx);
+  });
+  updatePresetHighlight();
+  applyLayout();
+
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(fit).observe(stage);
+  }
+  window.addEventListener('resize', fit);
+}
+</script>
+</body>
+</html>

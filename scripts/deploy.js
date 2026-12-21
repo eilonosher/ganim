@@ -10,6 +10,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { PROD_PROJECT_ID, DEV_PROJECT_ID, assertNotProduction } = require('./env-guard');
 
+const DEV_ONLY_HOSTING_FILES = ['qa.html', 'dev-qa-personas.js'];
+
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
 const target = args[0];
@@ -83,7 +85,18 @@ try {
     }
     verifyNoDebugApkForProd();
     if (!skipChecks) run('npm', ['test']);
-    run('firebase', ['deploy', '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'prod']);
+    const prodConfigPath = path.join(ROOT, `.firebase-prod-deploy-${process.pid}.tmp.json`);
+    const fbCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8'));
+    fbCfg.hosting = {
+      ...fbCfg.hosting,
+      ignore: [...new Set([...(fbCfg.hosting.ignore || []), ...DEV_ONLY_HOSTING_FILES])],
+    };
+    if (!dryRun) fs.writeFileSync(prodConfigPath, JSON.stringify(fbCfg, null, 2));
+    try {
+      run('firebase', ['deploy', '--config', prodConfigPath, '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'prod']);
+    } finally {
+      if (!dryRun && fs.existsSync(prodConfigPath)) fs.unlinkSync(prodConfigPath);
+    }
     console.log('\nPROD deploy succeeded: https://ganim-app.web.app');
   }
 } catch (err) {
