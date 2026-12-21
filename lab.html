@@ -1191,22 +1191,24 @@ function initLab(envInfo) {
 
   document.getElementById('mRosterForm').onsubmit = async e => {
     e.preventDefault();
+    const oid = mrOrg.value;
+    const grp = mrGrp.value;
+    const lines = mrKids.value.split('\n').map(s => s.trim()).filter(Boolean);
     try {
       const officer = await getSession('officer');
-      const existing = await readRoster(officer, mrOrg.value, mrGrp.value);
+      const existing = await readRoster(officer, oid, grp);
       const existingByName = new Map();
       for (const k of existing?.kids || []) {
         if (!k?.n || !k?.id) continue;
         if (!existingByName.has(k.n)) existingByName.set(k.n, []);
         existingByName.get(k.n).push(k.id);
       }
-      const lines = mrKids.value.split('\n').map(s => s.trim()).filter(Boolean);
       const kids = lines.map((n, i) => {
         const pool = existingByName.get(n);
         const id = pool && pool.length ? pool.shift() : `kman${Date.now().toString(36)}${i}`;
         return { id, n };
       });
-      await saveRealRoster(officer, mrOrg.value, mrGrp.value, kids, 'קב"ט בדיקה (DEV)', addLog);
+      await saveRealRoster(officer, oid, grp, kids, 'קב"ט בדיקה (DEV)', addLog);
     } catch (err) {
       addLog('error', `שמירת רשימת ילדים נכשלה: ${err?.message || err}`);
     }
@@ -1214,12 +1216,15 @@ function initLab(envInfo) {
 
   document.getElementById('mAttForm').onsubmit = async e => {
     e.preventDefault();
+    const oid = maOrg.value;
+    const grp = maGrp.value;
+    const present = Math.max(0, Number(document.getElementById('maPresent').value) || 0);
+    const absent = Math.max(0, Number(document.getElementById('maAbsent').value) || 0);
+    const done = document.getElementById('maDone').checked;
     try {
       const officer = await getSession('officer');
-      const roster = await readRoster(officer, maOrg.value, maGrp.value);
+      const roster = await readRoster(officer, oid, grp);
       const rosterKids = Array.isArray(roster?.kids) ? roster.kids.filter(k => k?.id) : [];
-      const present = Math.max(0, Number(document.getElementById('maPresent').value) || 0);
-      const absent = Math.max(0, Number(document.getElementById('maAbsent').value) || 0);
       const marks = {};
       if (rosterKids.length) {
         const pCount = Math.min(present, rosterKids.length);
@@ -1231,8 +1236,8 @@ function initLab(envInfo) {
         for (let i = 0; i < absent; i++) marks[`km_out_${i}`] = 'out';
       }
       const total = rosterKids.length || (present + absent);
-      await saveRealAttendance(officer, maOrg.value, maGrp.value, marks, total, {
-        done: document.getElementById('maDone').checked,
+      await saveRealAttendance(officer, oid, grp, marks, total, {
+        done,
         by: 'קב"ט בדיקה (DEV)',
       }, addLog);
     } catch (err) {
