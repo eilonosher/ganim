@@ -1,0 +1,44 @@
+{
+  "defaultEnv": "dev",
+  "environments": {
+    "dev": {
+      "env": "dev",
+      "firebaseProjectId": "gan-tiyulim-dev",
+      "applicationId": "il.ganim.app.dev",
+      "applicationIdSuffix": ".dev",
+      "appName": "טיולים (DEV)",
+      "appUrl": "https://ganim-app-dev.web.app",
+      "installPageUrl": "https://ganim-app-dev.web.app/install.html",
+      "buildType": "debug",
+      "allowDebugApk": true,
+      "requireReleaseSigning": false,
+      "apkFileName": "ganim-dev-debug.apk"
+    },
+    "emulator": {
+      "env": "emulator",
+      "firebaseProjectId": "gan-tiyulim-dev",
+      "applicationId": "il.ganim.app.dev",
+      "applicationIdSuffix": ".dev",
+      "appName": "טיולים (LOCAL)",
+      "appUrl": "http://10.0.2.2:8080",
+      "installPageUrl": "http://10.0.2.2:8080/install.html",
+      "buildType": "debug",
+      "allowDebugApk": true,
+      "requireReleaseSigning": false,
+      "apkFileName": "ganim-local-debug.apk"
+    },
+    "prod": {
+      "env": "prod",
+      "firebaseProjectId": "gan-tiyulim-db",
+      "applicationId": "il.ganim.app",
+      "applicationIdSuffix": "",
+      "appName": "טיולים במעון",
+      "appUrl": "https://ganim-app.web.app",
+      "installPageUrl": "https://ganim-app.web.app/install.html",
+      "buildType": "release",
+      "allowDebugApk": false,
+      "requireReleaseSigning": true,
+      "apkFileName": "ganim-release.apk"
+    }
+  }
+}

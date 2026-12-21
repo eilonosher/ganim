@@ -1,0 +1,12 @@
+{
+  "available": false,
+  "env": "dev",
+  "signedType": "none",
+  "allowOnProd": false,
+  "versionName": null,
+  "versionCode": null,
+  "builtAt": null,
+  "sha256": null,
+  "url": null,
+  "notes": "No APK published yet. A clearly labeled debug/test APK is allowed on DEV only; production requires a release-signed artifact."
+}

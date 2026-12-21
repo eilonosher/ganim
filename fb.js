@@ -1,20 +1,25 @@
-// The database: Firebase (Auth + Firestore) on the free plan, project gan-tiyulim-db.
+// The database: Firebase (Auth + Firestore), isolated per environment via env-config.js.
+// DEV / localhost / preview hosts use gan-tiyulim-dev (never production gan-tiyulim-db).
 // The web key is public by design; what anyone may read or write is decided by firestore.rules.
+import { resolveEnv } from './env-config.js';
+
 const B = 'https://www.gstatic.com/firebasejs/10.12.2/';
-const CONF = { apiKey: 'AIzaSyAPYghAqkjQskLZN1Cq_Xl3cBcI6hTEPQg', authDomain: 'gan-tiyulim-db.firebaseapp.com', projectId: 'gan-tiyulim-db', appId: '1:587808049298:web:677216571055820b207e4b' };
+export const env = resolveEnv();
+export const isProd = env.isProd;
+
 let A, F, auth, db, emu = false;
 export async function init() {
   if (db) return;
   const [{ initializeApp }, a, f] = await Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]);
   A = a; F = f;
-  const app = initializeApp(CONF);
+  const app = initializeApp(env.firebase);
   auth = A.getAuth(app);
   // trips reported without signal are kept on the phone and sent when it comes back
   try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
-  if (location.hostname === 'localhost' || location.hostname.startsWith('127.')) {
+  if (env.emulators) {
     emu = true;
-    A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    F.connectFirestoreEmulator(db, '127.0.0.1', 8085);
+    A.connectAuthEmulator(auth, env.emulators.authUrl, { disableWarnings: true });
+    F.connectFirestoreEmulator(db, env.emulators.firestoreHost, env.emulators.firestorePort);
   }
   await auth.authStateReady();
 }
@@ -27,10 +32,10 @@ export async function authSession() {
     uid: u.uid,
     idToken,
     refreshToken: u.refreshToken || '',
-    apiKey: CONF.apiKey,
-    projectId: CONF.projectId,
-    firestoreOrigin: emu ? 'http://127.0.0.1:8085' : 'https://firestore.googleapis.com',
-    authOrigin: emu ? 'http://127.0.0.1:9099/securetoken.googleapis.com' : 'https://securetoken.googleapis.com',
+    apiKey: env.firebase.apiKey,
+    projectId: env.firebase.projectId,
+    firestoreOrigin: emu ? `http://${env.emulators.firestoreHost}:${env.emulators.firestorePort}` : 'https://firestore.googleapis.com',
+    authOrigin: emu ? `${env.emulators.authUrl}/securetoken.googleapis.com` : 'https://securetoken.googleapis.com',
   };
 }
 export const isManager = () => !!user() && !user().isAnonymous;
@@ -54,7 +59,7 @@ const tcodeDoc = c => F.doc(db, 'tcodes', c);
 // owned: opened by a security officer (קב"ט), who stays its admin and viewer
 export async function createOrg(o, owned = false) {
   const oid = rid(16), now = Date.now(), mk = code(), me = user().uid;
-  await F.setDoc(d(oid), { ...o, admins: [me], ...(owned ? { owner: me, viewers: [me] } : {}), nt: 'gan' + rid(24), createdAt: now, u: now });
+  await F.setDoc(d(oid), { ...o, admins: [me], ...(owned ? { owner: me, viewers: [me] } : {}), nt: env.ntfyPrefix + rid(24), createdAt: now, u: now });
   await F.setDoc(d(oid, 'keys', 'k'), { tk: rid(24), mk, vk: rid(24), pc: {} });
   await F.setDoc(codeDoc(mk), { oid });
   return oid;

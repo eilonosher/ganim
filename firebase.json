@@ -1,6 +1,7 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
   },
   "auth": {
     "providers": {
@@ -23,12 +24,13 @@
     "singleProjectMode": true
   },
   "hosting": {
-    "site": "ganim-app",
+    "target": "app",
     "public": ".",
     "ignore": [
       "firebase.json",
       ".firebaserc",
       "firestore.rules",
+      "firestore.indexes.json",
       "package*.json",
       "README.md",
       "**/.*",
@@ -38,7 +40,10 @@
       "docs/**",
       "supabase/**",
       "video-work/**",
-      "android/**"
+      "scripts/**",
+      "env/**",
+      "android/**",
+      "*.log"
     ],
     "headers": [
       {
@@ -51,7 +56,7 @@
         ]
       },
       {
-        "source": "**/*.@(js|css|html|webmanifest)",
+        "source": "**/*.@(js|css|html|webmanifest|json)",
         "headers": [
           {
             "key": "Cache-Control",
