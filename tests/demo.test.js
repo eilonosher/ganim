@@ -146,10 +146,10 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   const slide = () => p.locator('#price .ps:not([hidden])').innerText();
   assert.match(await slide(), /אפליקציה בחנויות[\s\S]*17,000[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
   await p.click('#pNext');
-  assert.match(await slide(), /מערכת וובית במסך הבית[\s\S]*8,300[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
+  assert.match(await slide(), /מערכת וובית במסך הבית[\s\S]*7,900[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
   await p.click('#pNext');
   const care = await slide();
-  for (const x of [/תחזוקה חודשית/, /כולל מינוי אחראי מערכת/, /17 ₪[\s\S]*לכל גן, בחודש/, /30 גנים[\s\S]*510 ₪[\s\S]*לחודש/]) assert.match(care, x);
+  for (const x of [/תחזוקה חודשית/, /כולל מינוי אחראי מערכת/, /30 ₪[\s\S]*לכל גן, בחודש/, /30 גנים[\s\S]*900 ₪[\s\S]*לחודש/, /לפני מע"מ/]) assert.match(care, x);
   await p.keyboard.press('ArrowLeft');
   const extras = await slide();
   for (const x of [/התראות לטלפון[\s\S]*3,000/, /וואטסאפ אוטומטי[\s\S]*5,000/, /ייצוא לאקסל[\s\S]*2,000/]) assert.match(extras, x);
