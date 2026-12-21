@@ -314,6 +314,7 @@ test('every screen fits a 320px phone, and the sheet fits too', async () => {
   const r = await t.evaluate(() => { const b = document.querySelector('#sheetNo').getBoundingClientRect(); return b.bottom <= innerHeight + 1; });
   assert.ok(r, 'both sheet buttons are on the screen');
   await t.tap('#sheetOk'); await screenIs(t, 'done'); await fits(t, 'teacher done');
+  await until(async () => (await trips(M, pid)).every(x => x.status !== 'out'), 'short return reached server before closing context');
   await t.ctx.close();
   for (const [email, as, list] of [[`strict-m-${uniq}@example.com`, '#asM', [['dash', '[data-tab="dash"]'], ['hist', '[data-tab="hist"]'], ['setup', '[data-tab="setup"]']]], [`strict-k-${uniq}@example.com`, '#asV', [['kabat', '[data-ktab="dash"]'], ['kabat', '[data-ktab="places"]'], ['kabat', '[data-ktab="rep"]']]]]) {
     const p = await small();

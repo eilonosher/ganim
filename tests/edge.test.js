@@ -148,17 +148,19 @@ test('a teacher assigned to a class has it chosen; a hostile name is shown as te
   assert.equal((await T.inputValue('#dest').catch(() => null)), null, 'she is on the trip screen');
   const got = await until(async () => (await trips(M, pid)).find(t => t.status === 'out' && t.by === 'רות'), 'the long-destination trip reached the database');
   assert.equal(got.dest, long.slice(0, 80));
+  await T.tap('#countedAll'); await T.tap('#back'); await screenIs(T, 'done');
+  await until(async () => (await trips(M, pid)).find(t => t.id === got.id)?.status === 'back', 'closed long-destination trip');
   await T.ctx.close();
 });
 
 test('same class blocks duplicate active trip, different classes out at once, a new teacher adds herself, a reload keeps the trip', async () => {
   // Updated per QA item 2: same class cannot open two concurrent active trips; different classes are allowed.
   const A = await teacher(inv, 'טל'), B = await teacher(inv, 'נגה');
-  await fillOut(A, { grp: 'כיתה 9', dest: 'הפארק', kids: '10' }); await sheetOk(A);
+  await fillOut(A, { grp: 'כיתה 2', dest: 'הפארק', kids: '10' }); await sheetOk(A);
   await screenIs(A, 'trip');
-  await until(async () => (await trips(M, pid)).some(t => t.status === 'out' && t.grp === 'כיתה 9'), 'A trip active on server');
-  // B attempting to open a duplicate trip for the same class (כיתה 9) is blocked
-  await fillOut(B, { grp: 'כיתה 9', dest: 'הספרייה', kids: '7' });
+  await until(async () => (await trips(M, pid)).some(t => t.status === 'out' && t.grp === 'כיתה 2'), 'A trip active on server');
+  // B attempting to open a duplicate trip for the same class (כיתה 2) is blocked
+  await fillOut(B, { grp: 'כיתה 2', dest: 'הספרייה', kids: '7' });
   await B.waitForSelector('#goActiveTrip');
   await B.tap('#dupNo');
   await until(async () => (await B.locator('.sheet').count()) === 0, 'dup sheet closed');
@@ -204,9 +206,9 @@ test('a return without signal reaches the board when the signal is back', async 
 test('the manager removes a class and a teacher while they are out: the trip stays on the board and can be closed', async () => {
   const T = await teacher(inv, 'טל');
   await T.evaluate(() => { LS.set('showDone', null); render(); });
-  await fillOut(T, { grp: 'כיתה 50', dest: 'החווה', kids: '9' }); await sheetOk(T); await screenIs(T, 'trip');
+  await fillOut(T, { grp: 'כיתה 2', dest: 'החווה', kids: '9' }); await sheetOk(T); await screenIs(T, 'trip');
   await M.tap('[data-tab="setup"]'); await screenIs(M, 'setup');
-  await M.evaluate(() => { [...document.querySelectorAll('[data-grm]')].find(b => b.getAttribute('aria-label') === 'הסרת כיתה 50').click(); [...document.querySelectorAll('[data-rm]')].find(b => b.getAttribute('aria-label') === 'הסרת טל').click(); });
+  await M.evaluate(() => { [...document.querySelectorAll('[data-grm]')].find(b => b.getAttribute('aria-label') === 'הסרת כיתה 2').click(); [...document.querySelectorAll('[data-rm]')].find(b => b.getAttribute('aria-label') === 'הסרת טל').click(); });
   await hideToast(M); await press(M, '#save'); await toastIs(M, 'נשמר');
   await until(() => T.evaluate(() => !cfg.teachers.includes('טל')), 'the change reached her phone');
   assert.equal(await T.evaluate(() => document.body.dataset.screen), 'trip');
@@ -259,7 +261,7 @@ test('two officers: each sees only his places, cannot read the other, and one ph
 test('a trip still open since yesterday shows as late on the board', async () => {
   const T = await teacher(inv, 'שירה');
   await T.evaluate(() => { LS.set('showDone', null); render(); });
-  await fillOut(T, { grp: 'כיתה 3', dest: 'טיול לילה', kids: '6' }); await sheetOk(T); await screenIs(T, 'trip');
+  await fillOut(T, { grp: 'כיתה 1', dest: 'טיול לילה', kids: '6' }); await sheetOk(T); await screenIs(T, 'trip');
   const id = await T.evaluate(() => getTrip().id);
   await until(async () => (await trips(M, pid)).some(t => t.id === id), 'trip saved');
   await M.evaluate(([o, id]) => fb.patchTrip(o, id, { r: Date.now() - 20 * 3600000, at: Date.now() }), [pid, id]);

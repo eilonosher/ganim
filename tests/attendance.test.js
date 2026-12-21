@@ -133,13 +133,15 @@ test('trip departure form pre-fills today present count per group, stays editabl
   await until(async () => (await T.inputValue('#kids')) === '3', 'kids count pre-filled with 3 present from חצב');
   assert.match(plain(await T.textContent('#kidsHint')), /לפי נוכחות היום \(3 נוכחים\)/);
 
-  // switching to רימון updates pre-filled count to 1
-  await T.locator('[data-grp="רימון"]').tap();
-  await until(async () => (await T.inputValue('#kids')) === '1', 'switching to רימון pre-fills 1');
-
-  // switching back to חצב pre-fills 3 again
-  await T.locator('[data-grp="חצב"]').tap();
-  await until(async () => (await T.inputValue('#kids')) === '3', 'switching back to חצב pre-fills 3');
+  // assigned teacher רינה is locked to חצב; verify unassigned teacher can switch between חצב (3) and רימון (1)
+  assert.equal(await T.locator('[data-grp]').count(), 1, 'assigned teacher sees only her class');
+  const TD = await phone(BASE + `#j=${oid1}.${tCodeDana}`);
+  await screenIs(TD, 'home');
+  await TD.locator('[data-grp="רימון"]').tap();
+  await until(async () => (await TD.inputValue('#kids')) === '1', 'switching to רימון pre-fills 1');
+  await TD.locator('[data-grp="חצב"]').tap();
+  await until(async () => (await TD.inputValue('#kids')) === '3', 'switching back to חצב pre-fills 3');
+  await TD.ctx.close();
 
   // teacher edits count down to 2 (e.g. one child stayed at the daycare)
   await T.locator('[data-step="kids"][data-d="-1"]').tap();

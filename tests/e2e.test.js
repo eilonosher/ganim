@@ -257,7 +257,8 @@ test('the security officer (קב"ט) gets links from two places and sees both on
   await until(async () => { const b = plain(await K.textContent('.db')); return b.includes('מעון השקד') && b.includes('מעון אחר'); }, 'both places on one board');
   // a trip reported now shows on his board by itself
   await T.evaluate(() => { sendWhatsApp = () => {}; LS.set('showDone', null); render(); }); await screenIs(T, 'home');
-  await goOut(T, { grp: 'רימון', dest: 'הבריכה', kids: 9 });
+  await goOut(T, { grp: 'חצב', dest: 'הבריכה', kids: 9 });
+  await sheetOk(T);
   await until(async () => plain(await K.textContent('.db')).includes('הבריכה'), 'live trip on the security officer board');
   await K.waitForFunction(() => document.querySelector('#toast').hidden, null, { timeout: 15000 }).catch(() => {});
   await shot(K, 'kabat-board', true);
@@ -348,6 +349,7 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await R.locator('.name', { hasText: 'מיכל' }).tap(); await screenIs(R, 'home');
   assert.equal(await R.getAttribute('[data-grp="ניצן"]', 'aria-pressed'), 'true');
   await goOut(R, { dest: 'הגן הבוטני', kids: 15 });
+  await sheetOk(R);
   await screenIs(R, 'trip');
   // with both numbers she chooses who gets the optional message: the officer or the manager
   await R.tap('#resend'); await R.waitForSelector('.sheet [data-to="k"]');

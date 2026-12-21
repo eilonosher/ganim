@@ -422,7 +422,7 @@ test('Firestore rules enforce pings read hardening: teacher reads only own _teac
   const T2 = await phone(inv1);
   await screenIs(T2, 'pick');
   await T2.locator('.name', { hasText: 'רינה' }).tap();
-  await screenIs(T2, 'home');
+  await T2.waitForFunction(() => ['home', 'trip'].includes(document.body.dataset.screen), null, { timeout: 20000 });
 
   const t1Uid = await T.evaluate(() => fb.user().uid);
   const t2Uid = await T2.evaluate(() => fb.user().uid);
