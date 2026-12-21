@@ -205,6 +205,8 @@ const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.group
 let org = oid ? LS.get('org:' + oid) : null;
 let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
+const alertClickUrl = (targetOid = '', tid = '') => appLink() + '#open=board' + (targetOid ? '&oid=' + encodeURIComponent(targetOid) : '') + (tid ? '&tid=' + encodeURIComponent(tid) : '');
+let openFromNotif = null;
 const inviteLink = (key, who) => appLink() + '#' + ({ m: 'm', v: 'v' }[who] || 'j') + '=' + oid + '.' + key;
 const monthOf = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 const dayKey = (ms = Date.now()) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -582,7 +584,7 @@ function watchTripPing(t) {
     geo.pingSeen = p.at;
     LS.set(seenKey, p.at);
     toast(`התראה מ${p.by}: נא לחדש עדכון GPS`);
-    hasActivePushFor(alertTopic(me())).then(on => { if (!on) showBrowserNotif('התראה מהקב"ט — נא לפתוח את האפליקציה', 'הקב"ט ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת', `ping-${t.id}`); });
+    hasActivePushFor(alertTopic(me())).then(on => { if (!on) showBrowserNotif(`התראה מ${p.by} — נא לפתוח את האפליקציה`, `${p.by} ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת`, `ping-${t.id}`); });
     geo.ask?.();
   }, () => {});
 }
@@ -661,7 +663,22 @@ function geoPaint() {
 }
 // invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
+function takeOpenLink(h = location.hash) {
+  const open = hashArg('open', h);
+  if (open !== 'board') return false;
+  const o = decodeURIComponent(hashArg('oid', h) || ''), tid = decodeURIComponent(hashArg('tid', h) || '');
+  openFromNotif = { oid: /^[a-z0-9]{8,40}$/.test(o) ? o : '', tid: /^[a-z0-9_-]{1,64}$/i.test(tid) ? tid : '', at: Date.now() };
+  store.set('ktab', 'dash');
+  mtab = 'dash';
+  if (role() === 'manager' && openFromNotif.oid && openFromNotif.oid !== oid) {
+    const cached = LS.get('org:' + openFromNotif.oid);
+    if (cached) setOrg(openFromNotif.oid, 'manager');
+  }
+  if (h === location.hash) try { history.replaceState(null, '', location.pathname + (DEMO || DEV_SLOT ? location.search : '')); } catch { /* ignore */ }
+  return true;
+}
 function takeLink(h = location.hash) {
+  if (takeOpenLink(h)) return true;
   const j = hashArg('j', h), m = hashArg('m', h), v = hashArg('v', h), [o, key] = (j || m || v).split('.');
   if (!o || !key || !/^[a-z0-9]{8,40}$/.test(o) || !/^[a-z0-9]{8,64}$/.test(key)) {
     if ((j || m || v) && h === location.hash) { try { history.replaceState(null, '', location.pathname + (DEMO || DEV_SLOT ? location.search : '')); } catch { /* ignore */ } joinErr = 'הקישור לא שלם. צריך לפתוח אותו שוב מההודעה בוואטסאפ, או לבקש מהמנהלת קישור חדש'; }
@@ -738,10 +755,16 @@ function icsFile(t) {
     'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n');
   saveFile('tizkoret-tiyul.ics', 'text/calendar;charset=utf-8', txt);
 }
-function showBrowserNotif(title, body, tag = 'trip') {
+function showBrowserNotif(title, body, tag = 'trip', url = '') {
   if (DEMO || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const plain = () => { try { new Notification(title, { body }); } catch { /* not allowed here */ } };
-  if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: 'icon-192.png', tag, requireInteraction: true })).catch(plain);
+  const target = url || alertClickUrl(oid);
+  const plain = () => {
+    try {
+      const n = new Notification(title, { body });
+      n.onclick = () => { window.focus(); const u = new URL(target, location.href); if (takeOpenLink(u.hash)) render(); };
+    } catch { /* not allowed here */ }
+  };
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: 'icon-192.png', tag, requireInteraction: true, data: { url: target } })).catch(plain);
   else plain();
 }
 let notifTimer;
@@ -815,7 +838,7 @@ function rearmStaleGps(t, refAt, now = Date.now(), force = false) {
   const posts = res.posts.filter(a => a.channels.includes('ntfy') && a.tp);
   const items = [
     ...res.dels,
-    ...posts.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() })),
+    ...posts.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: alertClickUrl(o.oid, t.id) })),
   ];
   markArmedSids(o.oid, posts.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
   if (items.length) queueAlerts(items);
@@ -864,7 +887,7 @@ async function armAttendance(targetOrg = orgForPolicies(), now = Date.now(), for
   if (!force && LS.get(cacheKey) === sig) return [];
   const planned = POL.planAttendanceSchedule({ ...targetOrg, oid: pid, nt }, pol, now, { days: 2, completedByDate: doneMap });
   LS.set(cacheKey, sig);
-  const items = planned.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+  const items = planned.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: alertClickUrl(pid) }));
   markArmedSids(pid, planned.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
   if (items.length) queueAlerts(items, true);
   return planned;
@@ -881,7 +904,7 @@ function cancelAttendance(groupName, dateStr = POL.dateKey(Date.now()), targetOr
 function scheduleAlerts(t, now = Date.now(), targetOrg = orgForPolicies()) {
   const o = targetOrg?.oid ? targetOrg : orgForPolicies();
   const planned = POL.planTripLateAlerts(o, t, o.alerts, now);
-  const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+  const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: alertClickUrl(o.oid, t.id) }));
   if (ntfyItems.length) {
     markArmedSids(o.oid, ntfyItems.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
     queueAlerts(ntfyItems, true);
@@ -931,7 +954,7 @@ async function replanPolicies(prevOrg, nextOrg, now = Date.now()) {
         if (dels.length) queueAlerts(dels, true);
         if (nextPol.late_return.enabled) {
           const planned = POL.planTripLateAlerts(nextO, t, nextPol, now);
-          const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+          const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: alertClickUrl(pid, t.id) }));
           if (ntfyItems.length) {
             markArmedSids(pid, ntfyItems.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
             queueAlerts(ntfyItems, true);
@@ -970,7 +993,7 @@ globalThis.GanimAlerts = {
       ntfyBase: fb?.env?.ntfyRelay || NTFY,
       throttleMs,
       refAt,
-      click: appLink(),
+      click: alertClickUrl(o.oid, t.id),
       dels: POL.cancelStaleGpsDeadman(o, t, o.alerts, { all: true, armed: armedEntries(o.oid) }),
       posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, refAt, o.alerts, now, { throttleMs }),
     };
@@ -979,12 +1002,12 @@ globalThis.GanimAlerts = {
 };
 function triggerFewerChildrenAlerts(t, back, now = Date.now()) {
   const planned = POL.planFewerChildrenAlerts(orgForPolicies(), { ...t, back }, cfg?.alerts, now);
-  const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
+  const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: alertClickUrl(oid, t.id) }));
   if (ntfyItems.length) queueAlerts(ntfyItems);
   const curRole = role() === 'viewer' ? 'officer' : role();
-  for (const a of planned) if (!a.scheduled && a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid);
+  for (const a of planned) if (!a.scheduled && a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid, alertClickUrl(oid, t.id));
 }
-const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: appLink() }]);
+const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: alertClickUrl(oid) }]);
 // Tenant-safe deduplicated escalation evaluator for live boards (dedup-safe fallback sharing sequence_ids with dead-man's switch)
 function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, now = Date.now(), policies = null, include = ['stale_gps', 'attendance'], armedSids = null, skipNtfyPolicies = [] } = {}) {
   const pid = targetOrg?.oid || oid;
@@ -1003,9 +1026,9 @@ function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, n
   for (const a of browserDue) fired['b:' + a.dedupKey] = now;
   LS.set(key, fired);
   const skipSet = new Set(skipNtfyPolicies || []);
-  const ntfyItems = due.filter(a => !skipSet.has(a.policy) && a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
+  const ntfyItems = due.filter(a => !skipSet.has(a.policy) && a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: alertClickUrl(pid, a.tripId || '') }));
   if (ntfyItems.length) queueAlerts(ntfyItems, true);
-  for (const a of browserDue) showBrowserNotif(a.title, a.message, a.sid);
+  for (const a of browserDue) showBrowserNotif(a.title, a.message, a.sid, alertClickUrl(pid, a.tripId || ''));
   return due;
 }
 // Inside the Android app the alert leaves through the app: ntfy.sh refuses publishes from browsers.
@@ -1429,7 +1452,11 @@ const brand = () => `<header class="brand"><span class="logo"><img src="icon.svg
 const opt = (attr, icon, title, sub) => `<button type="button" class="opt" ${attr}><span class="chi">${icon}</span><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${I.chev}</button>`;
 const who = n => `<span class="whoami">${avatar(n, 'xs')}${esc(n)}</span>`;
 const status = (tone, badge, body) => `<section class="status ${tone}" id="hero"><span class="badge">${badge}</span>${body}</section>`;
-const live = err => `<span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span>`;
+const live = (err, at = 0) => {
+  const off = err || !navigator.onLine;
+  return `<span class="live ${off ? 'off' : ''}"><i></i><span>${off ? 'אין חיבור' : 'מתעדכן לבד'}${at ? ` · <small>עודכן ב-${hhmm(at)}</small>` : ''}</span></span>`;
+};
+const connErrHtml = err => (err || !navigator.onLine) ? `<div class="conn-err" role="alert"><span>${!navigator.onLine ? 'אין חיבור לאינטרנט. הלוח עלול להיות לא מעודכן' : 'שגיאת חיבור לנתונים. הלוח עלול להיות לא מעודכן'}</span><button type="button" id="connRetry">לנסות שוב</button></div>` : '';
 const strip = (theme, icon, title, sub) => `<section class="strip ${theme}" role="status"><span class="si">${icon}</span><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div></section>`;
 // ---------- screens ----------
 let screen = null, mtab = 'dash', fresh = false, attGrp = '';
@@ -1518,7 +1545,7 @@ function render(force) {
   bindLogoFallbacks();
   window.scrollTo(0, 0);
 }
-const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['att', I.check, 'נוכחות'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].filter(([k]) => ATT_ON || k !== 'att').map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const tabs = (on, badge = 0) => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['att', I.check, 'נוכחות'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].filter(([k]) => ATT_ON || k !== 'att').map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span>${k === 'dash' && badge > 0 ? `<em class="tbadge" aria-label="${badge} דורש טיפול">${badge}</em>` : ''}</button>`).join('')}</nav>`;
 const bindTabs = () => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { mtab = b.dataset.tab; render(); });
 
 function loadingScreen() {
@@ -2610,44 +2637,51 @@ function doneScreen() {
 
 const isLate = (t, now = Date.now(), gMs = graceMs()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + gMs;
 const missing = t => t.status === 'back' && t.back != null && t.back < t.kids;
-const overCount = t => t.status === 'back' && t.back != null && t.back > t.kids;
-const tripCard = (t, now = Date.now(), l) => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
+const moreKids = t => t.status === 'back' && t.back != null && t.back > t.kids;
+const countDiff = t => missing(t) || moreKids(t);
+const tripAuditTxt = t => [t.closedBy ? `נסגר ע"י ${t.closedBy} (${hhmm(t.closedAt || t.at)})` : '', t.ackBy ? `אושר ע"י ${t.ackBy} (${hhmm(t.ackAt || t.at)})` : ''].filter(Boolean).join(' · ');
+const tripCard = (t, now = Date.now(), l, targetOid = '') => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
     <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
     <div class="gw">${isLate(t, now) ? `${I.alert}<b>מאחרים ${dur(now - t.r)}</b><span>היו אמורים לחזור ב-${hhmm(t.r)}</span>`
       : `${I.clock}<span>יצאו ב-${when(t.start)}</span><b>חוזרים ב-${hhmm(t.r)}</b>`}</div>
     ${l === undefined ? '' : l ? (f => `<div class="gl ${f.old ? 'old' : ''}">${I.pin}<span>${f.txt}</span></div>`)(locAge(l.at, now)) : `<div class="gl none">${I.pin}<span>עוד אין מיקום מהטלפון</span></div>`}
+    ${targetOid ? `<div class="gc-acts"><button type="button" class="u-btn sec" data-uclose="back" data-oid="${esc(targetOid)}" data-tid="${esc(t.id)}">${I.check}סגירת טיול</button><button type="button" class="u-btn sec" data-uclose="cancel" data-oid="${esc(targetOid)}" data-tid="${esc(t.id)}">${I.x}ביטול טיול</button></div>` : ''}
   </article>`;
-const backRow = t => `<div class="rr ${missing(t) || overCount(t) ? 'bad' : ''}"><span class="rk">${missing(t) || overCount(t) ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : overCount(t) ? `חזרו ${t.back} ילדים (יצאו ${t.kids} — יותר מהיוצאים)` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}</span></div><time>${hhmm(t.at)}</time></div>`;
+const backRow = t => `<div class="rr ${countDiff(t) && !t.ackAt ? 'bad' : ''}"><span class="rk">${countDiff(t) && !t.ackAt ? I.alert : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${missing(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים` : moreKids(t) ? `חזרו ${t.back} מתוך ${t.kids} ילדים (יותר מהיוצאים)` : `חזרו כל ${t.kids} הילדים`} · ${esc(t.dest)}${tripAuditTxt(t) ? ` · ${esc(tripAuditTxt(t))}` : ''}</span></div><time>${hhmm(t.at)}</time></div>`;
 // ---------- dashboards: numbers, filters and a colored tile for every class ----------
-const RANK = { miss: 0, late: 1, out: 2, in: 3 };
-const ST_TXT = { late: 'מאחרים', miss: 'חזרו עם פחות ילדים', out: 'בטיול', in: 'במעון' };
-// one unit per class of a place (or the place itself when it has none), with its open trips and today's missing-child returns
-function unitsOf(p, ts, now) {
+const RANK = { miss: 0, more: 0, late: 1, stale: 1, out: 2, in: 3 };
+const ST_TXT = { late: 'מאחרים', miss: 'חזרו עם פחות ילדים', more: 'חזרו עם יותר ילדים', stale: 'מיקום לא מתעדכן', out: 'בטיול', in: 'במעון' };
+// one unit per class of a place (or the place itself when it has none), with its open trips and today's abnormal returns
+function unitsOf(p, ts, now, ls = []) {
   const gs = (p.groups || []).filter(g => g && typeof g.n === 'string'), known = new Set(gs.map(g => g.n));
+  const locMap = new Map((ls || []).map(l => [l.id, l])), staleMs = staleMsOf(p);
   const mk = (n, a, mine) => {
     const out = ts.filter(t => t.status === 'out' && mine(t)).sort((x, y) => x.start - y.start);
-    const miss = ts.filter(t => mine(t) && missing(t) && sameDay(t.at, now));
-    const st = miss.length ? 'miss' : out.some(t => isLate(t, now)) ? 'late' : out.length ? 'out' : 'in';
-    return { pid: p.oid, place: p.name || '', n, a, out, miss, st, kids: out.reduce((s, t) => s + (t.kids || 0), 0) };
+    const miss = ts.filter(t => mine(t) && missing(t) && sameDay(t.at, now) && !t.ackAt);
+    const more = ts.filter(t => mine(t) && moreKids(t) && sameDay(t.at, now) && !t.ackAt);
+    const hasLate = out.some(t => isLate(t, now) && !t.ackAt);
+    const hasStale = out.some(t => { const l = locMap.get(t.id); return l && now - l.at > staleMs && !t.ackAt; });
+    const st = miss.length ? 'miss' : more.length ? 'more' : hasLate ? 'late' : hasStale ? 'stale' : out.length ? 'out' : 'in';
+    return { pid: p.oid, place: p.name || '', n, a, out, miss, more, st, kids: out.reduce((s, t) => s + (t.kids || 0), 0) };
   };
   const list = gs.map(g => mk(g.n, g.a || '', t => t.grp === g.n));
-  const stray = t => !known.has(t.grp) && (t.status === 'out' || (missing(t) && sameDay(t.at, now)));
+  const stray = t => !known.has(t.grp) && (t.status === 'out' || (countDiff(t) && sameDay(t.at, now) && !t.ackAt));
   for (const s of [...new Set(ts.filter(stray).map(t => t.grp || t.by))]) list.push(mk(s, '', t => stray(t) && (t.grp || t.by) === s));
   if (!list.length) list.push(mk('', '', () => false));
   return list;
 }
 const unitName = u => u.n ? grpLabel(u.n, u.a) : u.place;
-const unitText = u => u.st === 'miss' ? u.miss.map(t => `חזרו ${t.back} מתוך ${t.kids} ילדים`).join(', ') : u.st === 'late' ? 'מאחרים לחזור'
+const unitText = u => u.st === 'miss' ? 'חזרו עם פחות ילדים' : u.st === 'more' ? 'חזרו עם יותר ילדים' : u.st === 'late' ? 'מאחרים לחזור' : u.st === 'stale' ? 'מיקום לא מתעדכן'
   : u.st === 'out' ? `בטיול, ${u.kids} ילדים · ${esc(u.out.map(t => t.dest).join(', '))}` : 'במעון';
-const bad = u => u.st === 'late' || u.st === 'miss';
+const bad = u => u.st === 'late' || u.st === 'miss' || u.st === 'more' || u.st === 'stale';
 const FS = [['all', 'הכל'], ['bad', 'דורש טיפול'], ['out', 'בטיול'], ['in', 'במעון']];
 const fsOk = (s, u) => s === 'all' || (s === 'bad' ? bad(u) : s === 'out' ? u.out.length > 0 : u.st === 'in');
 const fits = (f, u) => fsOk(f.s, u) && (!f.p || u.pid === f.p) && (!f.a || u.a === f.a)
-  && (!f.q || [u.n, u.a, u.place, ...[...u.out, ...u.miss].flatMap(t => [t.by, t.dest])].join(' ').toLowerCase().includes(f.q.trim().toLowerCase()));
+  && (!f.q || [u.n, u.a, u.place, ...[...u.out, ...u.miss, ...(u.more || [])].flatMap(t => [t.by, t.dest])].join(' ').toLowerCase().includes(f.q.trim().toLowerCase()));
 const unitRow = (u, i) => `<div class="rr ${bad(u) ? 'bad' : ''}" id="u${i}"><span class="rk ${u.st === 'out' ? 'away' : ''}">${bad(u) ? I.alert : u.st === 'out' ? I.bus : I.check}</span><div><b>${esc(unitName(u))}</b><span>${unitText(u)}</span></div></div>`;
 const kpi = (k, v, l, ic, f, cls = '') => `<button type="button" class="kpi ${cls} ${f.s === k ? 'on' : ''}" data-kf="${k}" aria-pressed="${f.s === k}"><i>${ic}</i><span><b>${v}</b>${l}</span></button>`;
-function kpisHtml(us, ts, f, now) {
-  const out = us.filter(u => u.out.length).length, kids = us.reduce((s, u) => s + u.kids, 0), b = us.filter(bad).length;
+function kpisHtml(us, ts, f, now, urgentN = null) {
+  const out = us.filter(u => u.out.length).length, kids = us.reduce((s, u) => s + u.kids, 0), b = urgentN ?? us.filter(bad).length;
   return `<section class="kpis">${kpi('bad', b, 'דורש טיפול', I.alert, f, b ? 'red' : '')}${kpi('out', out, 'כיתות בטיול', I.bus, f, out ? 'amb' : '')}${kpi('kids', kids, 'ילדים בחוץ', I.kid, f)}</section>`;
 }
 // search, status chips, and for many places or ages: a place and an age list
@@ -2712,8 +2746,11 @@ const leaflet = () => LF ||= new Promise((ok, no) => {
   document.head.appendChild(js);
 });
 const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 60 ? `לפני ${m} דקות` : m < 120 ? 'לפני שעה' : `לפני ${Math.floor(m / 60)} שעות`; };
-// how fresh a group's place is: minutes while it is live, the exact time once it is older than the configured stale threshold
-const locAge = (at, now = Date.now(), staleMs = staleMsOf()) => now - at > staleMs ? { old: true, txt: `המיקום לא מתעדכן · עודכן ב-${hhmm(at)}`, short: `עודכן ב-${hhmm(at)}` } : { old: false, txt: `המיקום עודכן ${ago(at, now)}`, short: ago(at, now) };
+const accNote = acc => !(acc > 0) ? '' : acc >= 1000 ? `דיוק מיקום נמוך מאוד (±${(acc / 1000).toFixed(1)} ק"מ)` : acc >= 100 ? `דיוק מיקום נמוך (±${Math.round(acc)} מ')` : '';
+// how fresh a group's place is: always shows relative age ("לפני 47 דקות"), plus exact time once stale
+const locAge = (at, now = Date.now(), staleMs = staleMsOf()) => now - at > staleMs
+  ? { old: true, txt: `המיקום לא מתעדכן · מיקום ${ago(at, now)} (${hhmm(at)})`, short: `מיקום ${ago(at, now)}` }
+  : { old: false, txt: `המיקום עודכן ${ago(at, now)}`, short: ago(at, now) };
 // the open trips of one place, with where they are and those whose phone sent nothing yet
 function spots(p, ts, ls, now, ps = [], canPing = false) {
   const at = new Map((ls || []).map(l => [l.id, l])), pingMap = new Map((ps || []).map(x => [x.id, x]));
@@ -2727,16 +2764,18 @@ function spots(p, ts, ls, now, ps = [], canPing = false) {
     pingManager: pingMap.get(`${t.id}_manager`) || null,
   });
   return {
-    on: out.filter(t => at.has(t.id)).map(t => { const l = at.get(t.id); return { ...one(t), lat: l.lat, lng: l.lng, acc: l.acc, at: l.at, old: now - l.at > staleMs }; }),
-    none: out.filter(t => !at.has(t.id)).map(one),
+    on: out.filter(t => at.has(t.id)).map(t => { const l = at.get(t.id); return { ...one(t), noLoc: false, lat: l.lat, lng: l.lng, acc: l.acc, at: l.at, old: now - l.at > staleMs }; }),
+    none: out.filter(t => !at.has(t.id)).map(t => ({ ...one(t), noLoc: true, old: false })),
   };
 }
 async function sendManualPing(targetOid, tid, recipientRole, now = Date.now()) {
-  const item = MAP.items.find(x => x.oid === targetOid && x.tid === tid);
+  const item = (MAP.all || []).find(x => x.oid === targetOid && x.tid === tid) || MAP.items.find(x => x.oid === targetOid && x.tid === tid);
   if (!item) return { ok: false, reason: 'not_found' };
   const last = recipientRole === 'manager' ? item.pingManager : item.pingTeacher;
   const email = fb.user()?.email || '';
-  const sender = email ? `קב"ט (${email.split('@')[0]})` : 'קב"ט';
+  const isMgr = role() === 'manager';
+  const whoLbl = isMgr ? 'המנהלת' : 'הקב"ט';
+  const sender = email ? `${whoLbl} (${email.split('@')[0]})` : whoLbl;
   const plan = POL.planManualPing(item.org, item.trip, recipientRole, item.org?.alerts, now, last?.at || 0, sender);
   if (!plan.ok) {
     if (plan.reason === 'cooldown') toast(`נשלחה התראה לאחרונה — ניתן לשלוח שוב בעוד ${Math.ceil(plan.retryAfterSec / 60)} דק'`);
@@ -2748,36 +2787,190 @@ async function sendManualPing(targetOid, tid, recipientRole, now = Date.now()) {
     toast('לא ניתן לשמור תיעוד התראה. לבדוק חיבור');
     return { ok: false, reason: 'write_failed' };
   }
-  if (plan.alert.tp) queueAlerts([{ tp: plan.alert.tp, sid: plan.alert.sid, title: plan.alert.title, message: plan.alert.message, click: appLink() }], true);
-  toast(recipientRole === 'manager' ? 'התראה נשלחה למנהלת המעון' : `התראה נשלחה לגננת (${item.by})`);
+  if (plan.alert.tp) queueAlerts([{ tp: plan.alert.tp, sid: plan.alert.sid, title: plan.alert.title, message: plan.alert.message, click: alertClickUrl(targetOid, tid) }], true);
+  toast(recipientRole === 'manager' ? 'התראה נשלחה למנהלת המעון' : isMgr ? `בקשת עדכון מיקום נשלחה לגננת (${item.by})` : `התראה נשלחה לגננת (${item.by})`);
   return plan;
 }
 // a manager tidies what a closed trip left behind (a phone that ended its trip without signal)
 const sweep = (pid, ts, ls) => { for (const l of ls || []) { const t = (ts || []).find(x => x.id === l.id); if (t ? t.status !== 'out' : Date.now() - l.at > KEEP_H * 3600000) fb.dropLoc(pid, l.id).catch(() => {}); } };
-function mapHtml(sp, many, staleMin = Math.round(staleMsOf() / 60000)) {
-  const n = sp.on.length + sp.none.length;
-  if (!n) return '';
-  return `<h2 class="dh2">איפה הקבוצות עכשיו <small>${sp.on.length === n ? (n === 1 ? 'קבוצה אחת בטיול' : `${n} קבוצות בטיול`) : `${sp.on.length} מתוך ${n} על המפה`}</small></h2>
-    ${sp.on.length ? `<div class="mapslot" id="mapSlot"></div><div class="lgd mlgd"><span><i class="mdot"></i>בטיול</span><span><i class="mdot late"></i>מאחרים</span><span><i class="mdot old"></i>לא התעדכן מעל ${staleMin} דקות</span></div>` : ''}
-    ${sp.none.length ? `<section class="rl">${sp.none.map(x => `<div class="rr"><span class="rk">${I.pin}</span><div><b>${esc(many ? x.place + ' · ' + x.name : x.name)}</b><span>עוד אין מיקום מהטלפון של ${esc(x.by)}</span></div></div>`).join('')}</section>` : ''}`;
-}
-const MAP = { el: null, m: null, L: null, mk: new Map(), keys: '', items: [], many: false };
-const mTone = x => x.late ? 'late' : x.old ? 'old' : 'out';
-const pingBtn = (x, role, label, last, now) => {
+const uPingBtn = (x, recipientRole, label, last, now, cls = 'red') => {
   const waitMs = last && now - last.at < x.cdMs ? x.cdMs - (now - last.at) : 0;
   const waitMin = Math.ceil(waitMs / 60000);
-  return `<button type="button" class="lpop-ping" data-ping="${role}" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}"${waitMs ? ' disabled' : ''}>${I.bell}${waitMs ? `${label} (${waitMin} דק')` : label}</button>`;
+  return `<button type="button" class="u-btn ${cls}" data-ping="${recipientRole}" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}"${waitMs ? ' disabled' : ''}>${I.bell}${waitMs ? `${label} (${waitMin} דק')` : label}</button>`;
+};
+// Single source of truth for manager & officer board counts, urgent events, and handled audit trail
+function boardSummary(allPlaces, now) {
+  const us = allPlaces.flatMap(x => unitsOf(x.p, x.ts, now, x.locs)).map(u => ({ ...u, phone: allPlaces.find(x => x.p.oid === u.pid)?.p?.phone }));
+  const sp = allPlaces.reduce((a, x) => { const s = spots(x.p, x.ts, x.locs, now, x.pings || [], true); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
+  const missList = allPlaces.flatMap(x => x.ts.filter(t => missing(t) && sameDay(t.at, now) && !t.ackAt).map(t => ({ kind: 'miss', p: x.p, t })));
+  const moreList = allPlaces.flatMap(x => x.ts.filter(t => moreKids(t) && sameDay(t.at, now) && !t.ackAt).map(t => ({ kind: 'more', p: x.p, t })));
+  const activeAbn = [...sp.on.filter(x => (x.late || x.old) && !x.trip.ackAt), ...sp.none.filter(x => x.late && !x.trip.ackAt)]
+    .sort((a, b) => (b.late - a.late) || (b.noLoc - a.noLoc) || (b.old - a.old))
+    .map(x => ({ kind: x.late ? 'late' : 'stale', x }));
+  const urgentItems = [...missList, ...moreList, ...activeAbn];
+  const handled = allPlaces.flatMap(x => x.ts.filter(t => (t.ackAt || t.closedAt) && sameDay(t.ackAt || t.closedAt || t.at, now)).map(t => ({ p: x.p, t })))
+    .sort((a, b) => (b.t.ackAt || b.t.closedAt || b.t.at) - (a.t.ackAt || a.t.closedAt || a.t.at));
+  return {
+    us, sp, urgentItems, handled,
+    urgentCount: urgentItems.length,
+    missN: missList.length, moreN: moreList.length,
+    lateN: activeAbn.filter(it => it.kind === 'late').length,
+    staleN: activeAbn.filter(it => it.kind === 'stale').length,
+  };
+}
+const boardActor = () => {
+  const email = fb.user()?.email || '', isMgr = role() === 'manager';
+  const lbl = isMgr ? 'המנהלת' : 'הקב"ט';
+  return { by: email ? `${lbl} (${email.split('@')[0]})` : lbl, role: isMgr ? 'manager' : 'officer' };
+};
+async function closeOrCancelTrip(targetOid, tid, mode = 'back') {
+  const item = (MAP.all || []).find(x => x.oid === targetOid && x.tid === tid) || MAP.items.find(x => x.oid === targetOid && x.tid === tid);
+  if (!item) return false;
+  const ok = await ask(mode === 'cancel'
+    ? { title: 'לבטל את הטיול הפעיל?', text: `הטיול של ${item.name} (${item.by}) ל${item.dest} יבוטל עם תיעוד מי ביטל ומתי, וכל ההתראות המתוזמנות יבוטלו.`, ok: 'ביטול טיול', no: 'חזרה', danger: true }
+    : { title: 'לסגור את הטיול הפעיל?', text: `הטיול של ${item.name} (${item.by}) ל${item.dest} ייסגר כ"חזרו כל ${item.trip.kids} הילדים" עם תיעוד מי סגר ומתי, וכל ההתראות המתוזמנות יבוטלו.`, ok: 'סגירת טיול', no: 'חזרה' });
+  if (!ok) return false;
+  const now = Date.now(), actor = boardActor();
+  const patch = mode === 'cancel'
+    ? { status: 'cancel', at: now, closedBy: actor.by, closedAt: now, closedRole: actor.role }
+    : { status: 'back', back: item.trip.kids, at: now, closedBy: actor.by, closedAt: now, closedRole: actor.role };
+  try {
+    await fb.patchTrip(targetOid, tid, patch);
+    fb.delLoc(targetOid, tid).catch(() => {});
+    cancelAlerts(item.trip, item.org);
+    toast(mode === 'cancel' ? 'הטיול בוטל וכל ההתראות בוטלו' : 'הטיול נסגר וכל ההתראות בוטלו');
+    return true;
+  } catch { toast('לא הצלחנו לעדכן. לבדוק חיבור ולנסות שוב'); return false; }
+}
+async function ackTripEvent(targetOid, tid) {
+  const now = Date.now(), actor = boardActor();
+  try {
+    await fb.patchTrip(targetOid, tid, { ackBy: actor.by, ackAt: now, ackRole: actor.role });
+    toast('האירוע אושר ונסגר');
+    return true;
+  } catch { toast('לא הצלחנו לאשר. לבדוק חיבור ולנסות שוב'); return false; }
+}
+function urgentHtml(sum, isOfficer, now, waMap, many = false) {
+  const { urgentItems, handled, urgentCount: total } = sum;
+  const fromNotif = !!(openFromNotif && now - openFromNotif.at < 120000);
+  if (!total && !fromNotif && !handled.length) return '';
+  const cards = [];
+  for (const it of urgentItems) {
+    if (it.kind === 'miss' || it.kind === 'more') {
+      const { p, t } = it, isMore = it.kind === 'more';
+      const key = `m:${p.oid}:${t.id}`;
+      const grp = t.grp ? grpLabel(t.grp, t.age) : t.by;
+      const msg = isOfficer
+        ? `שלום, כאן הקב"ט. ב${p.name} — ${grp} (${t.by}) חזרו מ${t.dest} עם ${t.back} מתוך ${t.kids} ילדים. נא לבדוק ולעדכן מיד.`
+        : `שלום ${t.by}, נרשמה חזרה מ${t.dest} עם ${t.back} מתוך ${t.kids} ילדים. נא ליצור קשר מיד.`;
+      waMap[key] = { to: isOfficer ? normPhone(p.mph || '') : '', msg };
+      const callTo = isOfficer ? normPhone(p.mph || p.phone || '') : normPhone(p.emergency || '');
+      const callLbl = isOfficer ? (p.mph ? 'חיוג למנהלת' : 'חיוג לגן') : 'שיחת חירום';
+      const focusCls = openFromNotif?.tid === t.id ? ' flash' : '';
+      cards.push(`<article class="uc${isMore ? ' warn' : ''}${focusCls}" data-utid="${esc(t.id)}">
+        <div class="uc-top"><div class="uc-who"><b>${esc(many && p.name ? `${p.name} · ${grp}` : grp)}</b><small>גננת: ${esc(t.by)} · יעד: ${esc(t.dest)}</small></div><span class="uc-tag">${isMore ? 'יותר ילדים' : 'פחות ילדים'}</span></div>
+        <p class="uc-meta">חזרו ${t.back} מתוך ${t.kids} ילדים · דווח ב-${hhmm(t.at)} (${ago(t.at, now)})</p>
+        <div class="uc-acts">
+          ${callTo ? `<a class="u-btn sec" href="tel:+${esc(callTo)}">${I.phone}${callLbl}</a>` : ''}
+          <button type="button" class="u-btn ok" data-uwa="${esc(key)}">${I.wa}${isOfficer && p.mph ? 'וואטסאפ למנהלת' : isOfficer ? 'וואטסאפ' : 'וואטסאפ לגננת'}</button>
+          <button type="button" class="u-btn sec" data-uack="1" data-oid="${esc(p.oid)}" data-tid="${esc(t.id)}">${I.check}אישור וסגירת אירוע</button>
+        </div>
+      </article>`);
+      continue;
+    }
+    const x = it.x;
+    const key = `t:${x.oid}:${x.tid}`;
+    const reasons = [x.late ? `מאחרים ${dur(now - x.trip.r)}` : '', x.noLoc ? 'אין מיקום GPS' : x.old ? `מיקום ${ago(x.at, now)}` : ''].filter(Boolean);
+    const tag = x.late ? (x.noLoc ? 'מאחרים · אין מיקום' : 'מאחרים לחזור') : 'מיקום לא מתעדכן';
+    const since = x.late ? `היו אמורים לחזור ב-${hhmm(x.trip.r)}${x.noLoc ? ' · לא התקבל מיקום מהטלפון' : ''}` : `${locAge(x.at, now, x.staleMs).txt}`;
+    const acc = !x.noLoc ? accNote(x.acc) : '';
+    const msg = isOfficer
+      ? `שלום, כאן הקב"ט. ב${x.place} — ${x.name} (${x.by}), יעד: ${x.dest}. ${reasons.join(', ')}. אפשר לבדוק ולעדכן?`
+      : `שלום ${x.by}, בטיול ל${x.dest} (${reasons.join(', ')}). אפשר לפתוח את האפליקציה לעדכון מיקום ולעדכן שהכל בסדר?`;
+    waMap[key] = { to: isOfficer ? normPhone(x.org?.mph || '') : '', msg };
+    const callTo = isOfficer ? normPhone(x.org?.mph || x.org?.phone || '') : normPhone(x.org?.emergency || '');
+    const callLbl = isOfficer ? (x.org?.mph ? 'חיוג למנהלת' : 'חיוג לגן') : 'שיחת חירום';
+    const focusCls = openFromNotif?.tid === x.tid ? ' flash' : '';
+    cards.push(`<article class="uc${!x.late ? ' warn' : ''}${focusCls}" data-utid="${esc(x.tid)}">
+      <div class="uc-top"><div class="uc-who"><b>${esc(many && x.place ? `${x.place} · ${x.name}` : x.name)}</b><small>גננת: ${esc(x.by)} · יעד: ${esc(x.dest)} · ${x.trip.kids} ילדים</small></div><span class="uc-tag">${tag}</span></div>
+      <p class="uc-meta">${since}${acc ? ` · ${acc}` : ''}</p>
+      <div class="uc-acts">
+        ${x.canPing ? uPingBtn(x, 'teacher', isOfficer ? 'התראה / בקש מיקום' : 'בקשת עדכון מיקום', x.pingTeacher, now, 'red') : ''}
+        ${isOfficer && x.canPing ? uPingBtn(x, 'manager', 'התראה למנהלת', x.pingManager, now, 'brand') : ''}
+        ${callTo ? `<a class="u-btn sec" href="tel:+${esc(callTo)}">${I.phone}${callLbl}</a>` : ''}
+        <button type="button" class="u-btn ok" data-uwa="${esc(key)}">${I.wa}${isOfficer && x.org?.mph ? 'וואטסאפ למנהלת' : isOfficer ? 'וואטסאפ' : 'וואטסאפ לגננת'}</button>
+        <button type="button" class="u-btn sec" data-uclose="back" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}">${I.check}סגירת טיול</button>
+        <button type="button" class="u-btn sec" data-uclose="cancel" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}">${I.x}ביטול טיול</button>
+        <button type="button" class="u-btn sec" data-uack="1" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}">${I.check}אישור התראה</button>
+      </div>
+    </article>`);
+  }
+  const handledHtml = handled.length ? `<details class="handled-box"><summary>טופל היום (${handled.length})</summary><div class="rl">${handled.map(({ p, t }) => `<div class="rr"><span class="rk">${I.check}</span><div><b>${esc(many && p.name ? `${p.name} · ${t.grp || t.by}` : (t.grp || t.by))}</b><span>${esc(t.dest)} · ${esc(tripAuditTxt(t))}</span></div><time>${hhmm(t.ackAt || t.closedAt || t.at)}</time></div>`).join('')}</div></details>` : '';
+  return `<section class="urgent-sec" id="urgentSec">
+    ${total || fromNotif ? `<div class="urgent-hd"><h2>${I.alert}דורש טיפול עכשיו${total ? ` (${total})` : ''}</h2>${fromNotif ? '<span class="nbadge" id="notifBadge">נפתח מהתראה</span>' : ''}</div>` : ''}
+    ${cards.length ? cards.join('') : fromNotif ? '<p class="hint">אין כרגע אירועים פתוחים לטיפול</p>' : ''}
+    ${handledHtml}
+  </section>`;
+}
+function bindBoardActions(waMap, retryFn) {
+  app.querySelectorAll('[data-ping]').forEach(b => {
+    if (b.closest('#mapSlot')) return;
+    b.onclick = () => { if (!b.disabled) sendManualPing(b.dataset.oid, b.dataset.tid, b.dataset.ping); };
+  });
+  app.querySelectorAll('[data-uwa]').forEach(b => b.onclick = () => {
+    const it = waMap[b.dataset.uwa];
+    if (!it) return;
+    go(it.to ? `https://wa.me/${it.to}?text=${encodeURIComponent(it.msg)}` : `https://wa.me/?text=${encodeURIComponent(it.msg)}`);
+  });
+  app.querySelectorAll('[data-uclose]').forEach(b => b.onclick = () => closeOrCancelTrip(b.dataset.oid, b.dataset.tid, b.dataset.uclose));
+  app.querySelectorAll('[data-uack]').forEach(b => b.onclick = () => ackTripEvent(b.dataset.oid, b.dataset.tid));
+  if ($('#connRetry')) $('#connRetry').onclick = retryFn;
+  if (openFromNotif?.tid && !openFromNotif.scrolled) {
+    const el = app.querySelector(`[data-utid="${CSS.escape(openFromNotif.tid)}"]`);
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); openFromNotif = { ...openFromNotif, scrolled: true }; }
+  }
+}
+function mapHtml(sp, many, staleMin, isOfficer = false, waMap = null) {
+  const n = sp.on.length + sp.none.length;
+  if (!n) return '';
+  const allSp = [...sp.on, ...sp.none];
+  const sMin = staleMin ?? Math.round(Math.min(...allSp.map(x => x.staleMs || staleMsOf())) / 60000);
+  const noLocRow = x => {
+    const key = `nl:${x.oid}:${x.tid}`;
+    if (waMap) waMap[key] = { to: isOfficer ? normPhone(x.org?.mph || '') : '', msg: isOfficer ? `שלום, כאן הקב"ט. ב${x.place} — ${x.name} (${x.by}) בטיול ל${x.dest} בלי מיקום GPS. אפשר לבדוק?` : `שלום ${x.by}, בטיול ל${x.dest} אין כרגע מיקום GPS. אפשר לפתוח את האפליקציה?` };
+    const callTo = isOfficer ? normPhone(x.org?.mph || x.org?.phone || '') : normPhone(x.org?.emergency || '');
+    return `<div class="rr bad mapno-row" data-noloc="${esc(x.tid)}"><span class="rk">${I.pin}</span><div style="flex:1"><b>${esc(many ? x.place + ' · ' + x.name : x.name)}</b><span>עוד אין מיקום מהטלפון של ${esc(x.by)}</span><div class="uc-acts" style="margin-top:8px">
+      ${x.canPing ? `<button type="button" class="u-btn red" data-ping="teacher" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}">${I.bell}${isOfficer ? 'התראה / בקש מיקום' : 'בקשת עדכון מיקום'}</button>` : ''}
+      ${isOfficer && x.canPing ? `<button type="button" class="u-btn brand" data-ping="manager" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}">${I.bell}התראה למנהלת</button>` : ''}
+      ${callTo ? `<a class="u-btn sec" href="tel:+${esc(callTo)}">${I.phone}${isOfficer ? (x.org?.mph ? 'חיוג למנהלת' : 'חיוג לגן') : 'שיחת חירום'}</a>` : ''}
+      ${waMap ? `<button type="button" class="u-btn ok" data-uwa="${esc(key)}">${I.wa}וואטסאפ</button>` : ''}
+      <button type="button" class="u-btn sec" data-uclose="back" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}">${I.check}סגירת טיול</button>
+    </div></div></div>`;
+  };
+  return `<h2 class="dh2">איפה הקבוצות עכשיו <small>${sp.on.length === n ? (n === 1 ? 'קבוצה אחת בטיול' : `${n} קבוצות בטיול`) : `${sp.on.length} מתוך ${n} על המפה`}</small></h2>
+    ${sp.on.length ? `<div class="mapslot" id="mapSlot"></div><div class="lgd mlgd"><span><i class="mdot"></i>בטיול</span><span><i class="mdot late"></i>מאחרים</span><span><i class="mdot old"></i>לא התעדכן מעל ${sMin} דקות</span></div>` : ''}
+    ${sp.none.length ? `<section class="rl mapno">${sp.none.map(noLocRow).join('')}</section>` : ''}`;
+}
+const MAP = { el: null, m: null, L: null, mk: new Map(), keys: '', items: [], all: [], many: false };
+const mTone = x => x.late ? 'late' : x.old ? 'old' : 'out';
+const pingBtn = (x, recipientRole, label, last, now) => {
+  const waitMs = last && now - last.at < x.cdMs ? x.cdMs - (now - last.at) : 0;
+  const waitMin = Math.ceil(waitMs / 60000);
+  return `<button type="button" class="lpop-ping" data-ping="${recipientRole}" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}"${waitMs ? ' disabled' : ''}>${I.bell}${waitMs ? `${label} (${waitMin} דק')` : label}</button>`;
 };
 const mPop = (x, now) => {
   const showPing = x.canPing && (x.old || x.late);
+  const isOfficer = role() === 'viewer';
+  const acc = accNote(x.acc);
   const audits = [
     x.pingTeacher ? `<small class="lpop-audit">לגננת: ${hhmm(x.pingTeacher.at)} · ${esc(x.pingTeacher.by)}</small>` : '',
     x.pingManager ? `<small class="lpop-audit">למנהלת: ${hhmm(x.pingManager.at)} · ${esc(x.pingManager.by)}</small>` : '',
   ].filter(Boolean).join('');
-  return `<div class="lpop" dir="rtl"><b>${esc(x.name)}</b>${MAP.many ? `<small>${esc(x.place)}</small>` : ''}
+  return `<div class="lpop" dir="rtl"><b>${esc(x.name)}</b>${x.place && x.place !== x.name ? `<small>${esc(x.place)}</small>` : ''}
   <span>גננת: ${esc(x.by)}</span><span>יעד: ${esc(x.dest)}</span>
   <span class="t ${mTone(x)}">${x.late ? 'מאחרים לחזור · ' : ''}${locAge(x.at, now, x.staleMs).txt}</span>
-  ${showPing ? `<div class="lpop-acts">${pingBtn(x, 'teacher', 'שלח התראה לגננת', x.pingTeacher, now)}${pingBtn(x, 'manager', 'שלח התראה למנהלת', x.pingManager, now)}</div>${audits}` : ''}
+  ${acc ? `<span class="t acc">${acc}</span>` : ''}
+  ${showPing ? `<div class="lpop-acts">${pingBtn(x, 'teacher', isOfficer ? 'שלח התראה לגננת' : 'בקשת עדכון מיקום', x.pingTeacher, now)}${isOfficer ? pingBtn(x, 'manager', 'שלח התראה למנהלת', x.pingManager, now) : ''}</div>${audits}` : ''}
   <button type="button" class="link" data-nav="${x.lat},${x.lng}">${I.pin}ניווט לשם</button></div>`;
 };
 function mapFit() {
@@ -2821,16 +3014,17 @@ async function mapMount(items, many) {
     seen.add(x.id);
     // groups in the same spot are stacked one above the other, so each can be tapped
     const spot = x.lat.toFixed(4) + ',' + x.lng.toFixed(4), o = at.get(spot) || 0; at.set(spot, o + 1);
-    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><span class="lt"><b>${esc(x.name)}</b><small>${locAge(x.at, now, x.staleMs).short}</small></span></div>`;
+    const placeLine = x.place && x.place !== x.name ? `<em class="lpl">${esc(x.place)}</em>` : '';
+    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><span class="lt">${placeLine}<b>${esc(x.name)}</b><small>${locAge(x.at, now, x.staleMs).short}${x.acc >= 150 ? ' · דיוק נמוך' : ''}</small></span></div>`;
     let k = MAP.mk.get(x.id);
     if (!k) {
-      k = { m: L.marker([x.lat, x.lng], { icon: L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] }), title: x.name, riseOnHover: true }).addTo(MAP.m).bindPopup('', { closeButton: true, autoPanPadding: [20, 20] }),
+      k = { m: L.marker([x.lat, x.lng], { icon: L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] }), title: x.place ? `${x.place} · ${x.name}` : x.name, riseOnHover: true }).addTo(MAP.m).bindPopup('', { closeButton: true, autoPanPadding: [20, 20] }),
         c: L.circle([x.lat, x.lng], { radius: x.acc || 0, stroke: false, fillOpacity: 0.12, interactive: false }).addTo(MAP.m) };
       MAP.mk.set(x.id, k);
     }
     if (k.html !== html) { k.m.setIcon(L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] })); k.html = html; }
     k.m.setLatLng([x.lat, x.lng]).setZIndexOffset(x.late ? 1000 : x.old ? -100 : 0).setPopupContent(mPop(x, now));
-    k.c.setLatLng([x.lat, x.lng]).setRadius(x.acc > 25 && x.acc < 3000 ? x.acc : 0).setStyle({ fillColor: x.late ? '#be123c' : x.old ? '#78716c' : '#b45309' });
+    k.c.setLatLng([x.lat, x.lng]).setRadius(x.acc > 25 ? Math.min(x.acc, 3000) : 0).setStyle({ fillColor: x.late ? '#be123c' : x.old ? '#78716c' : '#b45309' });
   }
   for (const [id, k] of MAP.mk) if (!seen.has(id)) { k.m.remove(); k.c.remove(); MAP.mk.delete(id); }
   const keys = [...seen].sort().join('|');
@@ -2848,7 +3042,8 @@ function buildAttendanceEval(day, attDocs = [], targetOrg = org) {
 }
 function dashScreen() {
   const today = dayKey();
-  let trips = null, err = false, locs = [], rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [], attsLoaded = false;
+  let trips = null, locs = [], pings = [], updatedAt = 0, rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [], attsLoaded = false;
+  const errs = new Set();
   const f = dashScreen.f ||= { s: 'all', q: '', p: '', a: '' };
   const attBoardHtml = () => {
     const gs = (cfg?.g || []).length ? cfg.g : [{ n: '', a: '' }];
@@ -2871,37 +3066,44 @@ function dashScreen() {
   };
   const draw = () => {
     if (screen !== 'dash') return;
-    const now = Date.now(), y = scrollY, ts = trips || [];
+    const now = Date.now(), y = scrollY, ts = trips || [], hasErr = errs.size > 0;
     const out = ts.filter(t => t.status === 'out').sort((a, b) => a.start - b.start);
     const back = ts.filter(t => t.status === 'back' && sameDay(t.at)).sort((a, b) => b.at - a.at);
-    const late = out.filter(t => isLate(t, now)), shortN = back.filter(missing).length;
-    const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
+    const curOrg = { ...(org || {}), oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [], alerts: cfg?.alerts, nt: cfg?.t || org?.nt || '', emergency: cfg?.emergency || '', mph: cfg?.mph || '' };
+    const sum = boardSummary([{ p: curOrg, ts, locs, pings }], now);
+    const { us, sp, urgentCount, missN, moreN, lateN } = sum, many = us.length > 6;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
-    const sp = spots({ oid, name: cfg?.gan || '', alerts: cfg?.alerts }, ts, locs, now);
+    MAP.all = [...sp.on, ...sp.none];
+    const waMap = {};
+    const lateTrips = out.filter(t => isLate(t, now) && !t.ackAt);
     const effAtts = applyAttQueue(oid, today, atts, rosters);
     const attEval = attsLoaded ? buildAttendanceEval(today, effAtts, org) : null;
     if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, attendance: attEval, now, include: ESC_INCLUDE, skipNtfyPolicies: ['stale_gps', 'attendance'] });
-    const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
-    const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
+    const hasRed = lateN || missN || moreN;
+    const theme = !trips ? 'wait' : hasRed ? 'red' : out.length ? 'amber' : 'green';
+    const title = !trips ? 'טוען…' : missN ? (missN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${missN} קבוצות חזרו עם פחות ילדים`) : moreN ? (moreN === 1 ? 'קבוצה חזרה עם יותר ילדים' : `${moreN} קבוצות חזרו עם יותר ילדים`) : lateN ? (lateN === 1 ? (lateTrips[0]?.grp ? `${esc(lateTrips[0].grp)} עוד לא חזרו` : `${esc(lateTrips[0]?.by || '')} עוד לא חזרה`) : `${lateN} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
-    const sub = !trips ? '' : shortN ? 'כדאי לבדוק מיד עם הגננת' : late.length ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
-    redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(err), '', cfg?.logo || '')}
-      ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
+    const sub = !trips ? '' : (missN || moreN) ? 'כדאי לבדוק מיד עם הגננת' : lateN ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר' : out.length ? `${out.reduce((a, t) => a + (t.kids || 0), 0)} ילדים מחוץ למעון` : 'אין כרגע אף קבוצה בחוץ';
+    redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(hasErr, updatedAt), '', cfg?.logo || '')}
+      ${strip(theme, hasRed ? I.alert : out.length ? I.bus : I.check, title, sub)}
+      ${connErrHtml(hasErr)}
       ${cfg?.t ? alertsBarHtml('mgrDashAlerts', [alertTopic()], 'manager') : ''}
-      ${trips ? `${kpisHtml(us, ts, f, now)}
-      ${mapHtml(sp, false)}
+      ${trips ? `${kpisHtml(us, ts, f, now, urgentCount)}
+      ${urgentHtml(sum, false, now, waMap, false)}
+      ${mapHtml(sp, false, undefined, false, waMap)}
       ${ATT_ON ? attBoardHtml() : ''}
       ${us.length > 4 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
       ${many ? filterHtml(us, f) : ''}
       <div class="cols"><div>
       <h2 class="dh2">${(cfg?.g || []).length ? GW.many : 'מצב'}</h2>${shown.length ? `<section class="rl" id="grpBoard">${shown.map(([u, i]) => unitRow(u, i)).join('')}</section>` : '<p class="hint" id="grpBoard">אין כיתות שמתאימות לסינון</p>'}
       </div><div>
-      ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now, (locs || []).find(l => l.id === t.id) || null)).join('')}` : ''}
+      ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now, (locs || []).find(l => l.id === t.id) || null, oid)).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}
       </div></div>` : ''}
-    </div>${tabs('dash')}`);
+    </div>${tabs('dash', urgentCount)}`);
     bindTabs();
     bindFilters(f, draw);
+    bindBoardActions(waMap, () => render('dash'));
     if ($('#mgrDashAlerts')) {
       const syncBar = () => refreshAlertEl($('#mgrDashAlerts'), [alertTopic()], 'manager', 'bar');
       syncBar();
@@ -2915,19 +3117,30 @@ function dashScreen() {
   const mine = oid, onAttErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
   const seenMgrKey = `mgrPingSeen:${oid}`;
   let seenMgrAt = +(LS.get(seenMgrKey) || 0);
-  const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
-    fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {}),
+  const onNet = () => { if (screen !== 'dash') return; if (navigator.onLine && errs.size) render('dash'); else draw(); };
+  const onVis = () => { if (!document.hidden && screen === 'dash') { if (navigator.onLine && errs.size) render('dash'); else draw(); } };
+  window.addEventListener('online', onNet);
+  window.addEventListener('offline', onNet);
+  document.addEventListener('visibilitychange', onVis);
+  const offs = [
+    () => { window.removeEventListener('online', onNet); window.removeEventListener('offline', onNet); document.removeEventListener('visibilitychange', onVis); },
+    fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; errs.delete('trips'); updatedAt = Date.now(); draw(); sweep(oid, trips, locs); }, () => { errs.add('trips'); draw(); }),
+    fb.watchLocs(oid, l => { locs = l; errs.delete('locs'); updatedAt = Date.now(); draw(); if (trips) sweep(oid, trips, locs); }, () => { errs.add('locs'); draw(); }),
     ...(ATT_ON ? [fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onAttErr),
     fb.watchAttendance(oid, today, l => { atts = l; attsLoaded = true; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr)] : []),
     fb.watchPings(oid, list => {
-      const fresh = (list || []).filter(p => p.role === 'manager' && p.at > seenMgrAt).sort((a, b) => a.at - b.at);
-      if (!fresh.length) return;
-      const latest = fresh.at(-1);
-      seenMgrAt = latest.at;
-      LS.set(seenMgrKey, seenMgrAt);
-      toast(`התראה מ${latest.by}: מיקום GPS לא מתעדכן`);
-      hasActivePushFor(alertTopic()).then(on => { if (!on) showBrowserNotif('התראה מהקב"ט — מיקום GPS לא מתעדכן', 'הקב"ט ביקש לבדוק קבוצה שמיקומה לא מתעדכן. הפרטים באפליקציה', `mping-${latest.tripId}`); });
-    }, () => {})];
+      pings = list || [];
+      errs.delete('pings');
+      const fresh = pings.filter(p => p.role === 'manager' && p.at > seenMgrAt).sort((a, b) => a.at - b.at);
+      if (fresh.length) {
+        const latest = fresh.at(-1);
+        seenMgrAt = latest.at;
+        LS.set(seenMgrKey, seenMgrAt);
+        toast(`התראה מ${latest.by}: מיקום GPS לא מתעדכן`);
+        hasActivePushFor(alertTopic()).then(on => { if (!on) showBrowserNotif('התראה מהקב"ט — מיקום GPS לא מתעדכן', 'הקב"ט ביקש לבדוק קבוצה שמיקומה לא מתעדכן. הפרטים באפליקציה', `mping-${latest.tripId}`, alertClickUrl(oid, latest.tripId)); });
+      }
+      draw();
+    }, () => { errs.add('pings'); draw(); })];
   render.off = () => offs.forEach(x => x());
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
   dashScreen.draw = draw;
@@ -2971,15 +3184,18 @@ function placeSheet(logo = '') {
   };
   $('#placeName').focus();
 }
-const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות'], ['settings', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const ktabs = (on, badge = 0) => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות'], ['settings', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span>${k === 'dash' && badge > 0 ? `<em class="tbadge" aria-label="${badge} דורש טיפול">${badge}</em>` : ''}</button>`).join('')}</nav>`;
 function kabatScreen() {
-  let places = null, err = false;
+  let places = null, updatedAt = 0;
+  const errs = new Set();
   const today = dayKey();
   const trips = {}, locs = {}, pings = {}, atts = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
-  let spNow = { on: [], none: [] };
+  let spNow = { on: [], none: [] }, waMap = {}, urgentCount = 0;
   if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null, logo: '', logoLoaded: false });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
-  const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
+  const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', day: 0, issue: 'all', at: 0 };
+  if (rep.day == null) rep.day = 0;
+  if (!rep.issue) rep.issue = 'all';
   const tab = () => ['dash', 'places', 'rep', 'settings'].includes(store.get('ktab')) ? store.get('ktab') : 'dash';
   const officerLogo = () => isSafeLogo(kabatScreen.logo) ? kabatScreen.logo : '';
   const officerItems = () => (places || []).filter(p => p?.nt).map(p => ({ tp: alertTopic('', 'officer', p.nt), oid: p.oid, name: p.name, alerts: p.alerts }));
@@ -2990,21 +3206,27 @@ function kabatScreen() {
     try {
       const all = await Promise.all(list.map(p => fb.monthTrips(p.oid, want).then(l => l.map(t => ({ ...t, place: p.name, pid: p.oid })))));
       if (want === rep.m) { rep.rows = all.flat(); rep.at = Date.now(); draw(); }
-    } catch { if (want === rep.m) { rep.err = true; draw(); } }
+    } catch { if (want === rep.m) { rep.err = true; rep.loading = null; draw(); } }
   };
   const board = now => {
-    const all = (places || []).map(p => ({ p, ts: trips[p.oid] || [], loaded: !!trips[p.oid] }));
-    const us = all.flatMap(x => unitsOf(x.p, x.ts, now)).map(u => ({ ...u, phone: places.find(p => p.oid === u.pid)?.phone }));
+    const hasErr = errs.size > 0;
+    const all = (places || []).map(p => ({ p, ts: trips[p.oid] || [], locs: locs[p.oid] || [], pings: pings[p.oid] || [], loaded: !!trips[p.oid] }));
+    const sum = boardSummary(all, now);
+    const { us, missN: miss, moreN: more, lateN: late } = sum;
+    spNow = sum.sp;
+    MAP.all = [...spNow.on, ...spNow.none];
+    waMap = {};
+    urgentCount = sum.urgentCount;
     const ts = all.flatMap(x => x.ts);
-    const late = us.filter(u => u.st === 'late').length, miss = us.filter(u => u.st === 'miss').length, out = us.filter(u => u.out.length).length, kids = us.reduce((a, u) => a + u.kids, 0);
+    const out = us.filter(u => u.out.length).length, kids = us.reduce((a, u) => a + u.kids, 0);
     // no all-clear until every place's trips arrived, nor once a place's live updates stopped
-    const unsure = !places || err || all.some(x => !x.loaded);
-    const theme = unsure && !late && !miss ? 'wait' : late || miss ? 'red' : out ? 'amber' : 'green';
-    const title = unsure && !late && !miss ? (err ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : miss ? (miss === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${miss} קבוצות חזרו עם פחות ילדים`) : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
+    const unsure = !places || hasErr || all.some(x => !x.loaded);
+    const hasRed = late || miss || more;
+    const theme = unsure && !hasRed ? 'wait' : hasRed ? 'red' : out ? 'amber' : 'green';
+    const title = unsure && !hasRed ? (hasErr ? 'אין חיבור. הלוח לא מעודכן' : 'טוען…') : !places.length ? 'עוד אין גנים בלוח' : miss ? (miss === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${miss} קבוצות חזרו עם פחות ילדים`) : more ? (more === 1 ? 'קבוצה חזרה עם יותר ילדים' : `${more} קבוצות חזרו עם יותר ילדים`) : late ? (late === 1 ? 'קבוצה אחת מאחרת לחזור' : `${late} קבוצות מאחרות לחזור`)
       : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
-    const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : miss ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
+    const sub = unsure && !hasRed ? (hasErr ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : (miss || more) ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
-    spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now, pings[x.p.oid] || [], true); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
     for (const x of all) if (x.loaded) {
       const attEval = x.p.owner === uid && atts[x.p.oid] ? buildAttendanceEval(today, atts[x.p.oid], x.p) : null;
       runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], attendance: attEval, now, include: ESC_INCLUDE, skipNtfyPolicies: ['stale_gps', 'attendance'] });
@@ -3017,18 +3239,20 @@ function kabatScreen() {
       return r(a) - r(b) || a.name.localeCompare(b.name, 'he');
     });
     const list = compact ? order.filter(p => shown.some(([u]) => u.pid === p.oid && u.st !== 'in')) : order, calm = order.length - list.length;
-    return `${strip(theme, late || miss ? I.alert : out ? I.bus : I.check, title, sub)}
+    return `${strip(theme, hasRed ? I.alert : out ? I.bus : I.check, title, sub)}
+      ${connErrHtml(hasErr)}
       ${alertsBarHtml('kabatDashAlerts', officerTopics(), 'officer')}
       ${!places ? '' : !places.length ? `<button class="btn soft" id="toPlaces">${I.plus}פתיחת גן או מעון חדש</button>` : `
-      ${kpisHtml(us, ts, f, now)}
-      ${mapHtml(spNow, places.length > 1)}
+      ${kpisHtml(us, ts, f, now, urgentCount)}
+      ${urgentHtml(sum, true, now, waMap, places.length > 1)}
+      ${mapHtml(spNow, places.length > 1, undefined, true, waMap)}
       ${liveRings(us, places)}
       <h2 class="dh2">כל הכיתות במבט אחד <small>${places.length} גנים ומעונות · ${us.length} כיתות</small></h2>
       ${tilesHtml(us, f, true)}
       ${filterHtml(us, f, places)}
       ${!shown.length ? '<p class="hint">אין כיתות שמתאימות לסינון</p>' : `<div class="cols">${list.map(p => { const mine = shown.filter(([u]) => u.pid === p.oid && (!compact || u.st !== 'in')), x = all.find(y => y.p === p);
         return `<div class="pl"><h2 class="dh2">${esc(p.name)}${p.phone && p.owner !== uid ? ` <small>טלפון: <span dir="ltr">${esc(telShow(p.phone))}</span></small>` : ''}</h2>
-          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now, (locs[p.oid] || []).find(l => l.id === t.id) || null)).join('')}${mine.some(([u]) => u.miss.length) ? `<section class="rl">${mine.flatMap(([u]) => u.miss).map(backRow).join('')}</section>` : ''}${mgrWa(p, mine.map(([u]) => u), now)}`}</div>`; }).join('')}</div>
+          ${!x.loaded ? '<p class="hint">טוען…</p>' : `<section class="rl">${mine.map(([u, i]) => unitRow(u, i)).join('')}</section>${mine.flatMap(([u]) => u.out).filter(t => !compact || isLate(t, now)).sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now, (locs[p.oid] || []).find(l => l.id === t.id) || null, p.oid)).join('')}${mine.some(([u]) => u.miss.length || (u.more && u.more.length)) ? `<section class="rl">${mine.flatMap(([u]) => [...u.miss, ...(u.more || [])]).map(backRow).join('')}</section>` : ''}${mgrWa(p, mine.map(([u]) => u), now)}`}</div>`; }).join('')}</div>
       ${calm ? `<section class="rl"><div class="rr"><span class="rk">${I.check}</span><div><b>${calm === 1 ? 'עוד גן אחד: כולם בגן' : `עוד ${calm} גנים ומעונות: כולם בגן`}</b><span>לוחצים על ריבוע ירוק, או על "במעון", כדי לראות אותם</span></div></div></section>` : ''}`}`}`;
   };
   // a class is late or came back short: one tap opens WhatsApp to the place's manager, with what happened
@@ -3062,7 +3286,8 @@ function kabatScreen() {
     const list = (rep.rows || []).filter(t => t.status !== 'cancel' && (!rep.p || t.pid === rep.p)).sort((a, b) => b.start - a.start);
     return `<div class="seg monb"><button type="button" id="prev">› הקודם</button><b class="mon">${esc(monthName(rep.m))}</b><button type="button" id="next"${rep.m >= monthOf(Date.now()) ? ' disabled' : ''}>הבא ‹</button></div>
       ${(places || []).length > 1 ? `<section class="flt"><div class="sels"><select id="rp" aria-label="דוח של גן אחד"><option value="">כל הגנים והמעונות</option>${places.map(p => `<option value="${esc(p.oid)}"${rep.p === p.oid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></section>` : ''}
-      ${!rep.rows ? `<p class="hint">${rep.err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `${monthCharts(list, rep.m)}${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
+      ${rep.err ? `<div class="rep-err" role="alert"><p>לא ניתן לטעון את הדוח — אין חיבור לאינטרנט</p><button type="button" id="repRetry">לנסות שוב</button></div>` : !rep.rows ? '<p class="hint">טוען…</p>' : `${monthCharts(list, rep.m, rep.day)}${statsHtml(list, rep.p ? t => t.grp || t.by : t => t.place, rep.p ? 'לפי כיתה' : 'לפי גן או מעון', rep.all ? 0 : 8)}
+      ${repTripsHtml(list, { withPlace: !rep.p, day: rep.day, issue: rep.issue, prefix: 'k' })}
       ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : '<p class="hint">אין טיולים בחודש הזה</p>'}`}`;
   };
   const settingsHtml = () => {
@@ -3088,12 +3313,13 @@ function kabatScreen() {
   };
   const draw = () => {
     if (screen !== 'kabat') return;
-    const now = Date.now(), y = scrollY, t = tab();
+    const now = Date.now(), y = scrollY, t = tab(), hasErr = errs.size > 0;
     if (t === 'rep' && !rep.rows && !rep.err && places && rep.m !== rep.loading) { rep.loading = rep.m; loadRep(); return; }
-    redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות', settings: 'הגדרות' }[t], 'לוח קב"ט', live(err), '', officerLogo())}
-      ${t === 'dash' ? board(now) : t === 'places' ? placesHtml() : t === 'rep' ? repHtml() : settingsHtml()}
+    const bodyHtml = t === 'dash' ? board(now) : t === 'places' ? placesHtml() : t === 'rep' ? repHtml() : settingsHtml();
+    redraw(() => app.innerHTML = `<div class="db wide">${topbar({ dash: 'כל הגנים והמעונות', places: 'גנים וקודים', rep: 'דוחות', settings: 'הגדרות' }[t], 'לוח קב"ט', live(hasErr, updatedAt), '', officerLogo())}
+      ${bodyHtml}
       <div class="foot">${(() => { const st = syncAlertState(officerTopics()); return `<button type="button" class="link bell${st.code === 'on' ? ' on' : ''}" id="alerts">${I.bell}${esc(alertBtnLabel(st, 'officer'))}</button>`; })()}${installBtn()}<button class="link" id="out">יציאה מהחשבון</button></div>
-    </div>${ktabs(t)}`);
+    </div>${ktabs(t, urgentCount)}`);
     $('#out').onclick = signOutAll;
     const openOfficerAlerts = () => {
       const items = officerItems();
@@ -3102,9 +3328,9 @@ function kabatScreen() {
     if ($('#alerts')) { refreshAlertEl($('#alerts'), officerTopics(), 'officer', 'btn'); $('#alerts').onclick = openOfficerAlerts; }
     if ($('#kabatDashAlerts')) { refreshAlertEl($('#kabatDashAlerts'), officerTopics(), 'officer', 'bar'); $('#kabatDashAlerts').onclick = openOfficerAlerts; }
     if ($('#kabatAlertsBtn')) { refreshAlertEl($('#kabatAlertsCard'), officerTopics(), 'officer', 'card'); $('#kabatAlertsBtn').onclick = openOfficerAlerts; }
-    app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); if (b.dataset.ktab === 'rep') Object.assign(rep, { rows: null, err: false, loading: null }); scrollTo(0, 0); draw(); });
+    app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); if (b.dataset.ktab === 'rep') Object.assign(rep, { rows: null, err: false, loading: null, day: 0, issue: 'all' }); scrollTo(0, 0); draw(); });
     if ($('#toPlaces')) $('#toPlaces').onclick = () => { store.set('ktab', 'places'); draw(); };
-    if (t === 'dash') { bindFilters(f, draw); mapMount(spNow.on, places && places.length > 1); }
+    if (t === 'dash') { bindFilters(f, draw); bindBoardActions(waMap, () => render('kabat')); mapMount(spNow.on, places && places.length > 1); }
     if ($('#pq')) $('#pq').oninput = e => { pf.q = e.target.value; draw(); };
     if ($('#newPlace')) $('#newPlace').onclick = () => placeSheet(officerLogo());
     if (t === 'settings') {
@@ -3147,9 +3373,14 @@ function kabatScreen() {
       };
     }
     if (t === 'rep') {
-      $('#prev').onclick = () => { rep.m = shiftMonth(rep.m, -1); rep.loading = rep.m; loadRep(); };
-      $('#next').onclick = () => { rep.m = shiftMonth(rep.m, 1); rep.loading = rep.m; loadRep(); };
-      if ($('#rp')) $('#rp').onchange = e => { rep.p = e.target.value; draw(); };
+      $('#prev').onclick = () => { rep.m = shiftMonth(rep.m, -1); rep.day = 0; rep.loading = rep.m; loadRep(); };
+      $('#next').onclick = () => { rep.m = shiftMonth(rep.m, 1); rep.day = 0; rep.loading = rep.m; loadRep(); };
+      if ($('#rp')) $('#rp').onchange = e => { rep.p = e.target.value; rep.day = 0; draw(); };
+      if ($('#repRetry')) $('#repRetry').onclick = () => { rep.loading = rep.m; loadRep(); };
+      app.querySelectorAll('[data-rday]').forEach(b => b.onclick = () => { const d = +b.dataset.rday; if (!b.classList.contains('z')) { rep.day = rep.day === d ? 0 : d; draw(); $('#krows')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } });
+      if ($('#kday')) $('#kday').onchange = e => { rep.day = +e.target.value || 0; draw(); };
+      if ($('#kdayClear')) $('#kdayClear').onclick = () => { rep.day = 0; draw(); };
+      app.querySelectorAll('[data-rissue]').forEach(b => b.onclick = () => { rep.issue = b.dataset.rissue; draw(); });
       if ($('#more')) $('#more').onclick = () => { rep.all = true; draw(); };
       if ($('#csv')) $('#csv').onclick = () => csvDownload((rep.rows || []).filter(x => x.status !== 'cancel' && (!rep.p || x.pid === rep.p)).sort((a, b) => a.start - b.start), rep.m, true);
     }
@@ -3183,6 +3414,12 @@ function kabatScreen() {
     scrollTo(0, y);
   };
   draw();
+  const onNet = () => { if (screen !== 'kabat') return; if (navigator.onLine && errs.size) render('kabat'); else draw(); };
+  const onVis = () => { if (!document.hidden && screen === 'kabat') { if (navigator.onLine && errs.size) render('kabat'); else draw(); } };
+  window.addEventListener('online', onNet);
+  window.addEventListener('offline', onNet);
+  document.addEventListener('visibilitychange', onVis);
+  offs.push(() => { window.removeEventListener('online', onNet); window.removeEventListener('offline', onNet); document.removeEventListener('visibilitychange', onVis); });
   offs.push(fb.watchOfficerProfile(d => {
     if (screen !== 'kabat') return;
     kabatScreen.logo = isSafeLogo(d?.logo) ? d.logo : '';
@@ -3192,16 +3429,18 @@ function kabatScreen() {
   fb.viewOrgs().then(list => {
     if (screen !== 'kabat') return;
     places = list;
+    errs.delete('places');
+    updatedAt = Date.now();
     for (const p of list) if (p.owner === uid) fb.getKeys(p.oid).then(k => { codes[p.oid] = k?.mk; draw(); }, () => {});
     // a gan the manager adds, or a new number, shows here by itself
-    for (const p of list) offs.push(fb.watchOrg(p.oid, o => { if (o) { Object.assign(p, o); draw(); } }, () => {}));
-    for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
-    for (const p of list) offs.push(fb.watchLocs(p.oid, l => { locs[p.oid] = l; if (p.owner === uid && trips[p.oid]) sweep(p.oid, trips[p.oid], l); if (tab() === 'dash') draw(); }, () => {}));
-    for (const p of list) offs.push(fb.watchPings(p.oid, l => { pings[p.oid] = l; if (tab() === 'dash') draw(); }, () => {}));
+    for (const p of list) offs.push(fb.watchOrg(p.oid, o => { errs.delete('org:' + p.oid); if (o) { Object.assign(p, o); updatedAt = Date.now(); draw(); } }, () => { errs.add('org:' + p.oid); draw(); }));
+    for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; errs.delete('trips:' + p.oid); updatedAt = Date.now(); draw(); }, () => { errs.add('trips:' + p.oid); draw(); }));
+    for (const p of list) offs.push(fb.watchLocs(p.oid, l => { locs[p.oid] = l; errs.delete('locs:' + p.oid); updatedAt = Date.now(); if (p.owner === uid && trips[p.oid]) sweep(p.oid, trips[p.oid], l); if (tab() === 'dash') draw(); }, () => { errs.add('locs:' + p.oid); draw(); }));
+    for (const p of list) offs.push(fb.watchPings(p.oid, l => { pings[p.oid] = l; errs.delete('pings:' + p.oid); if (tab() === 'dash') draw(); }, () => { errs.add('pings:' + p.oid); draw(); }));
     for (const p of list) if (p.owner === uid) offs.push(fb.watchAttendance(p.oid, today, l => { atts[p.oid] = l; if (tab() === 'dash') draw(); }, () => {}));
     rep.rows = null; rep.loading = null;
     draw();
-  }, () => { err = true; draw(); });
+  }, () => { errs.add('places'); draw(); });
   render.off = () => offs.forEach(f => f());
   render.tick = setInterval(() => { if (!document.hidden && tab() !== 'rep') draw(); }, 60000);
 }
@@ -3246,7 +3485,7 @@ function liveRings(us, places) {
   </section>`;
 }
 const WD = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-function monthCharts(list, m) {
+function monthCharts(list, m, selectedDay = 0) {
   if (!list.length) return '';
   const ms = list.filter(missing).length, lt = list.filter(t => !missing(t) && isLate(t)).length, op = list.filter(t => t.status === 'out' && !isLate(t)).length, ok = list.length - ms - lt - op;
   const part = h => h < 10 ? 'עד 10:00' : h < 13 ? '10:00–13:00' : 'אחרי 13:00';
@@ -3264,15 +3503,34 @@ function monthCharts(list, m) {
       ${ring('טיולים לפי גיל', topSegs(tally(list, t => ltr(t.age) || 'בלי גיל')), list.length, 'טיולים')}
       ${ring('שעת היציאה', topSegs(tally(list, t => part(new Date(t.start).getHours()))), list.length, 'טיולים')}
     </section>
-    <h2 class="dh2">טיולים לפי יום בחודש</h2>
-    <section class="card cc" role="img" aria-label="טיולים לפי יום בחודש: ${days.map((d, i) => d.n ? `${i + 1} בחודש ${d.n}${d.p ? ` (${d.p} עם בעיה)` : ''}` : '').filter(Boolean).join(', ')}">
-      <div class="ccb">${days.map((d, i) => `<i class="${d.n ? '' : 'z'}" style="--h:${Math.round(d.n / max * 100)}%;--p:${d.n ? Math.round(d.p / d.n * 100) : 0}%" title="${i + 1}: ${d.n} טיולים${d.p ? `, ${d.p} עם בעיה` : ''}"></i>`).join('')}</div>
+    <h2 class="dh2">טיולים לפי יום בחודש <small>לחיצה על יום מציגה את הטיולים שלו</small></h2>
+    <section class="card cc" aria-label="טיולים לפי יום בחודש: ${days.map((d, i) => d.n ? `${i + 1} בחודש ${d.n}${d.p ? ` (${d.p} עם בעיה)` : ''}` : '').filter(Boolean).join(', ')}">
+      <div class="ccb">${days.map((d, i) => `<button type="button" class="ccb-d${d.n ? '' : ' z'}${selectedDay === i + 1 ? ' on' : ''}" data-rday="${i + 1}" aria-pressed="${selectedDay === i + 1}" style="--h:${Math.round(d.n / max * 100)}%;--p:${d.n ? Math.round(d.p / d.n * 100) : 0}%" title="${i + 1}: ${d.n} טיולים${d.p ? `, ${d.p} עם בעיה` : ''}" aria-label="יום ${i + 1}: ${d.n} טיולים${d.p ? `, ${d.p} עם בעיה` : ''}"></button>`).join('')}</div>
       <div class="ccx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div>
       <div class="lgd"><span><i class="tile" style="background:var(--brand)"></i>טיולים</span><span><i class="tile late"></i>באיחור או עם פחות ילדים</span></div>
     </section>
     <section class="card sum4">${stat(ratio, 'ילדים לכל איש צוות')}${stat(avg, 'משך טיול ממוצע')}${stat(new Set(list.map(t => `${t.pid || ''}|${t.by}`)).size, 'גננות שדיווחו')}${stat(new Set(list.map(t => String(t.dest || '').trim()).filter(Boolean)).size, 'יעדים שונים')}</section>
     <h2 class="dh2">לפי יום בשבוע</h2>${bars(WD.map((l, i) => [l, wd.get(i) || 0, `${wd.get(i) || 0} טיולים`]).filter(r => r[1] || r[0] !== 'שבת'))}
     <h2 class="dh2">סיכום החודש</h2>`;
+}
+const REP_ISSUES = [['all', 'הכל'], ['bad', 'עם בעיה'], ['late', 'באיחור'], ['miss', 'פחות ילדים'], ['more', 'יותר ילדים']];
+const repIssueOk = (k, t) => k === 'all' || (k === 'bad' ? (isLate(t) || countDiff(t)) : k === 'late' ? isLate(t) : k === 'more' ? moreKids(t) : missing(t));
+function repTripsHtml(list, { withPlace = false, day = 0, issue = 'all', prefix = '' } = {}) {
+  const days = [...new Set(list.map(t => new Date(t.start).getDate()))].sort((a, b) => b - a);
+  const byDay = day ? list.filter(t => new Date(t.start).getDate() === day) : list;
+  const shown = byDay.filter(t => repIssueOk(issue, t));
+  const row = t => {
+    const title = [withPlace ? t.place : '', t.grp, t.by].filter(Boolean).join(' · ');
+    const aud = tripAuditTxt(t);
+    return `<div class="rr ${countDiff(t) || isLate(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${countDiff(t) || isLate(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(title)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${missing(t) ? ' · פחות ילדים' : ''}${moreKids(t) ? ' · יותר ילדים' : ''}${isLate(t) ? ' · באיחור' : ''}${aud ? ` · ${esc(aud)}` : ''}</span></div><time>${dayOf(t.start)}</time></div>`;
+  };
+  return `<h2 class="dh2">רשימת טיולים${day ? ` · יום ${day} בחודש` : ''} <small>${shown.length} מתוך ${list.length}</small></h2>
+    ${list.length ? `<section class="flt">
+      <div class="seg quick" role="group" aria-label="סינון לפי אירוע">${REP_ISSUES.map(([k, l]) => `<button type="button" data-rissue="${k}" class="${issue === k ? 'on' : ''}" aria-pressed="${issue === k}">${l} <small>${byDay.filter(t => repIssueOk(k, t)).length}</small></button>`).join('')}</div>
+      ${days.length > 1 || day ? `<div class="sels"><select id="${prefix}day" aria-label="סינון לפי יום בחודש"><option value="0">כל הימים בחודש</option>${days.map(d => `<option value="${d}"${day === d ? ' selected' : ''}>יום ${d} בחודש</option>`).join('')}</select></div>` : ''}
+      ${day ? `<button type="button" class="rep-chip" id="${prefix}dayClear">יום ${day} בחודש ✕</button>` : ''}
+    </section>` : ''}
+    ${shown.length ? `<section class="rl" id="${prefix}rows">${shown.map(row).join('')}</section>` : `<p class="hint" id="${prefix}rows">${list.length ? 'אין טיולים שמתאימים לסינון' : 'אין טיולים בחודש הזה'}</p>`}`;
 }
 function statsHtml(list, by, byTitle, top = 0) {
   const stat = (v, l, c = '') => `<div class="stat ${c}"><b>${v}</b><span>${l}</span></div>`;
@@ -3286,7 +3544,9 @@ function statsHtml(list, by, byTitle, top = 0) {
 function histScreen() {
   let m = histScreen.m || monthOf(Date.now()), rows = null, err = false;
   if (histScreen.oid !== oid) Object.assign(histScreen, { oid, f: null });
-  const f = histScreen.f ||= { g: '', q: '' };
+  const f = histScreen.f ||= { g: '', q: '', day: 0, issue: 'all' };
+  if (f.day == null) f.day = 0;
+  if (!f.issue) f.issue = 'all';
   const draw = () => {
     const all = (rows || []).filter(t => t.status !== 'cancel').sort((a, b) => b.start - a.start);
     const gs = [...new Set([...(cfg?.g || []).map(g => g.n), ...all.map(t => t.grp), f.g].filter(Boolean))];
@@ -3295,19 +3555,22 @@ function histScreen() {
     redraw(() => app.innerHTML = `<div class="pg">${topbar('דוחות', esc(cfg?.gan || ''), '', '', cfg?.logo || '')}
       <div class="body">
         <div class="seg monb"><button type="button" id="prev">› הקודם</button><b class="mon">${esc(monthName(m))}</b><button type="button" id="next"${m >= monthOf(Date.now()) ? ' disabled' : ''}>הבא ‹</button></div>
-        ${!rows ? `<p class="hint">${err ? 'אין חיבור לאינטרנט' : 'טוען…'}</p>` : `
+        ${err ? `<div class="rep-err" role="alert"><p>לא ניתן לטעון את הדוח — אין חיבור לאינטרנט</p><button type="button" id="repRetry">לנסות שוב</button></div>` : !rows ? '<p class="hint">טוען…</p>' : `
         ${all.length > 5 || gs.length > 1 || f.q || f.g ? `<section class="flt">${inp(I.search, `<input id="hq" type="search" placeholder="חיפוש: גננת או יעד" value="${esc(f.q)}" aria-label="חיפוש">`)}
           ${gs.length > 1 || f.g ? `<div class="sels"><select id="hg" aria-label="סינון לפי גן"><option value="">כל הגנים</option>${gs.map(g => `<option${f.g === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>` : ''}</section>` : ''}
         ${statsHtml(list, t => t.grp, 'לפי גן')}
-        <h2 class="dh2">כל הטיולים</h2>
-        ${list.length ? `<section class="rl" id="rows">${list.map(t => `<div class="rr ${missing(t) || overCount(t) ? 'bad' : ''}"><span class="rk ${t.status === 'out' ? 'away' : ''}">${missing(t) || overCount(t) ? I.alert : t.status === 'out' ? I.bus : I.check}</span><div><b>${esc(t.grp ? t.grp + ' · ' + t.by : t.by)}</b><span>${esc(t.dest)} · ${t.status === 'back' ? `${t.back}/${t.kids} ילדים · ${hhmm(t.start)}–${hhmm(t.at)}` : `${t.kids} ילדים · עוד בחוץ`}${overCount(t) ? ' · יותר מהיוצאים' : ''}${isLate(t) ? ' · באיחור' : ''}</span></div><time>${dayOf(t.start)}</time></div>`).join('')}</section>` : '<p class="hint">אין טיולים בחודש הזה</p>'}
+        ${repTripsHtml(list, { withPlace: false, day: f.day, issue: f.issue, prefix: '' })}
         ${list.length ? `<button class="btn soft" id="csv">${I.copy}הורדת הדוח לאקסל</button>` : ''}`}
       </div></div>${tabs('hist')}`);
     bindTabs();
-    $('#prev').onclick = () => { m = histScreen.m = shiftMonth(m, -1); load(); };
-    $('#next').onclick = () => { m = histScreen.m = shiftMonth(m, 1); load(); };
+    $('#prev').onclick = () => { m = histScreen.m = shiftMonth(m, -1); f.day = 0; load(); };
+    $('#next').onclick = () => { m = histScreen.m = shiftMonth(m, 1); f.day = 0; load(); };
+    if ($('#repRetry')) $('#repRetry').onclick = load;
     if ($('#hq')) $('#hq').oninput = e => { f.q = e.target.value; draw(); };
-    if ($('#hg')) $('#hg').onchange = e => { f.g = e.target.value; draw(); };
+    if ($('#hg')) $('#hg').onchange = e => { f.g = e.target.value; f.day = 0; draw(); };
+    if ($('#day')) $('#day').onchange = e => { f.day = +e.target.value || 0; draw(); };
+    if ($('#dayClear')) $('#dayClear').onclick = () => { f.day = 0; draw(); };
+    app.querySelectorAll('[data-rissue]').forEach(b => b.onclick = () => { f.issue = b.dataset.rissue; draw(); });
     if ($('#csv')) $('#csv').onclick = () => csvDownload(list.slice().reverse(), m);
   };
   const load = async () => {
@@ -3358,6 +3621,11 @@ fbReady.then(async f => {
 }, () => { devBooting = false; if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
+navigator.serviceWorker?.addEventListener?.('message', e => {
+  if (e.data?.type === 'ganim-open' && e.data.url) {
+    try { const u = new URL(e.data.url, location.href); if (takeOpenLink(u.hash)) render(); } catch { /* ignore */ }
+  }
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     fbFlush(); attFlush(); flushAlerts();
