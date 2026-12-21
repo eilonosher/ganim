@@ -22,6 +22,8 @@ sealed class LocationWriteResult {
     data class RetryableError(val code: Int, val refreshedToken: String? = null) : LocationWriteResult()
 }
 
+data class ManualPing(val at: Long, val by: String)
+
 class FirestoreLocationClient(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 10_000,
@@ -31,6 +33,26 @@ class FirestoreLocationClient(
 
     fun tripDocumentUrl(session: TripSession): String =
         "${session.firestoreOrigin}/v1/projects/${session.projectId}/databases/(default)/documents/orgs/${session.oid}/trips/${session.tripId}"
+
+    fun teacherPingUrl(session: TripSession): String =
+        "${session.firestoreOrigin}/v1/projects/${session.projectId}/databases/(default)/documents/orgs/${session.oid}/pings/${session.tripId}_teacher"
+
+    fun parseTeacherPing(body: String, tripId: String): ManualPing? = try {
+        val f = JSONObject(body).optJSONObject("fields")
+        val at = f?.optJSONObject("at")?.optString("integerValue", "")?.toLongOrNull()
+        val role = f?.optJSONObject("role")?.optString("stringValue", "")
+        val trip = f?.optJSONObject("tripId")?.optString("stringValue", "")
+        if (at == null || at <= 0L || role != "teacher" || trip != tripId) null
+        else ManualPing(at, f.optJSONObject("by")?.optString("stringValue", "")?.trim()?.take(60) ?: "")
+    } catch (_: Exception) {
+        null
+    }
+
+    // the latest manual ping an officer or manager sent to this trip's teacher, or null when none or unreadable
+    fun fetchTeacherPing(session: TripSession): ManualPing? {
+        val (code, body) = sendRequest("GET", teacherPingUrl(session), session.idToken, null)
+        return if (code == 200) parseTeacherPing(body, session.tripId) else null
+    }
 
     fun buildLocPayload(fix: LocationFix, uid: String, nowMs: Long): String {
         val fields = JSONObject()

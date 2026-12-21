@@ -133,4 +133,16 @@ class FirestoreLocationClientTest {
             server.close()
         }
     }
+
+    @Test
+    fun parsesOnlyThisTripsTeacherPing() {
+        val c = FirestoreLocationClient()
+        fun doc(at: String, role: String, trip: String) =
+            "{\"fields\":{\"at\":{\"integerValue\":\"$at\"},\"role\":{\"stringValue\":\"$role\"},\"tripId\":{\"stringValue\":\"$trip\"},\"by\":{\"stringValue\":\"קב\\\"ט (kabat)\"}}}"
+        assertEquals(ManualPing(1_797_868_986_576L, "קב\"ט (kabat)"), c.parseTeacherPing(doc("1797868986576", "teacher", "trip123"), "trip123"))
+        assertEquals(null, c.parseTeacherPing(doc("1797868986576", "manager", "trip123"), "trip123"))
+        assertEquals(null, c.parseTeacherPing(doc("1797868986576", "teacher", "other"), "trip123"))
+        assertEquals(null, c.parseTeacherPing(doc("0", "teacher", "trip123"), "trip123"))
+        assertEquals(null, c.parseTeacherPing("not json", "trip123"))
+    }
 }

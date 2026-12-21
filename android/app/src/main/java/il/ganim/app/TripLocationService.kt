@@ -42,6 +42,9 @@ class TripLocationService : Service() {
         private const val CHANNEL_ID = "ganim_trip_location"
         private const val NOTIF_ID = 4101
         private const val HEARTBEAT_SEC = 20L
+        private const val ALERT_CHANNEL_ID = "ganim_manual_alerts"
+        private const val ALERT_NOTIF_ID = 4102
+        internal const val PING_POLL_MS = 30_000L
         private const val TOKEN_REFRESH_MS = 45 * 60 * 1000L
 
         @Volatile
@@ -112,6 +115,10 @@ class TripLocationService : Service() {
     private var nextRetryAtMs: Long = 0L
 
     private var locationManager: LocationManager? = null
+
+    // manual pings from the officer or manager reach a locked phone through the service, not the paused WebView
+    private var pingSeenAtMs: Long = 0L
+    private var lastPingPollMs: Long = 0L
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -209,6 +216,8 @@ class TripLocationService : Service() {
             lastSentFix = null
             lastSentAtMs = 0L
             deadman.reset()
+            pingSeenAtMs = System.currentTimeMillis()
+            lastPingPollMs = 0L
         }
         lastTokenRefreshMs = System.currentTimeMillis()
         failCount = 0
@@ -291,11 +300,46 @@ class TripLocationService : Service() {
                 lastTokenRefreshMs = now
             }
         }
+        pollManualPing(session ?: s, now)
         if (latestFix == null) {
             emitStatus("weak")
             return
         }
         maybeSend(force = false)
+    }
+
+    private fun pollManualPing(s: TripSession, now: Long) {
+        if (now - lastPingPollMs < PING_POLL_MS) return
+        lastPingPollMs = now
+        val ping = try { client.fetchTeacherPing(s) } catch (_: Exception) { null } ?: return
+        if (ping.at <= pingSeenAtMs) return
+        pingSeenAtMs = ping.at
+        showManualAlert(ping)
+    }
+
+    private fun showManualAlert(ping: ManualPing) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(this, 1, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val text = if (ping.by.isNotEmpty()) getString(R.string.alert_text_by, ping.by) else getString(R.string.alert_text)
+        val n = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_pin)
+            .setContentTitle(getString(R.string.alert_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(ALERT_NOTIF_ID, n)
     }
 
     private fun maybeSend(force: Boolean) {
@@ -418,6 +462,15 @@ class TripLocationService : Service() {
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
+        val alerts = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            getString(R.string.alert_channel_name),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = getString(R.string.alert_channel_desc)
+            enableVibration(true)
+        }
+        nm.createNotificationChannel(alerts)
     }
 
     private fun buildNotification(): Notification {

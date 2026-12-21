@@ -5,5 +5,10 @@
     <string name="notif_channel_desc">התראה קבועה שמופיעה רק בזמן טיול פעיל, כדי לשלוח מיקום למנהלת ולקב״ט גם כשהמסך נעול. לא נשמר מסלול.</string>
     <string name="notif_title">טיול פעיל — שולח מיקום למנהלת ולקב״ט</string>
     <string name="notif_text">המיקום נשלח רק בזמן הטיול ונמחק מיד בחזרה. לא נשמר מסלול.</string>
+    <string name="alert_channel_name">התראות מהקב״ט ומהמנהלת</string>
+    <string name="alert_channel_desc">בקשה לחדש עדכון מיקום בזמן טיול</string>
+    <string name="alert_title">התראה מהקב״ט — נא לפתוח את האפליקציה</string>
+    <string name="alert_text">ביקשו לחדש את עדכון המיקום. נא לפתוח את האפליקציה עכשיו.</string>
+    <string name="alert_text_by">%1$s ביקש לחדש את עדכון המיקום. נא לפתוח את האפליקציה עכשיו.</string>
     <string name="notif_open_action">פתיחת הטיול</string>
 </resources>
