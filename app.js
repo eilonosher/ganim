@@ -1252,10 +1252,12 @@ async function mapMount(items, many) {
     MAP.el.addEventListener('click', e => { const b = e.target.closest?.('[data-nav]'); if (b) go('https://www.google.com/maps/dir/?api=1&destination=' + b.dataset.nav); });
   }
   MAP.m.invalidateSize();
-  const now = Date.now(), seen = new Set();
+  const now = Date.now(), seen = new Set(), at = new Map();
   for (const x of MAP.items) {
     seen.add(x.id);
-    const html = `<div class="lmk ${mTone(x)}"><i>${I.bus}</i><b>${esc(x.name)}</b></div>`;
+    // groups in the same spot are stacked one above the other, so each can be tapped
+    const spot = x.lat.toFixed(4) + ',' + x.lng.toFixed(4), o = at.get(spot) || 0; at.set(spot, o + 1);
+    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><b>${esc(x.name)}</b></div>`;
     let k = MAP.mk.get(x.id);
     if (!k) {
       k = { m: L.marker([x.lat, x.lng], { icon: L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] }), title: x.name, riseOnHover: true }).addTo(MAP.m).bindPopup('', { closeButton: true, autoPanPadding: [20, 20] }),
