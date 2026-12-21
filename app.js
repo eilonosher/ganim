@@ -110,7 +110,7 @@ fbReady.catch(() => {});
 let oid = store.get('oid') || '';
 const role = () => store.get('role') || '';
 const setRole = r => r ? store.set('role', r) : store.del('role');
-const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', mph: o.mph || '', kabat: !!o.owner, ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
+const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', emergency: o.emergency || '', mph: o.mph || '', kabat: !!o.owner, ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
 let org = oid ? LS.get('org:' + oid) : null;
 let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
@@ -131,6 +131,8 @@ function watch() {
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
     // the security officer's number reaches the manager's settings by itself
     if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
+    if (screen === 'setup' && $('#emergency')?.disabled) $('#emergency').value = telShow(o.emergency || '');
+    if (screen === 'trip' && $('#emergencySlot')) $('#emergencySlot').innerHTML = emergencyButton();
     // a manager's change shows on the teachers' phones by itself; never while someone is typing
     if (document.activeElement?.matches?.('input, textarea')) return;
     if (screen === 'dash') dashScreen.draw?.();
@@ -721,7 +723,7 @@ async function signOutAll() {
 const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
 function setupScreen() {
   const isNew = fresh || !org;
-  const c = isNew ? { name: '', phone: '', teachers: [], groups: [], remind: 120, ch: '' } : org;
+  const c = isNew ? { name: '', phone: '', emergency: '', teachers: [], groups: [], remind: 120, ch: '' } : org;
   let ch = c.ch || '', remind = c.remind || 120, list = [...(c.teachers || [])], groups = (c.groups || []).map(g => ({ n: g.n, a: g.a || '' }));
   // which gan each teacher goes out with; she can still pick another one on a given day
   const tg = {};
@@ -754,6 +756,10 @@ function setupScreen() {
         ${head(I.wa, 'לאן נשלחות ההודעות', locked ? 'הקב"ט קובע את המספר' : 'מספר הקב"ט או המנהלת. ריק: הגננת בוחרת')}
         <div class="seg" id="chSeg" style="margin-bottom:12px"><button type="button" data-ch=""${locked ? ' disabled' : ''}>וואטסאפ</button><button type="button" data-ch="sms"${locked ? ' disabled' : ''}>הודעה רגילה (SMS)</button></div>
         ${inp(I.wa, `<input id="phone" inputmode="tel" dir="ltr" value="${esc(telShow(c.phone || ''))}" placeholder="${locked ? 'עוד אין מספר' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
+      </section>
+      <section class="card">
+        ${head(I.phone, 'שיחת חירום', locked ? 'הקב"ט קובע למי הגננת תחייג בזמן טיול' : 'המספר שאליו הגננת תחייג בלחיצה אחת בזמן טיול')}
+        ${inp(I.phone, `<input id="emergency" inputmode="tel" dir="ltr" value="${esc(telShow(c.emergency || ''))}" placeholder="${locked ? 'עוד אין מספר חירום' : '050-1234567'}"${locked ? ' disabled' : ''}>`)}
       </section>
       <section class="card">
         ${head(I.users, 'הוואטסאפ שלך', 'לא חובה. כך הקב"ט יוכל לפנות אלייך כשקבוצה מאחרת')}
@@ -814,14 +820,15 @@ function setupScreen() {
   if ($('#cancelNew')) $('#cancelNew').onclick = () => { fresh = false; render(); };
   $('#save').onclick = async () => {
     addNames(); addGroup();
-    const name = $('#gan').value.replace(/\s+/g, ' ').trim().slice(0, 60), ph = normPhone($('#phone').value);
+    const name = $('#gan').value.replace(/\s+/g, ' ').trim().slice(0, 60), ph = normPhone($('#phone').value), emergency = normPhone($('#emergency').value);
     if (!name) return toast('מה שם המעון?');
     if (!locked && $('#phone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+    if (!locked && $('#emergency').value.trim() && !phoneOk(emergency)) return toast('מספר החירום לא תקין');
     const mp = normPhone($('#mph').value);
     if ($('#mph').value.trim() && !phoneOk(mp)) return toast('מספר הוואטסאפ שלך לא תקין');
     if (!list.length) return toast('מוסיפים לפחות גננת אחת');
     // a locked number is left out, so a later change by the officer never rejects this save
-    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', ch }), mph: $('#mph').value.trim() ? mp : '', remind, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
+    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', emergency: $('#emergency').value.trim() ? emergency : '', ch }), mph: $('#mph').value.trim() ? mp : '', remind, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
     $('#save').disabled = true;
     try {
       if (isNew) {
@@ -1008,6 +1015,7 @@ const dests = () => (LS.get('dests') || []).filter(d => typeof d === 'string' &&
 const MAX_COUNT = 300;
 // '' -> 0, anything that is not a whole number -> NaN
 const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v) ? +v : NaN; };
+const emergencyButton = () => phoneOk(normPhone(cfg?.emergency)) ? `<a class="btn emergency" id="emergencyCall" href="tel:+${esc(normPhone(cfg.emergency))}">${I.phone}<span><b>שיחת חירום</b><small>חיוג מיידי למספר שהקב"ט הגדיר</small></span></a>` : '';
 
 function tripScreen() {
   const t = getTrip();
@@ -1020,6 +1028,7 @@ function tripScreen() {
         <div class="times"><div><span>יצאתם</span><b>${when(t.start)}</b></div><div><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span><b>${when(remindAt(t), t.start)}</b></div><div><span>בחוץ כבר</span><b class="timer" id="timer">${clock(Date.now() - t.start)}</b></div></div>
         <div id="late"></div>`)}
       <section class="geo wait" id="geo" role="status"></section>
+      <div id="emergencySlot">${emergencyButton()}</div>
       <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
       <div class="foot">
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
@@ -1331,6 +1340,7 @@ function placeSheet() {
     ${head(I.home, 'גן או מעון חדש', 'אחרי הפתיחה מקבלים קוד, ושולחים אותו למנהלת. היא מוסיפה את הגננות והגנים', 'o')}
     ${inp(I.bus, '<input id="placeName" maxlength="60" placeholder="למשל: גן החצב, או מעון השקד">')}
     ${inp(I.wa, '<input id="placePhone" inputmode="tel" dir="ltr" placeholder="הוואטסאפ שלך לדיווחים: 050-1234567">')}
+    ${inp(I.phone, '<input id="placeEmergency" inputmode="tel" dir="ltr" placeholder="מספר לשיחות חירום: 050-1234567">')}
     <button class="btn" id="placeOk">${I.check}פתיחה</button>
     <div class="center"><button class="link" id="placeNo">ביטול</button></div></div>`;
   document.body.appendChild(sheet);
@@ -1342,9 +1352,11 @@ function placeSheet() {
     if (!name) return toast('מה שם הגן או המעון?');
     const ph = normPhone($('#placePhone').value);
     if ($('#placePhone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+    const emergency = normPhone($('#placeEmergency').value);
+    if ($('#placeEmergency').value.trim() && !phoneOk(emergency)) return toast('מספר החירום לא תקין');
     $('#placeOk').disabled = true;
     try {
-      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
+      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', emergency: $('#placeEmergency').value.trim() ? emergency : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
       store.set('ktab', 'places');
       sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
         <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>

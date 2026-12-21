@@ -113,6 +113,11 @@ test('a teacher joins by the link, picks her name, must pick a garden, goes out:
   await screenIs(T, 'home');
   await goOut(T, { grp: 'חצב', dest: 'הספרייה', kids: 12 });
   await screenIs(T, 'trip');
+  assert.equal(await T.locator('#emergencyCall').count(), 0, 'no emergency call before a number is configured');
+  await M.evaluate(o => fb.saveOrg(o, { emergency: '972507654321' }), oid1);
+  await until(async () => await T.locator('#emergencyCall').getAttribute('href') === 'tel:+972507654321', 'an emergency number added during the trip appears immediately');
+  await M.evaluate(o => fb.saveOrg(o, { emergency: '972501112222' }), oid1);
+  await until(async () => await T.locator('#emergencyCall').getAttribute('href') === 'tel:+972501112222', 'an emergency number changed during the trip is current');
   // filling in is the whole report: the board has it, and no WhatsApp opened
   await M.tap('[data-tab="dash"]');
   await until(async () => plain(await M.textContent('#grpBoard')).includes('בטיול, 12 ילדים · הספרייה'), 'board shows חצב out');

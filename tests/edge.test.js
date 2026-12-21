@@ -82,7 +82,8 @@ test('officer opens a place: empty name and bad number are refused; a code with 
   await K.tap('[data-ktab="places"]'); await K.tap('#newPlace');
   await K.tap('#placeOk'); await toastIs(K, 'מה שם הגן או המעון?');
   await K.fill('#placeName', 'מעון הדקל'); await K.fill('#placePhone', '12'); await hideToast(K); await K.tap('#placeOk'); await toastIs(K, 'מספר הטלפון לא תקין');
-  await K.fill('#placePhone', '+972-52-111-2233'); await hideToast(K); await K.tap('#placeOk');
+  await K.fill('#placePhone', '+972-52-111-2233'); await K.fill('#placeEmergency', '12'); await hideToast(K); await K.tap('#placeOk'); await toastIs(K, 'מספר החירום לא תקין');
+  await K.fill('#placeEmergency', '050-7654321'); await hideToast(K); await K.tap('#placeOk');
   code = (await (await K.waitForSelector('#placeCode')).textContent()).trim();
   pid = await K.evaluate(() => fb.viewOrgs().then(l => l.find(o => o.name === 'מעון הדקל').oid));
   assert.equal(await K.evaluate(o => fb.viewOrgs().then(l => l.find(x => x.oid === o).phone), pid), '972521112233');

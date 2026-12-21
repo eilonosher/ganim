@@ -47,6 +47,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   assert.ok(await p.locator('.fake:not([hidden])').count() === 0, 'nothing opened by itself');
   // the map: her group walks on both boards, the council's groups on the officer's; a quiet phone is grey
   assert.ok(await until(async () => /המנהלת והקב"ט רואים אתכם במפה/.test(await text('t'))), 'her phone says it shares the place');
+  assert.match(await F('t').locator('#emergencyCall').getAttribute('href'), /^tel:\+\d+$/, 'the teacher can call the officer-defined emergency number in one tap');
   assert.ok(await until(async () => await F('m').locator('.lmk').count() === 2 && await F('k').locator('.lmk').count() > 8), 'the groups on the maps');
   assert.ok(await F('k').locator('.lmk.old').count() > 0, 'a phone that went quiet shows grey');
   const at = () => F('m').locator('.lmk', { hasText: 'בוגרים' }).boundingBox();
