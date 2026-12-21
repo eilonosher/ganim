@@ -945,9 +945,14 @@ async function flushAlerts() {
       // a send still on its way (the page just left for WhatsApp) must land before it is sent again, or the relay keeps both
       if (a.tried && Date.now() - a.tried < RECHECK) { flushAlerts.t = setTimeout(flushAlerts, RECHECK - (Date.now() - a.tried) + 200); break; }
       LS.set('alerts', q.map((x, i) => i ? x : { ...x, tried: Date.now() }));
-      const req = a.del ? fetch(NTFY + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true })
-        : fetch(NTFY, { method: 'POST', keepalive: true, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
-      const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429), () => false);
+      // ntfy.sh refuses publishes straight from a browser, so a deployed relay (env ntfyRelay) sends them with the member's sign-in
+      const relay = fb?.env?.ntfyRelay || '', base = relay || NTFY;
+      const tok = relay ? await fb?.user?.()?.getIdToken().catch(() => '') : '';
+      if (relay && !tok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
+      const headers = tok ? { Authorization: 'Bearer ' + tok } : undefined;
+      const req = a.del ? fetch(base + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true, headers })
+        : fetch(base, { method: 'POST', keepalive: true, headers, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
+      const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 401), () => false);
       if (!ok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
       LS.set('alerts', (LS.get('alerts') || []).filter(x => !(x.tp === a.tp && x.sid === a.sid && !x.del === !a.del)));
     }

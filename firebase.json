@@ -21,7 +21,11 @@
     "ui": {
       "enabled": false
     },
-    "singleProjectMode": true
+    "singleProjectMode": true,
+    "functions": {
+      "host": "127.0.0.1",
+      "port": 5001
+    }
   },
   "hosting": {
     "target": "app",
@@ -66,6 +70,14 @@
           }
         ]
       }
+    ]
+  },
+  "functions": {
+    "source": "functions",
+    "ignore": [
+      "node_modules",
+      ".git",
+      "*.local"
     ]
   }
 }
