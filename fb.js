@@ -151,6 +151,10 @@ export function watchTrips(oid, since, cb, err) {
 export const putLoc = (oid, tid, l) => F.setDoc(d(oid, 'locs', tid), l);
 export const dropLoc = (oid, tid) => F.deleteDoc(d(oid, 'locs', tid));
 export const watchLocs = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'locs'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
+// manual GPS alert pings (audit + in-app delivery)
+export const putPing = (oid, pid, p) => F.setDoc(d(oid, 'pings', pid), p);
+export const watchPings = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'pings'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
+export const watchPing = (oid, pid, cb, err) => F.onSnapshot(d(oid, 'pings', pid), s => cb(s.exists() ? { id: s.id, ...s.data() } : null), err);
 export async function monthTrips(oid, month) {
   const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month)));
   return s.docs.map(x => ({ id: x.id, ...x.data() }));

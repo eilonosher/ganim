@@ -116,6 +116,29 @@ export function watchLocs(oid, cb, err) {
   mine.add(off);
   return off;
 }
+export async function putPing(oid, pid, p) {
+  const o = org(oid); if (!sees(o)) throw fail('permission-denied');
+  const t = o.trips[p.tripId]; if (!t || t.status !== 'out') throw fail('permission-denied');
+  (o.pings ||= {})[pid] = S.own(p);
+  S.emit('ping:' + oid);
+}
+export function watchPings(oid, cb, err) {
+  const off = S.listen({ oid: 'ping:' + oid, fire() {
+    const o = D.orgs[oid]; if (!o || !reads(o)) return err?.(fail('permission-denied'));
+    cb(Object.entries(o.pings || {}).map(([id, p]) => ({ id, ...structuredClone(p) })));
+  } });
+  mine.add(off);
+  return off;
+}
+export function watchPing(oid, pid, cb, err) {
+  const off = S.listen({ oid: 'ping:' + oid, fire() {
+    const o = D.orgs[oid]; if (!o || !reads(o)) return err?.(fail('permission-denied'));
+    const p = o.pings?.[pid];
+    cb(p ? { id: pid, ...structuredClone(p) } : null);
+  } });
+  mine.add(off);
+  return off;
+}
 export async function monthTrips(oid, month) {
   await pause();
   const o = org(oid); if (!reads(o)) throw fail('permission-denied');
