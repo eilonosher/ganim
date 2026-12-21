@@ -37,7 +37,8 @@
       "backup/**",
       "docs/**",
       "supabase/**",
-      "video-work/**"
+      "video-work/**",
+      "android/**"
     ],
     "headers": [
       {

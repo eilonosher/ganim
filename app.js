@@ -179,7 +179,12 @@ async function fbFlush() {
 // ---------- where a group on a trip is: the teacher's phone sends it while the app is open, the boards show it on a map ----------
 // A web app gets the place only while it is on the screen, so the screen is kept on during a trip; a locked phone leaves its last place, greyed.
 const GEO_EVERY = DEMO ? 3000 : 60000;
-const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null };
+const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null, native: false };
+const nativeGeo = () => !DEMO && window.GanimAndroid && typeof window.GanimAndroid.startTrip === 'function' ? window.GanimAndroid : null;
+window.__ganimAndroidGeo = st => {
+  if (!geo.native || !geo.tid) return;
+  if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+};
 const metres = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
 // the live demo walks the group away from its place instead of asking the phone
 const demoGeo = () => ({
@@ -216,7 +221,21 @@ async function awake(on) {
 function geoStart(t) {
   if (!t || geo.tid === t.id) return geoPaint();
   geoStop();
-  Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait' });
+  const ng = nativeGeo();
+  if (ng) {
+    Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: true });
+    geoPaint();
+    fbReady.then(f => f.authSession?.()).then(s => {
+      if (!geo.native || geo.tid !== t.id || !oid || !s) return;
+      try {
+        ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s }));
+        const st = ng.getStatus?.();
+        if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+      } catch { geo.st = 'none'; geoPaint(); }
+    }).catch(() => {});
+    return;
+  }
+  Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: false });
   const src = DEMO ? demoGeo() : navigator.geolocation;
   if (!src) { geo.st = 'none'; return geoPaint(); }
   const opts = { enableHighAccuracy: true, maximumAge: 15000, timeout: 60000 };
@@ -256,10 +275,13 @@ function geoStart(t) {
 }
 // drop: the trip ended, its place is taken off the map
 function geoStop(drop) {
-  const tid = geo.tid;
+  const tid = geo.tid, wasNative = geo.native;
   geo.off?.(); geo.pingOff?.(); clearInterval(geo.hb); clearTimeout(geo.re);
-  Object.assign(geo, { tid: null, off: null, pingOff: null, hb: null, last: null, prev: null, ask: null, st: '' });
+  Object.assign(geo, { tid: null, off: null, pingOff: null, hb: null, last: null, prev: null, ask: null, st: '', native: false });
   awake(false);
+  if (wasNative && nativeGeo()) {
+    try { nativeGeo().stopTrip(JSON.stringify({ oid: oid || '', tripId: tid || '', drop: !!drop })); } catch {}
+  }
   if (drop && tid && oid) fbReady.then(f => f.dropLoc(oid, tid)).catch(() => {});
 }
 const GEO_TXT = {
@@ -273,12 +295,18 @@ function geoPaint() {
   const el = $('#geo');
   if (!el || !geo.st) return;
   let [b, sub] = GEO_TXT[geo.st];
-  // without a wake lock the phone may turn the screen off by itself
-  if (geo.st === 'on' && !geo.lock && !DEMO) sub = 'חשוב: לא לכבות את המסך ולא לסגור את האפליקציה עד שחוזרים';
+  if (geo.native) {
+    if (geo.st === 'on') sub = 'המיקום נשלח גם כשהמסך נעול (דרך ההתראה הקבועה), ונמחק מיד בחזרה. לא נשמר מסלול';
+    else if (geo.st === 'wait') sub = 'אם הטלפון שואל, מאשרים גישה למיקום ולהתראות כדי לשלוח מיקום גם כשהמסך נעול';
+    else if (geo.st === 'off') sub = 'כדי שיראו אתכם במפה גם כשהמסך נעול: מאשרים גישה למיקום ולוחצים "לנסות שוב"';
+  } else if (geo.st === 'on' && !geo.lock && !DEMO) {
+    // without a wake lock the phone may turn the screen off by itself
+    sub = 'חשוב: לא לכבות את המסך ולא לסגור את האפליקציה עד שחוזרים';
+  }
   el.className = 'geo ' + geo.st;
   el.innerHTML = `<span class="gpin">${I.pin}</span><div><b>${b}</b><span>${sub}</span></div>${geo.st === 'off' ? '<button type="button" class="link" id="geoAgain">לנסות שוב</button>' : ''}`;
   quiet(el);
-  if ($('#geoAgain')) $('#geoAgain').onclick = () => { const t = getTrip(); geoStop(); geoStart(t); };
+  if ($('#geoAgain')) $('#geoAgain').onclick = () => { const t = getTrip(); if (geo.native) try { nativeGeo()?.requestPermissions?.(); } catch {} geoStop(); geoStart(t); };
 }
 // invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
@@ -665,7 +693,7 @@ function route() {
   return 'welcome';
 }
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!nativeGeo();
 // Android's Chrome hands over its own install prompt for one tap; Safari has none, so there the button shows the taps
 let installAsk = null;
 // only phones get the button on every screen; elsewhere the browser keeps showing its own install offer
@@ -711,7 +739,9 @@ function render(force) {
   clearInterval(render.tick); render.off?.(); render.off = null;
   document.querySelector('.sheet')?.remove();
   screen = force || route();
-  if (screen === 'trip') geoStart(getTrip()); else if (geo.tid) geoStop(!getTrip());
+  if (screen === 'trip') geoStart(getTrip());
+  else if (geo.tid) geoStop(!getTrip());
+  else if (!getTrip() && nativeGeo()?.isTracking?.()) { try { nativeGeo().stopTrip(JSON.stringify({ oid: oid || '', tripId: '', drop: false })); } catch {} }
   iosManifest();
   document.body.dataset.screen = screen;
   ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
@@ -1885,5 +1915,14 @@ fbReady.then(async () => {
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); if (geo.tid) { awake(true); geoSend(true); } } });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    fbFlush(); flushAlerts();
+    if (geo.tid) {
+      if (geo.native) {
+        fbReady.then(f => f.authSession?.()).then(s => { if (s && geo.native && geo.tid) try { nativeGeo()?.updateAuth?.(JSON.stringify(s)); } catch {} }).catch(() => {});
+      } else { awake(true); geoSend(true); }
+    }
+  }
+});
 if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
