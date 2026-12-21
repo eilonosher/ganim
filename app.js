@@ -2940,7 +2940,7 @@ function kabatScreen() {
     app.querySelectorAll('[data-drop]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.drop);
       if (!await ask({ title: 'להוציא את כל המנהלות?', text: `של ${esc(p.name)}. הקוד הישן יפסיק לעבוד, ונוצר קוד חדש לשלוח למנהלת`, ok: 'הוצאה וקוד חדש', danger: true })) return;
-      try { codes[p.oid] = await fb.dropManagers(p.oid); p.admins = [uid]; draw(); toast('המנהלות הוצאו. נוצר קוד חדש'); } catch { toast('אין חיבור'); }
+      try { codes[p.oid] = await fb.dropManagers(p.oid); shownCodes.delete(p.oid); p.admins = [uid]; draw(); toast('המנהלות הוצאו. נוצר קוד חדש'); } catch { toast('אין חיבור'); }
     });
     scrollTo(0, y);
   };
