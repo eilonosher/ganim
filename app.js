@@ -974,7 +974,7 @@ function homeScreen() {
   const mine = gs.find(g => (g.t || []).includes(me()))?.n;
   let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
   let rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [];
-  let kidsEdited = false;
+  let kidsEdited = false, kidsPrefilled = false;
   app.innerHTML = `
     <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`)}
     <div class="body">
@@ -1018,7 +1018,8 @@ function homeScreen() {
     btn.innerHTML = `<span class="chi ${tone === 'ok' ? 'g' : tone === 'warn' ? 'o' : ''}">${I.check}</span><span><b>${title}</b><small>${sub}</small></span>${I.chev}`;
     quiet(btn);
     const hasToday = hasGrp && (st.present > 0 || (st.done && st.total > 0));
-    if (hasToday && !kidsEdited) kidsIn.value = String(st.present);
+    if (hasToday && !kidsEdited) { kidsIn.value = String(st.present); kidsPrefilled = true; }
+    else if (!hasToday && kidsPrefilled && !kidsEdited) { kidsIn.value = ''; kidsPrefilled = false; }
     if (hasToday) {
       const cur = count(kidsIn.value);
       hint.textContent = cur === st.present ? `לפי נוכחות היום (${st.present} נוכחים) — אפשר לתקן אם מישהו נשאר בגן` : `נוכחות היום: ${st.present} נוכחים · עודכן ליציאה זו`;
@@ -1040,8 +1041,8 @@ function homeScreen() {
   if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
   render.off = () => { alive = false; offs.forEach(x => x()); };
   $('#openAtt').onclick = () => { attGrp = grp; render('att'); };
-  $('#kids').addEventListener('input', () => { kidsEdited = true; syncAtt(); });
-  app.querySelectorAll('[data-step="kids"]').forEach(b => b.addEventListener('click', () => { kidsEdited = true; syncAtt(); }));
+  $('#kids').addEventListener('input', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); });
+  app.querySelectorAll('[data-step="kids"]').forEach(b => b.addEventListener('click', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); }));
   if ($('#switch')) $('#switch').onclick = () => { setMe(null); render(); };
   if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
   const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
