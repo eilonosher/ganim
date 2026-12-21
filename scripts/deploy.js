@@ -10,7 +10,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { PROD_PROJECT_ID, DEV_PROJECT_ID, assertNotProduction } = require('./env-guard');
 
-const DEV_ONLY_HOSTING_FILES = ['qa.html', 'dev-qa-personas.js'];
+const DEV_ONLY_HOSTING_FILES = ['qa.html', 'dev-qa-personas.js', 'lab.html', 'lab.js'];
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);

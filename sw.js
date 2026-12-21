@@ -7,7 +7,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   const u = new URL(req.url);
   // the app's own files and the database's code are kept for no signal; the database's own traffic is never cached
-  if (req.method !== 'GET' || req.headers.has('range') || u.pathname.includes('/docs/') || u.pathname.includes('/apk/') || u.pathname.endsWith('/install.html') || u.pathname.endsWith('/qa.html') || u.pathname.endsWith('/dev-qa-personas.js') || (u.origin !== location.origin && !['www.gstatic.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname))) return;
+  if (req.method !== 'GET' || req.headers.has('range') || u.pathname.includes('/docs/') || u.pathname.includes('/apk/') || u.pathname.endsWith('/install.html') || u.pathname.endsWith('/qa.html') || u.pathname.endsWith('/dev-qa-personas.js') || u.pathname.endsWith('/lab.html') || u.pathname.endsWith('/lab.js') || (u.origin !== location.origin && !['www.gstatic.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname))) return;
   const cached = () => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : undefined));
   // fresh files when the network is fine; the saved copy when it is offline or very slow (weak signal on a trip)
   const net = fetch(req).then(r => {
