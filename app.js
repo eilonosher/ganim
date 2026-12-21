@@ -1726,7 +1726,7 @@ function setupScreen() {
     name: $('#gan')?.value || '',
     ...(locked ? {} : { phone: $('#phone')?.value || '', emergency: $('#emergency')?.value || '', ch }),
     mph: $('#mph')?.value || '',
-    remind, list, groups, tg, alerts, pendingG: ($('#gName')?.value || '').trim(), pendingT: ($('#teachers')?.value || '').trim(),
+    remind, list, groups, tg, alerts, pendingG: ($('#gName')?.value || '').trim(), pendingAge: ($('#gAge')?.value || '').trim(), pendingT: ($('#teachers')?.value || '').trim(),
   });
   const drawChecklist = () => {
     const box = $('#setupChecklist');
