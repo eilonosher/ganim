@@ -270,8 +270,13 @@ async function attFlush() {
       const snapAt = it.at;
       try {
         const doc = await f.mergeAttendance(it.oid, it.aid, it.gid, (cur, latestRoster) => {
-          const st = attStats(latestRoster || it.roster, { marks: { ...(cur?.marks || {}), ...snapPatch } });
-          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: it.by || attActor(), at: Date.now(), uid: f.user().uid };
+          const baseMarks = { ...(cur?.marks || {}) };
+          const serverNewer = !!(cur?.at && snapAt && cur.at > snapAt);
+          for (const [kid, val] of Object.entries(snapPatch)) {
+            if (!serverNewer || !baseMarks[kid]) baseMarks[kid] = val;
+          }
+          const st = attStats(latestRoster || it.roster, { marks: baseMarks });
+          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: serverNewer ? (cur.by || it.by || attActor()) : (it.by || attActor()), at: Math.round(Math.max(cur?.at || 0, snapAt || Date.now())), uid: f.user().uid };
         });
         const curQ = LS.get('attq') || [];
         const nextQ = [];
