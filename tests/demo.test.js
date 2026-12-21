@@ -144,14 +144,12 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   // then the price, one option at a time
   await p.click('#toPrice');
   const slide = () => p.locator('#price .ps:not([hidden])').innerText();
-  assert.match(await slide(), /אפליקציה בחנויות[\s\S]*17,000[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
-  await p.click('#pNext');
-  assert.match(await slide(), /מערכת וובית במסך הבית[\s\S]*7,900[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
-  await p.keyboard.press('ArrowLeft');
-  const care = await slide();
-  for (const x of [/תחזוקה חודשית/, /כולל מינוי אחראי מערכת/, /30 ₪[\s\S]*לכל גן, בחודש/, /30 גנים[\s\S]*900 ₪[\s\S]*לחודש/, /לפני מע"מ/]) assert.match(care, x);
-  await p.keyboard.press('ArrowLeft');
-  assert.match(await slide(), /לוח זמנים[\s\S]*מערכת וובית[\s\S]*שבועיים[\s\S]*אפליקציה בחנויות[\s\S]*6 עד 8 שבועות/);
+  const up = /תחזוקה: 30 ₪ לכל גן בחודש, כולל מינוי אחראי מערכת[\s\S]*תמיכת אחראי מערכת קבוע[\s\S]*שינויים ועדכונים[\s\S]*תשתית ואבטחת מידע[\s\S]*לפני מע"מ/;
+  for (const x of [/אפליקציה בחנויות[\s\S]*17,000/, /מערכת וובית במסך הבית[\s\S]*7,900/, /אייקון במסך הבית[\s\S]*יוצאים לטיול/, /לוח זמנים[\s\S]*שבועיים[\s\S]*6 עד 8 שבועות/]) {
+    const t = await slide();
+    assert.match(t, x); assert.match(t, up); assert.doesNotMatch(t, /900 ₪|לדוגמה/);
+    if (!(await p.locator('#pNext').isDisabled())) await p.keyboard.press('ArrowLeft');
+  }
   assert.equal(await p.locator('#pNext').isDisabled(), true);
   await p.click('#pX');
   assert.equal(await p.locator('#price').isVisible(), false);

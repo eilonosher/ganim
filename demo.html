@@ -92,8 +92,19 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
 #price .pt span{font-size:20px;font-weight:700;color:#374151}
 #price .pt b{font-size:40px;font-weight:800;color:#3730a3}
 #price .pt .big{background:#3730a3;justify-content:center}#price .pt .big b{color:#fff;font-size:64px}#price .pt .big small{color:#c7d2fe;font-size:20px}
+#price .pt.one{grid-template-columns:1fr}
 #price .pt small{font-size:17px;font-weight:700;color:#6366f1}
 #price ul.in{display:grid;grid-template-columns:1fr 1fr;margin:0}
+#price .hs{display:flex;justify-content:center;margin:4px 0 6px}
+#price .ph{width:300px;height:330px;overflow:hidden;box-sizing:border-box;border-radius:38px;padding:14px 16px 26px;background:linear-gradient(160deg,#6366f1,#ec4899 60%,#f59e0b);border:8px solid #111827;box-shadow:0 14px 30px rgba(0,0,0,.25)}
+#price .sb{display:flex;justify-content:space-between;color:#fff;font-size:13px;font-weight:700;padding:0 6px 14px;direction:ltr}
+#price .ap{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 10px}
+#price .ap i{font-style:normal;aspect-ratio:1;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px;position:relative;margin-bottom:16px}
+#price .ap em{position:absolute;top:100%;margin-top:4px;font-style:normal;font-size:11px;color:#fff;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+#price .ap .me{background:#fff;box-shadow:0 0 0 4px #fde047,0 0 18px 6px rgba(253,224,71,.8)}
+#price .ap .me img{width:100%;height:100%;border-radius:14px}
+#price .ap .me em{font-weight:800}
+#price .pm small{display:block;margin-top:4px;font-size:16px;font-weight:400;color:#4b5563}
 #price .pv{margin:16px 0 0;font-size:15px;color:#6b7280}
 #price .pa{display:flex;justify-content:space-between;align-items:center;gap:20px;font-size:23px;padding:18px 0;border-bottom:2px solid #eef0fb}
 #price .pa:last-child{border-bottom:0}
@@ -142,7 +153,7 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
     <p class="pl">אפליקציה שמורידים מהחנות של אפל ומהחנות של גוגל</p>
     <ul><li>אפליקציה לאייפון ואפליקציה לאנדרואיד</li><li>הורדה מהחנויות, אחרי אישור של אפל וגוגל</li><li>כל עדכון עובר שוב אישור של החנויות</li></ul>
     <div class="pp"><b>17,000 ₪</b></div>
-    <p class="pm">+ תחזוקה שוטפת, כולל מינוי אחראי מערכת</p>
+    <p class="pm">+ תחזוקה: 30 ₪ לכל גן בחודש, כולל מינוי אחראי מערכת<small>כולל: תמיכת אחראי מערכת קבוע · שינויים ועדכונים · תשתית ואבטחת מידע</small></p>
     <p class="pv">המחירים לפני מע"מ</p>
   </section>
   <section class="ps" hidden>
@@ -151,15 +162,22 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
     <p class="pl">זו המערכת שראיתם עכשיו. היא נשמרת כאייקון במסך הבית, ונפתחת כמו אפליקציה</p>
     <ul><li>עובדת באייפון, באנדרואיד ובמחשב</li><li>בלי הורדה מחנות ובלי לחכות לאישור</li><li>כל עדכון מגיע לבד לכל הטלפונים</li></ul>
     <div class="pp"><s>17,000 ₪</s><b>7,900 ₪</b></div>
-    <p class="pm">+ תחזוקה שוטפת, כולל מינוי אחראי מערכת</p>
+    <p class="pm">+ תחזוקה: 30 ₪ לכל גן בחודש, כולל מינוי אחראי מערכת<small>כולל: תמיכת אחראי מערכת קבוע · שינויים ועדכונים · תשתית ואבטחת מידע</small></p>
     <p class="pv">המחירים לפני מע"מ</p>
   </section>
   <section class="ps" hidden>
-    <p class="pk">תחזוקה · לשתי האפשרויות</p>
-    <h2>תחזוקה חודשית</h2>
-    <p class="pl">כולל מינוי אחראי מערכת</p>
-    <div class="pt"><div class="big"><b>30 ₪</b><small>לכל גן, בחודש</small></div><div><span>לדוגמה: 30 גנים</span><b>900 ₪</b><small>לחודש</small></div></div>
-    <ul class="in"><li>אחראי מערכת קבוע</li><li>אחסון וגיבוי יומי</li><li>תמיכה לקב"ט ולמנהלות</li><li>עדכונים ותיקונים</li></ul>
+    <p class="pk">אפשרות 2 · ככה זה נראה בטלפון</p>
+    <h2>אייקון במסך הבית, כמו כל אפליקציה</h2>
+    <p class="pl">לוחצים על האייקון, והמערכת נפתחת במסך מלא</p>
+    <div class="hs"><div class="ph">
+      <div class="sb"><span>9:41</span><span>▮▮▮ 100%</span></div>
+      <div class="ap">
+        <i style="background:#22c55e">📞<em>טלפון</em></i><i style="background:#3b82f6">💬<em>הודעות</em></i><i style="background:#f59e0b">📷<em>מצלמה</em></i><i style="background:#ef4444">🗓<em>יומן</em></i>
+        <i style="background:#0ea5e9">☀️<em>מזג אוויר</em></i><i style="background:#10b981">🗺<em>מפות</em></i><i class="me"><img src="icon-192.png" alt=""><em>יוצאים לטיול</em></i><i style="background:#64748b">⚙️<em>הגדרות</em></i>
+        <i style="background:#a855f7">🎵<em>מוזיקה</em></i><i style="background:#f97316">🖼<em>תמונות</em></i><i style="background:#111827">🕐<em>שעון</em></i><i style="background:#06b6d4">✉️<em>מייל</em></i>
+      </div>
+    </div></div>
+    <p class="pm">+ תחזוקה: 30 ₪ לכל גן בחודש, כולל מינוי אחראי מערכת<small>כולל: תמיכת אחראי מערכת קבוע · שינויים ועדכונים · תשתית ואבטחת מידע</small></p>
     <p class="pv">המחירים לפני מע"מ</p>
   </section>
   <section class="ps" hidden>
@@ -168,6 +186,8 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
     <p class="pl">מהחתימה ועד שהגננות מדווחות</p>
     <div class="pa"><span>מערכת וובית<small>שבוע 1: הקמת המועצה והמקומות, וקוד לכל מנהלת</small><small>שבוע 2: הדרכה למנהלות ולגננות, ועלייה לאוויר</small></span><b>שבועיים</b></div>
     <div class="pa"><span>אפליקציה בחנויות<small>כולל אישור של החנויות</small></span><b>6 עד 8 שבועות</b></div>
+    <p class="pm">+ תחזוקה: 30 ₪ לכל גן בחודש, כולל מינוי אחראי מערכת<small>כולל: תמיכת אחראי מערכת קבוע · שינויים ועדכונים · תשתית ואבטחת מידע</small></p>
+    <p class="pv">המחירים לפני מע"מ</p>
   </section>
   <nav><button type="button" id="pPrev">→ הקודם</button><span id="pDots"></span><button type="button" id="pNext">הבא ←</button></nav>
 </div>
