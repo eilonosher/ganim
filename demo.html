@@ -247,6 +247,7 @@ $('#wide').onclick = () => {
   const on = document.body.classList.toggle('wide');
   $('#wide').textContent = on ? 'חזרה לשלושת הטלפונים' : 'לוח מועצה במסך רחב';
   if (on) load($('#wd iframe'), 'k'); else { $('#wd iframe').src = 'about:blank'; load(frame('k'), 'k'); }
+  setTimeout(fit, 50);
 };
 const mode = guided => { document.body.classList.toggle('guided', guided); history.replaceState(null, '', location.pathname + (guided ? '' : '?free=1')); start(); };
 $('#toFree').onclick = () => mode(false);
