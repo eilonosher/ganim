@@ -142,9 +142,9 @@ export class Hub extends DurableObject {
       return 200;
     }
     if (p.op === 'del') {
-      this.sql.exec('DELETE FROM jobs WHERE topic = ? AND sid = ?', p.topic, p.sid);
+      const gone = this.sql.exec('DELETE FROM jobs WHERE topic = ? AND sid = ?', p.topic, p.sid).rowsWritten;
       await this.arm();
-      return 200;
+      return gone ? 200 : 404;
     }
     const { delay, ...msg } = p.msg;
     const due = delay ? Number(delay) * 1000 : 0;

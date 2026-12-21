@@ -964,7 +964,7 @@ async function flushAlerts() {
       const relay = fb?.env?.ntfyRelay || '', n = relay ? null : nativeAlerts(), base = relay || NTFY;
       const tok = relay ? await Promise.resolve(fb?.user?.()?.getIdToken()).catch(() => '') : '';
       if (relay && !tok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
-      const headers = tok ? { Authorization: 'Bearer ' + tok, ...(a.oid ? { 'X-Ganim-Org': a.oid } : {}) } : undefined;
+      const ao = a.oid || oid, headers = tok ? { Authorization: 'Bearer ' + tok, ...(ao ? { 'X-Ganim-Org': ao } : {}) } : undefined;
       const req = n ? nativeSend(n, a).then(c => ({ ok: c >= 200 && c < 300, status: c })) : a.del ? fetch(base + a.tp + '/' + a.sid, { method: 'DELETE', keepalive: true, headers })
         : fetch(base, { method: 'POST', keepalive: true, headers, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
       const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 401), () => false);

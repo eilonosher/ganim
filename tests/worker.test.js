@@ -110,8 +110,12 @@ test('timed alerts ring at their time, a cancel stops them, and an unsubscribed 
   assert.equal((await send(mgr.tok, nt + 'm', { sid: 'due1', delay: at })).status, 200);
   assert.equal((await send(mgr.tok, nt + 'm', { sid: 'due2', delay: at })).status, 200);
   assert.equal((await send(mgr.tok, nt + 'o', { sid: 'due3', delay: at })).status, 200);
-  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'due2', del: true })).status, 200, 'cancel');
-  assert.equal((await send(mgr.tok, nt + 'm', { sid: 'nothing', del: true })).status, 200, 'cancelling an unknown alert is fine');
+  const cx = await send(mgr.tok, nt + 'm', { sid: 'due2', del: true });
+  assert.equal(cx.status, 200, 'cancel');
+  assert.equal(await cx.text(), 'ok', 'a waiting alert was removed');
+  const nx = await send(mgr.tok, nt + 'm', { sid: 'nothing', del: true });
+  assert.equal(nx.status, 200, 'cancelling an unknown alert is fine');
+  assert.equal(await nx.text(), 'gone');
   await sleep(2000);
   assert.equal(got('m2').length, 0, 'nothing before its time');
   for (let i = 0; i < 40 && got('m2').length < 2; i++) await sleep(250);
