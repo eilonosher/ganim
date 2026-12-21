@@ -302,6 +302,8 @@ export function getAppClickUrl() {
 }
 
 // ---------- Real Cloudflare Worker alert transport ----------
+export const LAB_ATTENDANCE = false;
+
 export async function sendWorkerAlert(session, { oid, topic, sid, title, message, at = null, click = null }, log) {
   const relay = getRelayUrl();
   const payload = {
@@ -663,6 +665,8 @@ export async function resetDevData(log) {
     }
     log?.('firestore', `${spec.name}: שוחזרו 3 קודי גננות אישיים`);
 
+    // 5-6. Children lists and attendance are switched off in the app for now
+    if (LAB_ATTENDANCE) {
     // 5. Delete extra rosters and restore clean seed rosters
     const expectedGids = new Set(Object.keys(spec.rosters).map(grpKey));
     const rostersSnap = await F.getDocs(F.collection(db, 'orgs', oid, 'rosters'));
@@ -686,6 +690,7 @@ export async function resetDevData(log) {
       });
     }
     log?.('firestore', `${spec.name}: שוחזרו רשימות ילדים ונוכחות להיום`);
+    }
   }
 
   log?.('info', 'האיפוס הושלם! (הערה: היסטוריית טיולים שנסגרו נשארת לפי חוקי האבטחה של Firestore; לניקוי מלא של ההיסטוריה מריצים npm run reset:dev)');
@@ -1077,7 +1082,7 @@ export const SCENARIOS = [
           ctx.log(wRes.status === 403 ? 'security' : 'error',
             wRes.status === 403
               ? `Worker חסם (403 ${wRes.body}): מנהלת אלון לא יכולה לשלוח התראה למעון רימון`
-              : `תשובה לא צפויה מ-Worker: ${wRes.status}`);
+              : wRes.status === 429 ? 'השרת הגביל זמנית את מספר הבקשות (429), ולכן אי אפשר לקבוע שהבידוד עובד. נסו שוב בעוד 10 דקות' : `תשובה לא צפויה מ-Worker: ${wRes.status}`);
         } else {
           ctx.log('info', 'אמולטור מקומי: בדיקת Worker 403 זמינה באתר DEV (ובבדיקות worker.test.js)');
         }
@@ -1108,10 +1113,10 @@ export const SCENARIOS = [
           ctx.log(wRes2.status === 403 ? 'security' : 'error',
             wRes2.status === 403
               ? `Worker חסם (403 ${wRes2.body}): זר אנונימי לא יכול לשלוח התראה למעון אלון`
-              : `תשובה לא צפויה מ-Worker: ${wRes2.status}`);
+              : wRes2.status === 429 ? 'השרת הגביל זמנית את מספר הבקשות (429), ולכן אי אפשר לקבוע שהבידוד עובד. נסו שוב בעוד 10 דקות' : `תשובה לא צפויה מ-Worker: ${wRes2.status}`);
         }
       });
-      ctx.log('info', 'בדיקת הבידוד הסתיימה בהצלחה: כל הגישות הלא מורשות נחסמו.');
+      if (!ctx.errors) ctx.log('info', 'בדיקת הבידוד הסתיימה בהצלחה: כל הגישות הלא מורשות נחסמו.');
     },
   },
 ];
@@ -1122,7 +1127,8 @@ export async function runScenario(scenarioId, { onLog, onStep, signal, fast = fa
   if (!sc) throw new Error(`Unknown scenario: ${scenarioId}`);
 
   const ctx = {
-    log: (kind, text, meta) => onLog?.({ kind, text, meta, at: Date.now() }),
+    errors: 0,
+    log: (kind, text, meta) => { if (kind === 'error') ctx.errors++; onLog?.({ kind, text, meta, at: Date.now() }); },
     step: (index, total, label) => onStep?.({ scenarioId, title: sc.title, index, total, label }),
     pause: ms => abortableSleep(fast ? Math.min(ms, 150) : ms, signal),
     signal,
@@ -1130,6 +1136,7 @@ export async function runScenario(scenarioId, { onLog, onStep, signal, fast = fa
 
   ctx.log('info', `מריץ תרחיש: ${sc.title}`);
   await sc.run(ctx);
+  if (ctx.errors) throw new Error(`התרחיש הסתיים עם ${ctx.errors} שגיאות — ראו את היומן`);
 }
 
 export { DEV_QA_ORGS, DEV_QA_PERSONAS, getPersona };

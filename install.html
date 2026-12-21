@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#5a4cf5">
-<title>התקנת אפליקציית טיולים — סביבת בדיקות (DEV)</title>
+<title>התקנת אפליקציית יוצאים לטיול — סביבת בדיקות (DEV)</title>
 <link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
@@ -21,6 +21,9 @@
     --warn-ink: #7a4d00;
     --ok-bg: #e9f9ef;
     --ok-ink: #166534;
+    --info-bg: #eff6ff;
+    --info-border: #bfdbfe;
+    --info-ink: #1e3a8a;
     --border: #e4e7f0;
   }
   * { box-sizing: border-box; }
@@ -32,7 +35,7 @@
     line-height: 1.55;
     overflow-wrap: anywhere;
   }
-  .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+  .wrap { max-width: 580px; margin: 0 auto; padding: 20px 16px 40px; }
   .banner {
     background: var(--warn-bg);
     border: 1.5px solid var(--warn-border);
@@ -56,8 +59,10 @@
     margin-bottom: 14px;
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
   }
-  h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.25; }
+  .card[hidden], [hidden] { display: none !important; }
+  h1 { margin: 0 0 6px; font-size: 23px; line-height: 1.25; }
   h2 { margin: 0 0 10px; font-size: 18px; }
+  h3 { margin: 14px 0 8px; font-size: 15px; color: var(--ink); }
   p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
   .pill {
     display: inline-block;
@@ -93,6 +98,14 @@
     pointer-events: none;
   }
   .btn.soft { background: var(--brand-soft); color: var(--brand); }
+  .btn.mini {
+    width: auto;
+    display: inline-flex;
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: 10px;
+    margin-top: 6px;
+  }
   .meta {
     margin-top: 10px;
     font-size: 13px;
@@ -101,8 +114,60 @@
     border-radius: 10px;
     padding: 10px 12px;
   }
+  .info-box {
+    background: var(--info-bg);
+    border: 1px solid var(--info-border);
+    color: var(--info-ink);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 14px;
+    margin-bottom: 14px;
+  }
+  .info-box b { color: var(--info-ink); }
   ol.steps { margin: 0; padding-right: 20px; }
   ol.steps li { margin-bottom: 10px; font-size: 15px; }
+  .kv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    margin: 0;
+    font-size: 14px;
+  }
+  .kv dt { color: var(--muted); font-weight: 600; }
+  .kv dd { margin: 0; color: var(--ink); font-weight: 500; }
+  .sha {
+    display: block;
+    direction: ltr;
+    text-align: left;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    background: #f1f5f9;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    word-break: break-all;
+    margin-top: 4px;
+  }
+  ul.perms { margin: 0; padding-right: 18px; font-size: 14px; color: var(--ink); }
+  ul.perms li { margin-bottom: 8px; }
+  ul.perms code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    background: #f1f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    direction: ltr;
+    display: inline-block;
+  }
+  .perm-none {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--ok-ink);
+    background: var(--ok-bg);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-weight: 500;
+  }
   details {
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -131,7 +196,7 @@
 
   <section class="card">
     <span id="devicePill" class="pill">מזהה מכשיר...</span>
-    <h1>התקנת אפליקציית טיולים (אנדרואיד)</h1>
+    <h1 id="pageTitle">התקנת אפליקציית יוצאים לטיול</h1>
     <p id="deviceHint">טוען את פרטי ההתקנה עבור המכשיר שלך...</p>
 
     <div id="apkArea">
@@ -142,40 +207,87 @@
     <a id="openWebBtn" class="btn soft" href="./">פתיחת אפליקציית ה-Web של סביבת DEV</a>
   </section>
 
-  <section id="androidSteps" class="card">
-    <h2>3 צעדים קצרים להתקנה באנדרואיד</h2>
+  <section id="iosSteps" class="card" hidden>
+    <h2>הוספה למסך הבית ב-iPhone / iPad (3 צעדים)</h2>
+    <p>האפליקציה פועלת ישירות בדפדפן Safari ונשמרת כאייקון רגיל במסך הבית — בלי הורדת קבצים.</p>
     <ol class="steps">
-      <li><b>הורדה:</b> לוחצים על כפתור ההורדה למעלה. אם הדפדפן שואל "הקובץ עלול להזיק" — לוחצים <b>הורד בכל זאת</b>.</li>
-      <li><b>אישור התקנה:</b> פותחים את הקובץ שירד. אם קופצת הודעה על "אפליקציות לא מוכרות" — לוחצים <b>הגדרות</b> ומפעילים <b>אפשר ממקור זה</b>.</li>
-      <li><b>התקנה ופתיחה:</b> לוחצים <b>התקן</b> ואז <b>פתח</b>. האפליקציה תיפתח אוטומטית על סביבת הבדיקות (DEV).</li>
+      <li><b>פתיחה ב-Safari:</b> לוחצים על הכפתור <b>פתיחת האפליקציה</b> למעלה (מומלץ בדפדפן Safari).</li>
+      <li><b>כפתור השיתוף:</b> בתחתית המסך לוחצים על סמל השיתוף (ריבוע עם חץ כלפי מעלה).</li>
+      <li><b>הוספה למסך הבית:</b> בוחרים <b>"הוספה למסך הבית"</b> ולוחצים <b>הוסף</b>. מעכשיו האפליקציה תיפתח במסך מלא מהאייקון.</li>
+    </ol>
+    <div class="meta">מפרסם: יוצאים לטיול — אילון אושר (<code>github.com/eilonosher/ganim</code>) · האפליקציה פועלת ישירות מהאתר המאובטח (HTTPS).</div>
+  </section>
+
+  <section id="androidSteps" class="card">
+    <h2>התקנה באנדרואיד (קובץ APK ישיר)</h2>
+    <div class="info-box">
+      <b>למה אנדרואיד מציג אזהרת אבטחה?</b><br>
+      קובץ זה מופץ ישירות מ-GitHub Releases (מחוץ לחנות Google Play). אנדרואיד ו-Chrome מציגים אזהרת ברירת מחדל לכל קובץ APK שמורד מחוץ לחנות — זה מנגנון אבטחה תקין. לפני האישור, ודאו שכתובת האתר נכונה ושפרטי המפרסם וה-SHA-256 למטה תואמים. במכשירי מועצה או ארגון מומלץ לאשר מול איש ה-IT לפני ההתקנה.
+    </div>
+    <ol class="steps">
+      <li><b>הורדה:</b> לוחצים על כפתור ההורדה למעלה. Chrome מתריע אוטומטית לפני הורדת כל קובץ APK — לאחר שווידאתם שהקישור והמפרסם תואמים, מאשרים את ההורדה.</li>
+      <li><b>אישור התקנה חד-פעמי:</b> פותחים את הקובץ שירד. אנדרואיד יבקש להפעיל <b>"התקנת אפליקציות לא מוכרות"</b> עבור הדפדפן (Chrome). מאשרים לצורך ההתקנה — <b>ומומלץ לכבות שוב את ההרשאה ל-Chrome מיד לאחר סיום ההתקנה</b>.</li>
+      <li><b>התקנה ופתיחה:</b> לוחצים <b>התקן</b> ואז <b>פתח</b>. <span id="androidEnvStepNote">האפליקציה תיפתח על סביבת הבדיקות (DEV).</span></li>
     </ol>
 
     <h2 style="margin-top:16px">התאמות לפי יצרן המכשיר</h2>
     <details id="oem-samsung">
       <summary>Samsung Galaxy (סמסונג)</summary>
       <ul>
-        <li>הגדרות &larr; יישומים &larr; תפריט (3 נקודות) &larr; גישה מיוחדת &larr; <b>התקנת יישומים לא מוכרים</b> &larr; לאפשר ל-Chrome.</li>
-        <li>במכשירים חדשים (One UI 6+): אם ההתקנה נחסמת, בדקו תחת <b>אבטחה ופרטיות &larr; חוסם אוטומטי (Auto Blocker)</b>.</li>
+        <li>הגדרות &larr; יישומים &larr; תפריט (3 נקודות) &larr; גישה מיוחדת &larr; <b>התקנת יישומים לא מוכרים</b> &larr; לאפשר זמנית ל-Chrome (ולכבות אחרי ההתקנה).</li>
+        <li>במכשירים עם One UI 6+: תכונת <b>חוסם אוטומטי (Auto Blocker)</b> תחת <b>אבטחה ופרטיות</b> חוסמת התקנות מחוץ לחנות. במכשיר ארגוני, בדקו מול איש ה-IT לפני שינוי ההגדרה.</li>
       </ul>
     </details>
     <details id="oem-xiaomi">
       <summary>Xiaomi / Redmi / POCO (שיאומי)</summary>
       <ul>
-        <li>בעת ההתקנה תופיע התראה למשך 10 שניות — סמנו "אני מודע לסיכונים" ולחצו <b>אישור</b>.</li>
-        <li>אפשר גם דרך: הגדרות &larr; הגדרות נוספות &larr; פרטיות &larr; <b>התקנת אפליקציות לא מוכרות</b> &larr; Chrome.</li>
+        <li>במכשירי Xiaomi מופיע מסך אישור מובנה לפני התקנה מחוץ לחנות; מאשרים רק לאחר אימות פרטי המפרסם וה-SHA-256 למטה.</li>
+        <li>אפשר גם לנהל את ההרשאה דרך: הגדרות &larr; הגדרות נוספות &larr; פרטיות &larr; <b>התקנת אפליקציות לא מוכרות</b> &larr; Chrome (ולבטל לאחר ההתקנה).</li>
       </ul>
     </details>
     <details id="oem-stock">
       <summary>Google Pixel / Android רגיל</summary>
       <ul>
-        <li>לחיצה על הקובץ שירד תציע מעבר ישיר למסך "אפשר ממקור זה" עבור Chrome — מפעילים וחוזרים צעד אחורה להתקנה.</li>
+        <li>פתיחת הקובץ שירד תעביר למסך "אפשר ממקור זה" עבור Chrome — מאשרים זמנית, חוזרים צעד אחורה ומתקינים, ולאחר מכן ניתן לכבות את ההרשאה.</li>
       </ul>
     </details>
+  </section>
+
+  <section id="androidSecurityCard" class="card">
+    <h2>פרטי מפרסם, אימות קובץ והרשאות (לאנשי IT)</h2>
+    <dl class="kv">
+      <dt>מפרסם:</dt>
+      <dd id="pubName">יוצאים לטיול — אילון אושר (github.com/eilonosher/ganim)</dd>
+      <dt>מזהה חבילה:</dt>
+      <dd id="pkgId" style="direction:ltr;text-align:right">il.ganim.app.dev</dd>
+      <dt>גרסה:</dt>
+      <dd id="apkVersion">טוען...</dd>
+      <dt>חתימה:</dt>
+      <dd id="apkSign">טוען...</dd>
+      <dt>תאריך בנייה:</dt>
+      <dd id="apkBuilt">טוען...</dd>
+      <dt>מקור הורדה:</dt>
+      <dd>GitHub Releases (<code>eilonosher/ganim</code>)</dd>
+    </dl>
+
+    <h3>אימות שלמות הקובץ (SHA-256)</h3>
+    <code id="apkShaFull" class="sha">טוען...</code>
+    <button id="copyShaBtn" type="button" class="btn soft mini" hidden>העתקת SHA-256</button>
+
+    <h3>אילו הרשאות האפליקציה מבקשת ולמה</h3>
+    <ul class="perms">
+      <li><b>אינטרנט ומצב רשת</b> (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>) — שמירת דיווחי יציאה וחזרה וסנכרון לוח המנהלת והקב"ט.</li>
+      <li><b>מיקום בזמן טיול בלבד</b> (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>) — הצגת מיקום הקבוצה על המפה בזמן טיול פעיל. האפליקציה <b>אינה</b> מבקשת הרשאת "מיקום תמיד ברקע" (<code>ACCESS_BACKGROUND_LOCATION</code>).</li>
+      <li><b>שירות קדמי למיקום</b> (<code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_LOCATION</code>) — המשך שידור מיקום כשהמסך נכבה בזמן טיול, עם התראה גלויה וקבועה בשורת המצב עד לסימון "חזרנו".</li>
+      <li><b>התראות</b> (<code>POST_NOTIFICATIONS</code>) — הצגת ההתראה הקבועה בזמן טיול פעיל והתראות בטיחות למנהלת ולקב"ט.</li>
+    </ul>
+    <div class="perm-none">ללא גישה לאנשי קשר, מצלמה, מיקרופון, הודעות SMS או קבצים במכשיר.</div>
   </section>
 
   <section id="nonAndroidNote" class="card" hidden>
     <h2 id="nonAndroidTitle">מכשיר שאינו אנדרואיד</h2>
     <p id="nonAndroidBody"></p>
+    <div class="meta">מפרסם: יוצאים לטיול — אילון אושר (<code>github.com/eilonosher/ganim</code>)</div>
   </section>
 </main>
 
@@ -185,47 +297,82 @@ import { resolveEnv } from './env-config.js';
 const env = resolveEnv();
 const ua = navigator.userAgent || '';
 const isAndroid = /Android/i.test(ua);
-const isIOS = /iPhone|iPad|iPod/i.test(ua);
+const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isSamsung = /Samsung|SM-/i.test(ua);
 const isXiaomi = /Xiaomi|Redmi|POCO|MIUI/i.test(ua);
 
 const envBanner = document.getElementById('envBanner');
+const pageTitle = document.getElementById('pageTitle');
 const devicePill = document.getElementById('devicePill');
 const deviceHint = document.getElementById('deviceHint');
+const apkArea = document.getElementById('apkArea');
 const downloadBtn = document.getElementById('downloadBtn');
 const apkMeta = document.getElementById('apkMeta');
 const openWebBtn = document.getElementById('openWebBtn');
+const iosSteps = document.getElementById('iosSteps');
+const androidSteps = document.getElementById('androidSteps');
+const androidSecurityCard = document.getElementById('androidSecurityCard');
+const androidEnvStepNote = document.getElementById('androidEnvStepNote');
 const nonAndroidNote = document.getElementById('nonAndroidNote');
 const nonAndroidTitle = document.getElementById('nonAndroidTitle');
 const nonAndroidBody = document.getElementById('nonAndroidBody');
+const pkgId = document.getElementById('pkgId');
+const apkVersion = document.getElementById('apkVersion');
+const apkSign = document.getElementById('apkSign');
+const apkBuilt = document.getElementById('apkBuilt');
+const apkShaFull = document.getElementById('apkShaFull');
+const copyShaBtn = document.getElementById('copyShaBtn');
+
+pkgId.textContent = env.isProd ? 'il.ganim.app' : 'il.ganim.app.dev';
 
 if (env.isProd) {
+  document.title = 'התקנת אפליקציית יוצאים לטיול';
   envBanner.classList.add('prod');
-  envBanner.textContent = 'סביבת ייצור (PROD) — התקנת APK זמינה רק עבור גרסה חתומה רשמית (Release).';
+  envBanner.textContent = isAndroid
+    ? 'סביבת ייצור (PROD) — התקנת APK זמינה רק עבור גרסה חתומה רשמית (Release).'
+    : 'סביבת ייצור (PROD) — יוצאים לטיול.';
   openWebBtn.textContent = 'פתיחת האפליקציה בדפדפן';
+  androidEnvStepNote.textContent = 'האפליקציה תיפתח על המערכת הפעילה (ganim-app.web.app).';
 } else {
-  envBanner.textContent = `סביבת בדיקות (${env.label}) — ללא נתוני גן אמת. קובץ ה-APK כאן מיועד לבדיקות בלבד.`;
+  envBanner.textContent = `סביבת בדיקות (${env.label}) — לא נתוני אמת.`;
 }
 
 if (isAndroid) {
   devicePill.textContent = 'זוהה מכשיר Android';
   devicePill.classList.add('ok');
-  deviceHint.textContent = 'המכשיר שלך תומך בהתקנת קובץ APK של סביבת הבדיקות.';
+  pageTitle.textContent = 'התקנת אפליקציית יוצאים לטיול (אנדרואיד)';
+  deviceHint.textContent = 'גרסת האנדרואיד מאפשרת שידור מיקום רציף גם כשהמסך כבוי בזמן טיול. אפשר גם לעבוד ישירות בדפדפן ללא התקנה.';
+  iosSteps.hidden = true;
+  androidSteps.hidden = false;
+  androidSecurityCard.hidden = false;
   if (isSamsung) document.getElementById('oem-samsung').open = true;
   else if (isXiaomi) document.getElementById('oem-xiaomi').open = true;
   else document.getElementById('oem-stock').open = true;
 } else if (isIOS) {
   devicePill.textContent = 'זוהה iPhone / iPad';
-  deviceHint.textContent = 'ב-iPhone לא מתקינים קבצי APK — משתמשים ישירות באפליקציית ה-Web ומוסיפים למסך הבית.';
-  nonAndroidNote.hidden = false;
-  nonAndroidTitle.textContent = 'שימוש ב-iPhone / iPad';
-  nonAndroidBody.textContent = 'פתחו את אפליקציית ה-Web ב-Safari, לחצו על כפתור השיתוף ובחרו "הוסף למסך הבית".';
+  devicePill.classList.add('ok');
+  pageTitle.textContent = 'הוספת אפליקציית יוצאים לטיול ל-iPhone';
+  deviceHint.textContent = 'ב-iPhone עובדים ישירות בגרסת ה-Web ב-Safari ומוסיפים אייקון למסך הבית.';
+  apkArea.hidden = true;
+  androidSteps.hidden = true;
+  androidSecurityCard.hidden = true;
+  iosSteps.hidden = false;
+  openWebBtn.classList.remove('soft');
+  openWebBtn.classList.add('primary');
+  openWebBtn.textContent = env.isProd ? 'פתיחת האפליקציה ב-Safari' : 'פתיחת אפליקציית ה-Web של סביבת DEV';
 } else {
   devicePill.textContent = 'זוהה מחשב (Desktop)';
-  deviceHint.textContent = 'פתחו את הקישור הזה מהטלפון האנדרואיד כדי להתקין, או השתמשו בגרסת ה-Web לבדיקות מהדפדפן.';
+  pageTitle.textContent = 'פתיחת יוצאים לטיול מהמחשב';
+  deviceHint.textContent = 'מהמחשב עובדים ישירות בדפדפן בלי להתקין כלום. להוספה לטלפון, פתחו את הקישור מהטלפון (iPhone או Android).';
+  apkArea.hidden = true;
+  iosSteps.hidden = true;
+  androidSteps.hidden = true;
+  androidSecurityCard.hidden = true;
+  openWebBtn.classList.remove('soft');
+  openWebBtn.classList.add('primary');
   nonAndroidNote.hidden = false;
-  nonAndroidTitle.textContent = 'פתיחה ממחשב';
-  nonAndroidBody.textContent = 'אפשר לשלוח את הקישור הזה לוואטסאפ של מכשיר הבדיקה באנדרואיד, או להריץ את סביבת הבדיקות ישירות בדפדפן.';
+  nonAndroidTitle.textContent = 'התקנה בטלפון של הגננת או המנהלת';
+  nonAndroidBody.textContent = 'שלחו את הקישור לטלפון: ב-iPhone מוסיפים למסך הבית דרך Safari, ובאנדרואיד מופיעות ההוראות המתאימות למכשיר.';
 }
 
 async function loadApkManifest() {
@@ -250,6 +397,11 @@ async function loadApkManifest() {
       apkMeta.textContent = env.isProd
         ? 'גרסאות בדיקה (Debug) חסומות בסביבת הייצור. בינתיים אפשר לעבוד בגרסת ה-Web.'
         : 'קובץ התקנה יופיע כאן לאחר בניית גרסת Debug/Test לסביבת DEV או Release חתומה. בינתיים אפשר להשתמש בגרסת ה-Web של DEV למעלה.';
+      apkVersion.textContent = 'לא פורסמה גרסה';
+      apkSign.textContent = '—';
+      apkBuilt.textContent = '—';
+      apkShaFull.textContent = 'לא זמין';
+      copyShaBtn.hidden = true;
       return;
     }
 
@@ -258,17 +410,35 @@ async function loadApkManifest() {
     downloadBtn.removeAttribute('aria-disabled');
     downloadBtn.textContent = isDebug
       ? `הורדת APK לבדיקות בלבד (DEV Debug ${m.versionName || ''})`.trim()
-      : `הורדת אפליקציית טיולים (${m.versionName || 'Release'})`;
+      : `הורדת אפליקציית יוצאים לטיול (${m.versionName || 'Release'})`;
     apkMeta.hidden = false;
     apkMeta.textContent = [
-      isDebug ? 'סוג חתימה: Debug / Test (לסביבת DEV בלבד)' : 'סוג חתימה: Release חתום',
+      'מפרסם: יוצאים לטיול (אילון אושר)',
       m.versionName ? `גרסה: ${m.versionName} (${m.versionCode || '-'})` : null,
-      m.builtAt ? `נבנה ב: ${m.builtAt}` : null,
-      m.sha256 ? `SHA-256: ${m.sha256.slice(0, 16)}...` : null,
+      isDebug ? 'חתימה: Debug / Test (DEV בלבד)' : 'חתימה: Release חתום',
     ].filter(Boolean).join(' · ');
+
+    apkVersion.textContent = m.versionName ? `${m.versionName} (קוד גרסה ${m.versionCode || '-'})` : '—';
+    apkSign.textContent = isDebug ? 'Debug / Test (לסביבת DEV בלבד)' : 'Release חתום';
+    apkBuilt.textContent = m.builtAt || '—';
+    apkShaFull.textContent = m.sha256 || 'לא זמין';
+    if (m.sha256) {
+      copyShaBtn.hidden = false;
+      copyShaBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(m.sha256);
+          copyShaBtn.textContent = 'הועתק!';
+          setTimeout(() => { copyShaBtn.textContent = 'העתקת SHA-256'; }, 2000);
+        } catch {
+          copyShaBtn.textContent = 'סמנו והעתיקו ידנית';
+        }
+      };
+    }
   } catch {
     downloadBtn.textContent = 'קובץ APK לא זמין כרגע';
     downloadBtn.setAttribute('aria-disabled', 'true');
+    apkVersion.textContent = 'לא זמין';
+    apkShaFull.textContent = 'לא זמין';
   }
 }
 

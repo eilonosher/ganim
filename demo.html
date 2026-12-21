@@ -23,6 +23,12 @@ header .sp{flex:1}
 #toPrice{background:#f59e0b;color:#111827;font-weight:800}
 body:not(.gend) .e-only{display:none!important}
 body.guided.gend #wide.f-only{display:flex!important}
+#gSkip{background:#e0e7ff;color:#3730a3}
+body.gend #gSkip{display:none!important}
+#roleTabs{display:none;gap:6px;padding:6px 10px;background:#fff;border-bottom:1px solid #e5e7eb;justify-content:center;flex:0 0 auto}
+#roleTabs button{flex:1;max-width:130px;font:inherit;font-size:14px;font-weight:700;border:1.5px solid #e5e7eb;border-radius:10px;padding:7px 8px;background:#f8fafc;color:#374151;cursor:pointer;position:relative}
+#roleTabs button[aria-pressed="true"]{background:#3730a3;color:#fff;border-color:#3730a3}
+#roleTabs button.need::after{content:"";position:absolute;top:5px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:#f59e0b}
 .wa .m a{color:#027eb5;text-decoration:underline;cursor:pointer;font-weight:600;word-break:break-all}
 .wa .m a.btn{display:flex;align-items:center;gap:8px;margin-top:8px;background:#fff;border-radius:10px;padding:10px 12px;text-decoration:none;color:#075e54;font-weight:700}
 .wa .m a.btn i{font-style:normal;width:30px;height:30px;border-radius:8px;background:#3730a3;color:#fff;display:grid;place-items:center;font-size:16px;flex:none}
@@ -38,7 +44,6 @@ header button:hover{filter:brightness(.95)}
 .fake{position:absolute;inset:0;background:rgba(17,24,39,.55);display:flex;align-items:flex-end;z-index:5;animation:f .15s}
 .fake[hidden]{display:none}
 @keyframes f{from{opacity:0}}
-@media (max-width:900px){header{padding:8px 12px}header p{display:none}header h1{font-size:18px;flex:1 1 100%}header button{font-size:14px;padding:8px 12px}}
 .wa{width:100%;background:#efeae2;border-radius:22px 22px 0 0;overflow:hidden}
 .wa header{all:unset;display:flex;align-items:center;gap:10px;background:#075e54;color:#fff;padding:14px 16px}
 .wa header i{width:38px;height:38px;border-radius:50%;background:#25d366;display:grid;place-items:center;font-style:normal;font-size:20px}
@@ -63,7 +68,7 @@ body.wide #row{display:none}body.wide #wd{display:block}
 #gHint.ok{color:#86efac}
 #guide button{font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:11px 18px;cursor:pointer;white-space:nowrap}
 header #gAct{background:#f59e0b;color:#111827;font-weight:800}
-#gDo{background:#374151;color:#e5e7eb;font-weight:600!important}
+#gDo,#gSkipBar{background:#374151;color:#e5e7eb;font-weight:600!important}
 #gNext{background:#6366f1;color:#fff}
 #gNext:disabled{background:#374151;color:#6b7280;cursor:default}
 #gNext.go{animation:pulse 1.2s infinite}
@@ -116,7 +121,40 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
 #pDots{display:flex;gap:8px}#pDots i{width:11px;height:11px;border-radius:50%;background:rgba(255,255,255,.3)}#pDots i.on{background:#fff}
 #toFree,#toGuide{background:#f3f4f6;color:#374151}
 #restart{background:#3730a3;color:#fff}
-@media (max-width:900px){#gTitle{font-size:20px}#gSay{font-size:15px}#guide{padding:10px 12px}}
+@media (max-width:900px){
+  header{padding:6px 10px;min-height:0;gap:6px 8px}
+  header p{display:none}
+  header h1{font-size:17px}
+  header button{font-size:13px;padding:7px 10px;border-radius:10px}
+  #roleTabs{display:flex}
+  body.wide #roleTabs{display:none}
+  #row{gap:0;padding-top:6px}
+  .col:not(.m-active){display:none}
+  .col .lbl{display:none}
+  #wd{width:calc(100% - 12px);height:calc(100% - 12px);margin-top:6px}
+  body.guided #guide{display:flex;padding:8px 10px;gap:6px 10px}
+  #guide .gi{flex:1 1 100%}
+  #gStep{font-size:11px}
+  #gTitle{font-size:16px;margin:1px 0}
+  #gSay{display:none}
+  #guide .gdo{width:100%;justify-content:space-between;gap:6px}
+  #gHint{font-size:13px;max-width:none;flex:1 1 100%}
+  #guide button{font-size:13px;padding:8px 10px;border-radius:10px}
+  header #gSkip{display:none}
+  #gPrev{background:#374151;color:#e5e7eb;font-weight:600!important}
+  #gPrev:disabled{opacity:.4;cursor:default}
+  #price{padding:52px 12px 20px}
+  #price .ps{padding:22px 18px 20px;border-radius:20px}
+  #price h2{font-size:24px}
+  #price .pl,#price li,#price .pm{font-size:15px}
+  #price .pp b{font-size:36px}
+  #price .pp s{font-size:20px}
+  #price .pa{font-size:16px;padding:12px 0;gap:10px}
+  #price .pa b{font-size:20px}
+  #price .pa span small{font-size:13px}
+  #price .ph{width:240px;height:264px}
+  #price nav button{font-size:15px;padding:10px 16px}
+}
 </style>
 </head>
 <body>
@@ -128,10 +166,16 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
   <button id="reset" class="f-only">↺ איפוס</button>
   <button id="toGuide" class="f-only">הדגמה מודרכת</button>
   <button id="gAct" hidden></button>
+  <button id="gSkip" class="g-only" title="דילוג לשלב הבא">דלג ←</button>
   <button id="toFree" class="g-only">מצב חופשי</button>
   <button id="restart" class="g-only">↺ התחלה מחדש</button>
-  <button id="toPrice">הצעת מחיר ←</button>
+  <button id="toPrice" class="e-only">הצעת מחיר ←</button>
 </header>
+<nav id="roleTabs" aria-label="בחירת טלפון">
+  <button type="button" data-role="k" aria-pressed="true">קב"ט · יוסי</button>
+  <button type="button" data-role="m" aria-pressed="false">מנהלת · דנה</button>
+  <button type="button" data-role="t" aria-pressed="false">גננת · רינה</button>
+</nav>
 <div id="stage">
   <div id="row">
     <div class="col" data-w="k"><span class="lbl">קב"ט<small>יוסי</small></span><div class="ph"><iframe title="הטלפון של הקב״ט"></iframe><div class="fake" hidden></div></div></div>
@@ -142,7 +186,7 @@ body.guided .f-only,body:not(.guided) .g-only{display:none!important}
 </div>
 <div id="guide" aria-live="polite">
   <div class="gi"><span id="gStep"></span><h2 id="gTitle"></h2><p id="gSay"></p></div>
-  <div class="gdo"><span id="gHint"></span><button id="gDo" title="המערכת עושה את הפעולה הזו במקומך">עשו בשבילי</button><button id="gNext">הבא ←</button></div>
+  <div class="gdo"><span id="gHint"></span><button id="gPrev" title="חזרה לשלב הקודם">→ הקודם</button><button id="gDo" title="המערכת עושה את הפעולה הזו במקומך">עשו בשבילי</button><button id="gSkipBar" title="דילוג לשלב הבא">דלג ←</button><button id="gNext">הבא ←</button></div>
 </div>
 <div id="ring"></div>
 <div id="price" hidden>
@@ -239,6 +283,19 @@ function phones() {
 const load = (f, w) => { f.src = 'about:blank'; setTimeout(() => { f.src = `index.html?demo=${w}&r=${Date.now()}`; }, 30); };
 // guided: every phone starts signed out, with no place yet; free: every phone starts signed in on a ready council
 const clearPhones = () => { for (const k of Object.keys(localStorage)) if (k.startsWith('demo-')) localStorage.removeItem(k); };
+// mobile single-phone view: one role at a time, switching automatically to the active role in guided mode
+const isMob = () => innerWidth <= 900;
+let activeRole = 'k';
+function setRole(w) {
+  if (!['k', 'm', 't'].includes(w)) return;
+  activeRole = w;
+  document.querySelectorAll('.col').forEach(col => col.classList.toggle('m-active', col.dataset.w === w));
+  document.querySelectorAll('#roleTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.role === w)));
+  try { frame(w)?.contentWindow?.dispatchEvent(new Event('resize')); } catch {}
+  fit();
+}
+document.querySelectorAll('#roleTabs button').forEach(b => { b.onclick = () => setRole(b.dataset.role); });
+
 function start() {
   const guided = document.body.classList.contains('guided');
   document.body.classList.toggle('gend', !guided); closePrice();
@@ -246,6 +303,8 @@ function start() {
   if (guided) clearPhones(); else phones();
   document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
   document.body.classList.remove('wide'); $('#wd iframe').src = 'about:blank'; $('#wide').textContent = 'לוח מועצה במסך רחב';
+  for (const k of Object.keys(SNAP)) delete SNAP[k];
+  setRole(guided ? 'k' : 't');
   for (const w of ['k', 'm', 't']) load(frame(w), w);
   $('#gAct').hidden = true;
   if (guided) go(0);
@@ -367,6 +426,26 @@ const CH = [
   { t: 'שליטה, בלי לתפעל', s: 'הקב"ט רואה הכול, המנהלת מנהלת, והגננת רק מדווחת. שאלות?', wide: true, acts: [], end: true },
 ];
 const G = { c: 0, a: 0, hit: false, busy: false, init: {}, seen: null, st: 0, tries: 0, done: 0 };
+const SNAP = {};
+function saveSnap(c) {
+  SNAP[c] = {
+    db: JSON.stringify({ orgs: S.db.orgs, codes: S.db.codes, tcodes: S.db.tcodes, officers: S.db.officers, auth: S.db.auth }),
+    ls: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('demo-')).map(k => [k, localStorage.getItem(k)])),
+    wide: document.body.classList.contains('wide'),
+  };
+}
+function restoreSnap(c) {
+  const s = SNAP[c];
+  if (!s) return false;
+  const d = JSON.parse(s.db);
+  Object.assign(S.db, { orgs: d.orgs, codes: d.codes, tcodes: d.tcodes, officers: d.officers, auth: d.auth });
+  clearPhones();
+  for (const [k, v] of Object.entries(s.ls)) localStorage.setItem(k, v);
+  document.body.classList.toggle('wide', !!s.wide);
+  if (s.wide) load($('#wd iframe'), 'k'); else $('#wd iframe').src = 'about:blank';
+  for (const w of ['k', 'm', 't']) load(frame(w), w);
+  return true;
+}
 const val = v => typeof v === 'function' ? v() : v;
 const act = () => CH[G.c]?.acts[G.a];
 const pending = (a = act()) => !a?.fill ? [] : Object.entries(a.fill).filter(([sel, v]) => {
@@ -377,6 +456,7 @@ const pending = (a = act()) => !a?.fill ? [] : Object.entries(a.fill).filter(([s
 });
 function go(c) {
   G.c = Math.max(0, Math.min(CH.length - 1, c)); G.a = 0; G.hit = false; G.busy = false; G.init = {}; G.seen = null; G.af = 0;
+  if (!SNAP[G.c]) saveSnap(G.c);
   const ch = CH[G.c];
   if (!ch.wide && document.body.classList.contains('wide') && !ch.acts.some(a => a.bar)) { document.body.classList.remove('wide'); }
   document.querySelectorAll('.fake').forEach(b => { b.hidden = true; });
@@ -391,7 +471,11 @@ function go(c) {
 function draw() {
   const ch = CH[G.c], a = act(), b = $('#gAct'), h = $('#gHint'), n = $('#gNext');
   b.hidden = !a?.bar; if (a?.bar) b.textContent = a.bar;
+  $('#gPrev').disabled = G.c === 0;
   $('#gDo').hidden = !a;
+  $('#gSkipBar').hidden = !!ch.end;
+  document.querySelectorAll('#roleTabs button').forEach(btn => btn.classList.toggle('need', !!a && a.w === btn.dataset.role));
+  if (a && ['k', 'm', 't'].includes(a.w) && isMob() && activeRole !== a.w) setRole(a.w);
   if (a) { h.className = ''; h.textContent = `${WHO[a.w] ? WHO[a.w] + ': ' : ''}${val(a.h)}`; $('#gDo').textContent = pending(a).length ? 'הקלדה בשבילי' : 'לחיצה בשבילי'; }
   else { h.className = ch.acts.length ? 'ok' : ''; h.textContent = ch.acts.length ? '✓ מצוין. ממשיכים כשמוכנים' : ch.end ? '' : 'מסבירים, וממשיכים כשמוכנים'; }
   n.disabled = !!a; n.classList.toggle('go', !a && !ch.end);
@@ -407,7 +491,7 @@ function target() {
 }
 function ring() {
   const r = $('#ring'), t = target();
-  if (!t) { r.style.display = 'none'; return; }
+  if (!t || (isMob() && !t.top && t.w !== 'w' && t.w !== activeRole)) { r.style.display = 'none'; return; }
   let b = t.el.getBoundingClientRect();
   if (!t.top) {
     const f = fr(t.w), fb = f.getBoundingClientRect(), k = fb.width / (f.clientWidth || 1);
@@ -483,12 +567,73 @@ async function typeInto(el, v) {
 async function doIt() {
   const a = act();
   if (!a || G.busy) return;
+  if (a.w && ['k', 'm', 't'].includes(a.w) && isMob() && activeRole !== a.w) setRole(a.w);
   const p = pending(a);
-  if (p.length) { G.busy = true; for (const [sel, v] of p) { const el = find(a.w, sel); if (el) await typeInto(el, val(v)); } G.busy = false; return; }
+  if (p.length) {
+    G.busy = true;
+    try {
+      for (const [sel, v] of p) { const el = find(a.w, sel); if (el) await typeInto(el, val(v)); }
+    } finally { G.busy = false; }
+    return;
+  }
   if (a.bar) return $('#gAct').click();
-  find(a.w, a.tap)?.click();
+  const el = find(a.w, a.tap);
+  if (el) el.click();
+  else skipStep();
 }
+let skipBusySince = 0;
+async function skipStep() {
+  if (!document.body.classList.contains('guided')) return;
+  if (G.busy && Date.now() - skipBusySince < 3000) return;
+  const startC = G.c;
+  if (CH[startC]?.end) return;
+  G.busy = true;
+  skipBusySince = Date.now();
+  try {
+    while (G.c === startC && act()) {
+      const a = act();
+      if (a.w && ['k', 'm', 't'].includes(a.w) && isMob() && activeRole !== a.w) setRole(a.w);
+      if (a.bar) {
+        G.hit = true;
+        a.run();
+      } else {
+        // wait briefly for target fields/button to appear after prior click
+        const waitForEl = async sel => {
+          for (let i = 0; i < 20; i++) { const el = find(a.w, sel); if (el) return el; await new Promise(r => setTimeout(r, 50)); }
+          return null;
+        };
+        for (const [sel, v] of Object.entries(a.fill || {})) {
+          const el = await waitForEl(sel);
+          if (!el) continue;
+          const tv = val(v);
+          if (el.tagName === 'SELECT') { el.value = tv; el.dispatchEvent(new Event('change', { bubbles: true })); }
+          else { el.value = tv; el.dispatchEvent(new Event('input', { bubbles: true })); }
+        }
+        if (a.tap) {
+          const btn = await waitForEl(a.tap);
+          if (btn) { G.hit = true; btn.click(); }
+          else break;
+        }
+      }
+      for (let i = 0; i < 20; i++) { if (!a.ok || a.ok()) break; await new Promise(r => setTimeout(r, 50)); }
+      G.a++; G.hit = false; G.init = {}; G.seen = null; G.af = 0;
+    }
+  } finally {
+    G.busy = false;
+  }
+  if (G.c === startC) go(startC + 1);
+}
+$('#gPrev').onclick = () => {
+  if (G.c <= 0) return;
+  const prev = G.c - 1;
+  G.busy = false;
+  for (const k of Object.keys(SNAP)) if (Number(k) > prev) delete SNAP[k];
+  restoreSnap(prev);
+  go(prev);
+};
 $('#gDo').onclick = doIt;
+$('#gSkip').onclick = skipStep;
+$('#gSkipBar').onclick = skipStep;
 $('#gAct').onclick = () => { const a = act(); if (!a?.bar || G.hit) return; G.hit = true; a.run(); };
 $('#gNext').onclick = () => { if (act()) return; if (CH[G.c].end) return mode(false); go(G.c + 1); };
 // a presentation clicker sends PageDown: it does the next step, or moves on
@@ -527,7 +672,15 @@ $('#pPrev').onclick = () => showPrice(P - 1);
 $('#pX').onclick = closePrice;
 
 function fit() {
-  const r = $('#row'), st = $('#stage'), w = r.scrollWidth + 30, h = r.scrollHeight + 24;
+  const r = $('#row'), st = $('#stage');
+  if (isMob()) {
+    const col = document.querySelector('.col.m-active') || document.querySelector('.col');
+    const w = (col?.offsetWidth || 390) + 20, h = (col?.offsetHeight || 760) + 20;
+    const s = Math.min(1, (innerWidth - 16) / w, (st.clientHeight - 8) / h);
+    r.style.transform = `scale(${Math.max(0.1, s)})`;
+    return;
+  }
+  const w = r.scrollWidth + 30, h = r.scrollHeight + 24;
   const s = Math.min(1.25, (innerWidth - 30) / w, (st.clientHeight - 6) / h);
   r.style.transform = `scale(${s})`;
 }
