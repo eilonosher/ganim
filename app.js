@@ -786,6 +786,7 @@ async function fetchCompletedByDate(pid, now = Date.now(), days = 2) {
 }
 const attArmSeq = new Map();
 async function armAttendance(targetOrg = orgForPolicies(), now = Date.now(), force = false, completedByDate = null) {
+  if (!ATT_ON) return [];
   const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
   if (!pid || !nt) return [];
   const seq = (attArmSeq.get(pid) || 0) + 1;
@@ -1134,6 +1135,9 @@ const live = err => `<span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אי
 const strip = (theme, icon, title, sub) => `<section class="strip ${theme}" role="status"><span class="si">${icon}</span><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div></section>`;
 // ---------- screens ----------
 let screen = null, mtab = 'dash', fresh = false, attGrp = '';
+// Children lists and daily attendance are switched off for now; GANIM_ATTENDANCE = true turns them back on.
+const ATT_ON = globalThis.GANIM_ATTENDANCE === true;
+const ESC_INCLUDE = ATT_ON ? ['stale_gps', 'attendance'] : ['stale_gps'];
 function route() {
   if (devBooting) return 'loading';
   if (store.get('pendingJ') || joinErr) return 'joining';
@@ -1204,6 +1208,7 @@ function render(force) {
   clearInterval(render.tick); render.off?.(); render.off = null;
   document.querySelector('.sheet')?.remove();
   screen = force || route();
+  if (screen === 'att' && !ATT_ON) { mtab = 'dash'; screen = route(); }
   if (screen === 'trip') geoStart(getTrip());
   else if (geo.tid) geoStop(!getTrip());
   else if (!getTrip() && nativeGeo()?.isTracking?.()) { try { nativeGeo().stopTrip(JSON.stringify({ oid: oid || '', tripId: '', drop: false })); } catch {} }
@@ -1215,7 +1220,7 @@ function render(force) {
   bindLogoFallbacks();
   window.scrollTo(0, 0);
 }
-const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['att', I.check, 'נוכחות'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['att', I.check, 'נוכחות'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].filter(([k]) => ATT_ON || k !== 'att').map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 const bindTabs = () => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { mtab = b.dataset.tab; render(); });
 
 function loadingScreen() {
@@ -1462,7 +1467,7 @@ function setupScreen() {
   const drawPolicies = () => {
     const box = $('#polList');
     if (!box) return;
-    box.innerHTML = POL.POLICY_ORDER.map(id => {
+    box.innerHTML = POL.POLICY_ORDER.filter(id => ATT_ON || id !== 'attendance').map(id => {
       const meta = POL.POLICY_META[id], rule = alerts[id];
       const param = (meta.hasCutoff
         ? `<div class="pol-param"><label for="pol-at-${id}">שעת יעד</label><input id="pol-at-${id}" type="time" dir="ltr" data-pol-at="${id}" value="${esc(rule.at)}"${rule.enabled ? '' : ' disabled'}></div>`
@@ -1661,7 +1666,7 @@ function homeScreen() {
     <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`, '', cfg?.logo || '')}
     <div class="body">
       <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
-      <button type="button" class="att-card" id="openAtt"><span class="chi">${I.check}</span><span><b>נוכחות יומית</b><small>סימון מי הגיע היום</small></span>${I.chev}</button>
+      ${ATT_ON ? '' : '<!--'}<button type="button" class="att-card" id="openAtt"><span class="chi">${I.check}</span><span><b>נוכחות יומית</b><small>סימון מי הגיע היום</small></span>${I.chev}</button>${ATT_ON ? '' : '-->'}
       <section class="card">
         ${gs.length ? `<div class="field"><span class="lbl" id="grpL">${GW.out}</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
         <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" maxlength="80" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
@@ -1716,7 +1721,7 @@ function homeScreen() {
   syncAtt();
   let alive = true, offs = [];
   const startWatch = f => {
-    if (!alive || !f?.user() || !oid) return;
+    if (!ATT_ON || !alive || !f?.user() || !oid) return;
     const mine = oid, onErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
     offs = [
       f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); syncAtt(); }, onErr),
@@ -1726,7 +1731,7 @@ function homeScreen() {
   if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
   homeScreen.onFlush = syncAtt;
   render.off = () => { alive = false; homeScreen.onFlush = null; offs.forEach(x => x()); };
-  $('#openAtt').onclick = () => { attGrp = grp; render('att'); };
+  if ($('#openAtt')) $('#openAtt').onclick = () => { attGrp = grp; render('att'); };
   $('#kids').addEventListener('input', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); });
   app.querySelectorAll('[data-step="kids"]').forEach(b => b.addEventListener('click', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); }));
   if ($('#switch')) $('#switch').onclick = () => { setMe(null); render(); };
@@ -2275,7 +2280,7 @@ function dashScreen() {
     const sp = spots({ oid, name: cfg?.gan || '', alerts: cfg?.alerts }, ts, locs, now);
     const effAtts = applyAttQueue(oid, today, atts, rosters);
     const attEval = attsLoaded ? buildAttendanceEval(today, effAtts, org) : null;
-    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, attendance: attEval, now, include: ['stale_gps', 'attendance'], skipNtfyPolicies: ['stale_gps', 'attendance'] });
+    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, attendance: attEval, now, include: ESC_INCLUDE, skipNtfyPolicies: ['stale_gps', 'attendance'] });
     const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
     const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
@@ -2284,7 +2289,7 @@ function dashScreen() {
       ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
       ${trips ? `${kpisHtml(us, ts, f, now)}
       ${mapHtml(sp, false)}
-      ${attBoardHtml()}
+      ${ATT_ON ? attBoardHtml() : ''}
       ${us.length > 4 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
       ${many ? filterHtml(us, f) : ''}
       <div class="cols"><div>
@@ -2306,8 +2311,8 @@ function dashScreen() {
   let seenMgrAt = +(LS.get(seenMgrKey) || 0);
   const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
     fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {}),
-    fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onAttErr),
-    fb.watchAttendance(oid, today, l => { atts = l; attsLoaded = true; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr),
+    ...(ATT_ON ? [fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onAttErr),
+    fb.watchAttendance(oid, today, l => { atts = l; attsLoaded = true; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr)] : []),
     fb.watchPings(oid, list => {
       const fresh = (list || []).filter(p => p.role === 'manager' && p.at > seenMgrAt).sort((a, b) => a.at - b.at);
       if (!fresh.length) return;
@@ -2394,7 +2399,7 @@ function kabatScreen() {
     spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now, pings[x.p.oid] || [], true); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
     for (const x of all) if (x.loaded) {
       const attEval = x.p.owner === uid && atts[x.p.oid] ? buildAttendanceEval(today, atts[x.p.oid], x.p) : null;
-      runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], attendance: attEval, now, include: ['stale_gps', 'attendance'], skipNtfyPolicies: ['stale_gps', 'attendance'] });
+      runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], attendance: attEval, now, include: ESC_INCLUDE, skipNtfyPolicies: ['stale_gps', 'attendance'] });
     }
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
     // with many classes, the list shows only what is out or needs attention; the squares above show the rest

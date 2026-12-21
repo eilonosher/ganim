@@ -29,6 +29,7 @@ async function phone(url = BASE, viewport = null) {
     ? { viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 2, serviceWorkers: 'block', reducedMotion: 'reduce' }
     : { ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce' };
   const ctx = await browser.newContext(opts);
+  await ctx.addInitScript(() => { window.GANIM_ATTENDANCE = true; });
   const net = { ntfy: [] };
   await ctx.route(/ntfy\.sh/, async r => {
     const q = r.request();

@@ -27,6 +27,7 @@ after(async () => { await browser?.close(); server?.kill(); });
 
 async function phone(url = BASE, opts = {}) {
   const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce', ...opts });
+  await ctx.addInitScript(() => { window.GANIM_ATTENDANCE = true; });
   await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
   await ctx.route(/wa\.me|whatsapp/, r => r.fulfill({ body: 'whatsapp', contentType: 'text/html' }));
   await ctx.route(/tile\.openstreetmap\.org/, r => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
