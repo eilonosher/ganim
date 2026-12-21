@@ -95,6 +95,7 @@ test('every role tries what it must not do, and can still do its own job', { tim
 
   // the officer's manager
   await check(M, 'manager changes the report number of an officer place', NO, o => fb.saveOrg(o, { phone: '972509999999' }), P);
+  await check(M, 'manager changes the emergency number of an officer place', NO, o => fb.saveOrg(o, { emergency: '972509999999' }), P);
   await check(M, 'manager switches the alerts channel', NO, o => fb.saveOrg(o, { ch: 'sms' }), P);
   await check(M, 'manager removes the officer from the admins', NO, o => fb.saveOrg(o, { admins: [fb.user().uid] }), P);
   await check(M, 'manager makes herself owner', NO, o => fb.saveOrg(o, { owner: fb.user().uid }), P);
