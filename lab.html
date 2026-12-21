@@ -1147,7 +1147,8 @@ function initLab(envInfo) {
     try {
       const officer = await getSession('officer');
       const now = Date.now();
-      const etaMin = Number(document.getElementById('mtEta').value) || 45;
+      const rawEta = document.getElementById('mtEta').value;
+      const etaMin = rawEta === '' || Number.isNaN(Number(rawEta)) ? 45 : Number(rawEta);
       const spec = SEED_SPEC[mtOrg.value];
       const grpObj = spec?.groups?.find(g => g.n === mtGrp.value);
       await createRealTrip(officer, mtOrg.value, {
