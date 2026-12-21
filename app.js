@@ -220,14 +220,14 @@ async function awake(on) {
 }
 function nativeStart(t) {
   const ng = nativeGeo();
-  if (!t || !ng || !geo.native || geo.tid !== t.id) return;
+  if (!t || !ng || !geo.native || geo.tid !== t.id || document.hidden) return;
   clearTimeout(geo.re);
   const retry = () => {
-    if (!geo.native || geo.tid !== t.id || ng.isTracking?.()) return;
+    if (!geo.native || geo.tid !== t.id || ng.isTracking?.() || document.hidden) return;
     geo.re = setTimeout(() => nativeStart(getTrip()), Math.min(60000, 3000 * 2 ** Math.min(5, geo.fail++)));
   };
   fbReady.then(f => f.authSession?.()).then(s => {
-    if (!geo.native || geo.tid !== t.id) return;
+    if (!geo.native || geo.tid !== t.id || document.hidden) return;
     if (!oid || !s) return retry();
     try {
       ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s }));

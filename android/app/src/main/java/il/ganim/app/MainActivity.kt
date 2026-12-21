@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
@@ -38,7 +39,11 @@ class MainActivity : AppCompatActivity() {
         pendingStartJson = null
         if (locGranted) {
             if (queued != null) {
-                TripLocationService.start(this, queued)
+                try {
+                    TripLocationService.start(this, queued)
+                } catch (_: Exception) {
+                    pushGeoStatus("weak")
+                }
             }
         } else {
             pushGeoStatus("off")
@@ -200,7 +205,11 @@ class MainActivity : AppCompatActivity() {
                     if (missing.isNotEmpty()) {
                         permissionLauncher.launch(missing)
                     }
-                    TripLocationService.start(this@MainActivity, sessionJson)
+                    try {
+                        TripLocationService.start(this@MainActivity, sessionJson)
+                    } catch (_: Exception) {
+                        pushGeoStatus("weak")
+                    }
                 } else {
                     pendingStartJson = sessionJson
                     permissionLauncher.launch(neededPermissions())
@@ -244,7 +253,7 @@ class MainActivity : AppCompatActivity() {
                 val safeName = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "export.txt" }
                 val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
                 try {
-                    val dir = File(cacheDir, "exports").apply { mkdirs() }
+                    val dir = File(File(cacheDir, "exports"), UUID.randomUUID().toString()).apply { mkdirs() }
                     val file = File(dir, safeName)
                     file.writeText(content, Charsets.UTF_8)
                     val uri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", file)
