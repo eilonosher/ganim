@@ -3,10 +3,10 @@
   "env": "dev",
   "signedType": "release",
   "allowOnProd": false,
-  "versionName": "1.1.0-dev",
-  "versionCode": 2,
-  "builtAt": "2026-12-21T17:51:00Z",
-  "sha256": "626b2aba176bfb2cb357c2bb682aad2b820ff2f3ff59d3a9b5704d57981c8c72",
-  "url": "https://github.com/eilonosher/ganim/releases/download/android-dev-1.1.0/ganim-dev-release.apk",
+  "versionName": "1.1.1-dev",
+  "versionCode": 3,
+  "builtAt": "2026-12-21T18:34:00Z",
+  "sha256": "37444515dbdaf3b83b2b3ace3dafbb965481b655c0f3de0b2a36f58e93164a45",
+  "url": "https://github.com/eilonosher/ganim/releases/download/android-dev-1.1.1/ganim-dev-release.apk",
   "notes": "DEV build (il.ganim.app.dev), release-signed; points at ganim-app-dev.web.app. Installs alongside the production app. Hosted on GitHub Releases (Firebase Hosting on the free plan refuses APK files)."
 }

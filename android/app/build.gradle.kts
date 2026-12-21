@@ -19,8 +19,8 @@ android {
         applicationId = "il.ganim.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
 
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
         if (appEnv == "dev") {
