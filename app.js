@@ -1337,6 +1337,7 @@ function placeSheet() {
     ${head(I.home, 'גן או מעון חדש', 'אחרי הפתיחה מקבלים קוד, ושולחים אותו למנהלת. היא מוסיפה את הגננות והגנים', 'o')}
     ${inp(I.bus, '<input id="placeName" maxlength="60" placeholder="למשל: גן החצב, או מעון השקד">')}
     ${inp(I.wa, '<input id="placePhone" inputmode="tel" dir="ltr" placeholder="הוואטסאפ שלך לדיווחים: 050-1234567">')}
+    ${inp(I.phone, '<input id="placeEmergency" inputmode="tel" dir="ltr" placeholder="מספר לשיחות חירום: 050-1234567">')}
     <button class="btn" id="placeOk">${I.check}פתיחה</button>
     <div class="center"><button class="link" id="placeNo">ביטול</button></div></div>`;
   document.body.appendChild(sheet);
@@ -1348,9 +1349,11 @@ function placeSheet() {
     if (!name) return toast('מה שם הגן או המעון?');
     const ph = normPhone($('#placePhone').value);
     if ($('#placePhone').value.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
+    const emergency = normPhone($('#placeEmergency').value);
+    if ($('#placeEmergency').value.trim() && !phoneOk(emergency)) return toast('מספר החירום לא תקין');
     $('#placeOk').disabled = true;
     try {
-      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
+      const id = await fb.createOrg({ name, phone: $('#placePhone').value.trim() ? ph : '', emergency: $('#placeEmergency').value.trim() ? emergency : '', ch: '', remind: 120, groups: [], teachers: [] }, true), c = (await fb.getKeys(id)).mk;
       store.set('ktab', 'places');
       sheet.querySelector('.card').innerHTML = `<div class="grab"></div>${head(I.check, `${esc(name)} נפתח`, 'זה הקוד למנהלת. היא נרשמת באפליקציה ומקלידה אותו', 'g')}
         <p class="center"><b dir="ltr" id="placeCode" style="font-size:1.6em;letter-spacing:.08em">${fmtCode(c)}</b></p>
