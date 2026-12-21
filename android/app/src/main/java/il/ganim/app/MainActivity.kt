@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val scheme = uri.scheme?.lowercase() ?: return false
-                if (scheme in setOf("tel", "sms", "smsto", "mailto", "whatsapp", "intent")) {
+                if (scheme in setOf("tel", "sms", "smsto", "mailto", "whatsapp")) {
                     openExternal(uri)
                     return true
                 }
@@ -300,11 +300,16 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun saveFile(name: String, mime: String, content: String) {
             runIfTrustedOrigin {
-                val safeName = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "export.txt" }
-                val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+                val safeName = name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    .trimStart('.')
+                    .ifBlank { "export.txt" }
+                val allowedMimes = setOf("text/csv", "text/calendar", "text/plain", "application/json")
+                val rawMime = mime.substringBefore(';').trim().lowercase()
+                val cleanMime = if (rawMime in allowedMimes) rawMime else "text/plain"
                 try {
                     val dir = File(File(cacheDir, "exports"), UUID.randomUUID().toString()).apply { mkdirs() }
                     val file = File(dir, safeName)
+                    if (file.canonicalFile.parentFile != dir.canonicalFile) return@runIfTrustedOrigin
                     file.writeText(content, Charsets.UTF_8)
                     val uri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", file)
                     val viewIntent = Intent(Intent.ACTION_VIEW).apply {

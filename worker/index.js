@@ -10,6 +10,8 @@ const list = v => String(v || '').split(',').map(s => s.trim()).filter(Boolean);
 const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SUB_DAYS = 60;
 const RETRIES = 3;
+const MAX_ENDPOINTS_PER_UID = 20;
+const MAX_JOBS_PER_TOPIC = 200;
 let limiter;
 let jwks = { until: 0, keys: {} };
 
@@ -21,13 +23,15 @@ async function publicKeys() {
   const r = await fetch(JWKS);
   if (!r.ok) throw new Error('jwks ' + r.status);
   const age = Number(/max-age=(\d+)/.exec(r.headers.get('cache-control') || '')?.[1] || 3600);
-  const keys = Object.fromEntries(((await r.json()).keys || []).map(k => [k.kid, k]));
+  const keys = Object.assign(Object.create(null), Object.fromEntries(((await r.json()).keys || []).map(k => [k.kid, k])));
   jwks = { until: Date.now() + Math.min(age, 6 * 3600) * 1000, keys };
   return keys;
 }
 
 export async function verifyToken(t, env) {
-  const [h, p, s = ''] = String(t).split('.');
+  const parts = String(t).split('.');
+  if (parts.length !== 3) return null;
+  const [h, p, s = ''] = parts;
   if (!h || !p) return null;
   let head, pay;
   try { head = part(h); pay = part(p); } catch { return null; }
@@ -36,8 +40,9 @@ export async function verifyToken(t, env) {
   if (!(pay.exp > now) || !(pay.iat <= now + 300) || typeof pay.sub !== 'string' || !pay.sub || pay.sub.length > 128) return null;
   const emu = env.RELAY_EMULATOR === '1' && env.FIRESTORE_ORIGIN && !env.FIRESTORE_ORIGIN.includes('googleapis.com');
   if (!emu) {
-    if (head.alg !== 'RS256') return null;
-    const jwk = (await publicKeys())[head.kid];
+    if (head.alg !== 'RS256' || typeof head.kid !== 'string' || !head.kid) return null;
+    const keys = await publicKeys();
+    const jwk = Object.prototype.hasOwnProperty.call(keys, head.kid) ? keys[head.kid] : null;
     if (!jwk) return null;
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, bytes(s), new TextEncoder().encode(h + '.' + p))) return null;
@@ -76,7 +81,13 @@ async function orgForTopic(cands, ctx, env) {
   return null;
 }
 
-const hub = env => env.HUB.get(env.HUB.idFromName('hub'));
+// keep the legacy 'hub' DO for the first configured project so existing subs/alarms are not stranded on cutover,
+// while isolating every additional project (e.g. PROD vs DEV) in its own Durable Object
+const hub = (env, project) => {
+  const legacy = list(env.ALLOWED_PROJECTS)[0];
+  const name = !project || project === legacy ? 'hub' : `hub:${project}`;
+  return env.HUB.get(env.HUB.idFromName(name));
+};
 
 export default {
   async fetch(request, env) {
@@ -108,7 +119,7 @@ export default {
         isMember: async () => false,
         forward: async p => {
           if ((p.op === 'sub' || p.op === 'unsub') && !isPushSubscription(p.sub, list(env.PUSH_TEST_HOSTS))) return 400;
-          return hub(env).op(p, Date.now());
+          return hub(env, p.project).op(p, Date.now());
         },
       });
     } catch {
@@ -132,13 +143,19 @@ export class Hub extends DurableObject {
     if (p.op === 'sub') {
       // the device's full topic list replaces the old one, so a topic it stopped following is dropped
       this.sql.exec('DELETE FROM subs WHERE endpoint = ?', p.sub.endpoint);
-      for (const t of p.topics) this.sql.exec('INSERT INTO subs (endpoint, topic, p256dh, auth, uid, at) VALUES (?, ?, ?, ?, ?, ?)', p.sub.endpoint, t, p.sub.keys.p256dh, p.sub.keys.auth, p.uid || '', now);
+      const uid = p.uid || '';
+      for (const t of p.topics) this.sql.exec('INSERT INTO subs (endpoint, topic, p256dh, auth, uid, at) VALUES (?, ?, ?, ?, ?, ?)', p.sub.endpoint, t, p.sub.keys.p256dh, p.sub.keys.auth, uid, now);
       this.sql.exec('DELETE FROM subs WHERE at < ?', now - SUB_DAYS * 86400000);
+      if (uid) {
+        const eps = this.sql.exec('SELECT endpoint, MAX(at) AS last_at FROM subs WHERE uid = ? GROUP BY endpoint ORDER BY last_at DESC', uid).toArray();
+        for (const old of eps.slice(MAX_ENDPOINTS_PER_UID)) this.sql.exec('DELETE FROM subs WHERE uid = ? AND endpoint = ?', uid, old.endpoint);
+      }
       return 200;
     }
     if (p.op === 'unsub') {
-      if (p.topics.length) for (const t of p.topics) this.sql.exec('DELETE FROM subs WHERE endpoint = ? AND topic = ?', p.sub.endpoint, t);
-      else this.sql.exec('DELETE FROM subs WHERE endpoint = ?', p.sub.endpoint);
+      const uid = p.uid || '';
+      if (p.topics.length) for (const t of p.topics) this.sql.exec('DELETE FROM subs WHERE endpoint = ? AND topic = ? AND uid = ?', p.sub.endpoint, t, uid);
+      else this.sql.exec('DELETE FROM subs WHERE endpoint = ? AND uid = ?', p.sub.endpoint, uid);
       return 200;
     }
     if (p.op === 'del') {
@@ -149,6 +166,11 @@ export class Hub extends DurableObject {
     const { delay, ...msg } = p.msg;
     const due = delay ? Number(delay) * 1000 : 0;
     if (p.sid && due > now + 5000) {
+      const exists = this.sql.exec('SELECT 1 FROM jobs WHERE topic = ? AND sid = ?', p.topic, p.sid).toArray().length > 0;
+      if (!exists) {
+        const cnt = this.sql.exec('SELECT COUNT(*) AS c FROM jobs WHERE topic = ?', p.topic).one().c;
+        if (cnt >= MAX_JOBS_PER_TOPIC) return 422;
+      }
       this.sql.exec('INSERT OR REPLACE INTO jobs (topic, sid, due, msg, tries) VALUES (?, ?, ?, ?, 0)', p.topic, p.sid, due, JSON.stringify(msg));
       await this.arm();
       return 200;

@@ -34,7 +34,8 @@ function parseRequest(method, path, body, nowMs, clickHosts) {
   if (method === 'DELETE') {
     const parts = String(path || '').split('/').filter(Boolean);
     if (parts.length !== 2) return { error: 'bad_path' };
-    const [topic, sid] = parts.map(p => decodeURIComponent(p));
+    let topic, sid;
+    try { [topic, sid] = parts.map(p => decodeURIComponent(p)); } catch { return { error: 'bad_path' }; }
     if (!SAFE.test(topic) || topic.length > 80 || !SAFE.test(sid) || sid.length > 64) return { error: 'bad_ids' };
     return { op: 'del', topic, sid };
   }
@@ -47,8 +48,10 @@ function parseRequest(method, path, body, nowMs, clickHosts) {
   const msg = { topic, title: str(b.title, 120), message: str(b.message, 1000) || ' ', priority: 5, tags: ['warning'] };
   if (sid) msg.sequence_id = sid;
   if (b.click) {
+    const rawClick = String(b.click);
+    if (rawClick.length > 1024) return { error: 'bad_click' };
     let u;
-    try { u = new URL(String(b.click)); } catch { return { error: 'bad_click' }; }
+    try { u = new URL(rawClick); } catch { return { error: 'bad_click' }; }
     if (u.protocol !== 'https:' || !clickHosts.includes(u.hostname)) return { error: 'bad_click' };
     msg.click = u.toString();
   }
@@ -75,6 +78,9 @@ function cors(origin, allowedOrigins) {
 function makeLimiter(max = 120, windowMs = 10 * 60000) {
   const hits = new Map();
   return (uid, now = Date.now()) => {
+    if (hits.size > 5000) {
+      for (const [k, v] of hits) if (!v.some(t => now - t < windowMs)) hits.delete(k);
+    }
     const list = (hits.get(uid) || []).filter(t => now - t < windowMs);
     if (list.length >= max) { hits.set(uid, list); return false; }
     list.push(now);
@@ -96,6 +102,7 @@ async function handle(req, deps) {
   const ctx = { token, uid, project: who?.project, oid: req.oid || '' };
   const p = parseRequest(req.method, req.path, req.body, deps.now ? deps.now() : Date.now(), deps.clickHosts);
   if (p.error) return { status: 400, headers, body: p.error };
+  if (!deps.allow(uid)) return { status: 429, headers, body: 'rate' };
   const allowedOrgs = [];
   for (const topic of p.topics || [p.topic]) {
     if (allowedOrgs.some(nt => topic.startsWith(nt) && topicCandidates(topic).includes(nt))) continue;
@@ -106,11 +113,11 @@ async function handle(req, deps) {
     if (!ok) return { status: 403, headers, body: 'member' };
     allowedOrgs.push(org.nt);
   }
-  if (!deps.allow(uid)) return { status: 429, headers, body: 'rate' };
-  const st = await deps.forward({ ...p, uid }).catch(() => 0);
+  const st = await deps.forward({ ...p, uid, ...(ctx.project ? { project: ctx.project } : {}) }).catch(() => 0);
   if (st >= 200 && st < 300) return { status: 200, headers, body: 'ok' };
   if (st === 404 && p.op === 'del') return { status: 200, headers, body: 'gone' };
   if (st === 400) return { status: 400, headers, body: 'bad_sub' };
+  if (st === 422) return { status: 422, headers, body: 'jobs_limit' };
   if (st === 429) return { status: 429, headers, body: 'upstream_rate' };
   return { status: 502, headers, body: 'upstream' };
 }

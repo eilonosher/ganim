@@ -84,3 +84,26 @@ test('the tenant prefix is found from the topic for every role', () => {
   for (const s of ['m', 'o', 'g1abc9z']) assert.ok(topicCandidates(NT + s).includes(NT), s);
   assert.equal(parseRequest('DELETE', '/a/b/c', null, NOW, []).error, 'bad_path');
 });
+
+test('security hardening: malformed DELETE encoding returns 400, oversized click rejected, rate limit runs before org lookup, project forwarded', async () => {
+  sent.length = 0;
+  assert.equal(parseRequest('DELETE', '/%E0%A4%A/sg1', null, NOW, []).error, 'bad_path');
+  assert.equal((await handle({ method: 'DELETE', path: '/%E0%A4%A/sg1', origin: '', authorization: 'Bearer tMgr' }, deps())).status, 400);
+
+  const hugeClick = 'https://ganim-app-dev.web.app/' + 'a'.repeat(1100);
+  assert.equal((await handle(post('tMgr', msg(NT + 'm', { click: hugeClick })), deps())).status, 400);
+
+  let orgLookups = 0;
+  const r429 = await handle(post('tMgr', msg(NT + 'm')), deps({
+    allow: () => false,
+    orgForTopic: async () => { orgLookups++; return ORG; },
+  }));
+  assert.equal(r429.status, 429);
+  assert.equal(orgLookups, 0, 'rate limiter must block before Firestore orgForTopic queries');
+
+  const rProj = await handle(post('tMgr', msg(NT + 'm')), deps({
+    verifyToken: async () => ({ uid: 'mgr', project: 'eilontomerrest' }),
+  }));
+  assert.equal(rProj.status, 200);
+  assert.equal(sent.at(-1).project, 'eilontomerrest', 'project is forwarded to isolate DEV and PROD hubs');
+});
