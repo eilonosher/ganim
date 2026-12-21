@@ -1157,23 +1157,24 @@ function attScreen() {
       for (const k of r.kids || []) all[k.id] = 'in';
       commitMarks(all);
     };
-    const saveRoster = async nextKids => {
+    const saveRoster = async (targetGrp, nextKids) => {
       if (saving) return;
       saving = true;
       try {
-        const doc = { grp: cleanName(grp), kids: nextKids, at: Date.now(), by: attActor(), uid: fb.user().uid };
-        rosters = upsertLocal(rosters, { id: grpKey(grp), ...doc }); LS.set('rosters:' + oid, rosters);
-        await fb.putRoster(oid, grpKey(grp), doc);
-        const existingAtt = getAtt(grp);
-        if (existingAtt) await saveAttDoc(grp, doc, existingAtt.marks || {});
+        const doc = { grp: cleanName(targetGrp), kids: nextKids, at: Date.now(), by: attActor(), uid: fb.user().uid };
+        rosters = upsertLocal(rosters, { id: grpKey(targetGrp), ...doc }); LS.set('rosters:' + oid, rosters);
+        await fb.putRoster(oid, grpKey(targetGrp), doc);
+        const existingAtt = getAtt(targetGrp);
+        if (existingAtt) await saveAttDoc(targetGrp, doc, existingAtt.marks || {});
         draw();
       } catch { toast('לא נשמר. לבדוק את החיבור'); }
       finally { saving = false; }
     };
     const addKids = (text = $('#kidName')?.value || '') => {
+      const targetGrp = grp;
       const names = text.split(/[\r\n,;]/).map(cleanName).filter(Boolean);
       if (!names.length) return toast('כותבים שם של ילד או ילדה');
-      const r = getRoster(grp), next = [...(r.kids || [])];
+      const r = getRoster(targetGrp), next = [...(r.kids || [])];
       let added = 0;
       for (const n of names) {
         if (next.length >= 100) break;
@@ -1183,7 +1184,7 @@ function attScreen() {
       kidDraft = '';
       if ($('#kidName')) $('#kidName').value = '';
       if (!added) return toast('השם כבר נמצא ברשימה');
-      saveRoster(next);
+      saveRoster(targetGrp, next);
     };
     if ($('#kidAdd')) $('#kidAdd').onclick = () => { addKids(); $('#kidName')?.focus(); };
     if ($('#kidName')) {
@@ -1192,9 +1193,9 @@ function attScreen() {
       $('#kidName').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addKids(t); } });
     }
     app.querySelectorAll('[data-rmkid]').forEach(b => b.onclick = async () => {
-      const r = getRoster(grp), k = (r.kids || []).find(x => x.id === b.dataset.rmkid);
+      const targetGrp = grp, r = getRoster(targetGrp), k = (r.kids || []).find(x => x.id === b.dataset.rmkid);
       if (!k || !await ask({ title: `להסיר את ${esc(k.n)} מהרשימה?`, ok: 'הסרה', danger: true })) return;
-      saveRoster((r.kids || []).filter(x => x.id !== k.id));
+      saveRoster(targetGrp, (getRoster(targetGrp).kids || []).filter(x => x.id !== k.id));
     });
     scrollTo(0, y);
   };
