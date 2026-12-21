@@ -287,10 +287,17 @@ export function getRelayUrl() {
   assertDevOnly();
   const env = resolveEnv();
   let override = '';
-  try {
-    const q = new URLSearchParams(location.search).get('relay') || '';
-    if (q && /^https?:\/\//i.test(q)) override = q;
-  } catch { /* ignore */ }
+  if (env.name === 'emulator') {
+    try {
+      const q = new URLSearchParams(location.search).get('relay') || '';
+      if (q) {
+        const u = new URL(q);
+        if ((u.protocol === 'http:' || u.protocol === 'https:') && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) {
+          override = u.href;
+        }
+      }
+    } catch { /* ignore */ }
+  }
   const base = override || env.ntfyRelay || '';
   if (!base) return '';
   return base.endsWith('/') ? base : base + '/';
