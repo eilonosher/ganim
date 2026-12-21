@@ -133,9 +133,9 @@ function attStats(roster, att) {
   const total = kids.length, unmarked = Math.max(0, total - present - absent);
   return { kids, marks, present, absent, unmarked, total, done: total > 0 && unmarked === 0, by: att?.by || '', at: att?.at || 0 };
 }
-async function saveAttDoc(grp, roster, marks) {
+async function saveAttDoc(grp, roster, marks, day = dayKey()) {
   if (!fb?.user() || !oid) return null;
-  const day = dayKey(), st = attStats(roster, { marks });
+  const st = attStats(roster, { marks });
   const doc = { day, grp: cleanName(grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: attActor(), at: Date.now(), uid: fb.user().uid };
   await fb.putAttendance(oid, attId(day, grp), doc);
   return doc;
@@ -1143,11 +1143,12 @@ function attScreen() {
     app.querySelectorAll('[data-ag]').forEach(b => b.onclick = () => { grp = b.dataset.ag; attGrp = grp; if (isT) store.set('grp', grp); draw(); });
     if ($('#toggleEditKids')) $('#toggleEditKids').onclick = () => { editKids = !editKids; draw(); };
     const commitMarks = async nextMarks => {
-      const r = getRoster(grp), st2 = attStats(r, { marks: nextMarks });
-      const optimistic = { id: attId(today, grp), day: today, grp: cleanName(grp), marks: st2.marks, present: st2.present, absent: st2.absent, total: st2.total, done: st2.done, by: attActor(), at: Date.now() };
+      if (dayKey() !== today) return render('att');
+      const targetGrp = grp, r = getRoster(targetGrp), st2 = attStats(r, { marks: nextMarks });
+      const optimistic = { id: attId(today, targetGrp), day: today, grp: cleanName(targetGrp), marks: st2.marks, present: st2.present, absent: st2.absent, total: st2.total, done: st2.done, by: attActor(), at: Date.now() };
       atts = upsertLocal(atts, optimistic); LS.set('att:' + oid + ':' + today, atts);
       draw();
-      try { await saveAttDoc(grp, r, st2.marks); } catch { toast('לא נשמר. לבדוק את החיבור'); }
+      try { await saveAttDoc(targetGrp, r, st2.marks, today); } catch { toast('לא נשמר. לבדוק את החיבור'); }
     };
     app.querySelectorAll('[data-kid]').forEach(b => b.onclick = () => {
       const r = getRoster(grp), cur = attStats(r, getAtt(grp)).marks;
@@ -1166,7 +1167,7 @@ function attScreen() {
         rosters = upsertLocal(rosters, { id: grpKey(targetGrp), ...doc }); LS.set('rosters:' + oid, rosters);
         await fb.putRoster(oid, grpKey(targetGrp), doc);
         const existingAtt = getAtt(targetGrp);
-        if (existingAtt) await saveAttDoc(targetGrp, doc, existingAtt.marks || {});
+        if (existingAtt && dayKey() === today) await saveAttDoc(targetGrp, doc, existingAtt.marks || {}, today);
         draw();
       } catch { toast('לא נשמר. לבדוק את החיבור'); }
       finally { saving = false; }
