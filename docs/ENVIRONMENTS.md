@@ -52,9 +52,9 @@ npm run bootstrap:dev                     # הרצה בפועל
    npm run seed:dev
    npm run reset:dev
 
-   # מול DEV בענן (לעולם לא עובד מול PROD)
-   GOOGLE_TOKEN="$(gcloud auth print-access-token)" \
-   DEV_FIREBASE_API_KEY="<web-api-key-of-eilontomerrest>" \
+   # מול DEV בענן (לעולם לא עובד מול PROD; חובה להגדיר DEV_FIREBASE_API_KEY — אין ברירת מחדל בקוד)
+   export DEV_FIREBASE_API_KEY="<web-api-key-of-eilontomerrest>"
+   export GOOGLE_TOKEN="$(gcloud auth print-access-token)"
    node scripts/seed-dev.js --target=dev --reset --confirm
    ```
 3. הרצת בדיקת קבלה מרובת מכשירים (קב"ט + מנהלת + 2 גננות + התראות ntfy + אמולטור אנדרואיד אופציונלי):
