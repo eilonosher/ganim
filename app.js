@@ -207,8 +207,9 @@ async function awake(on) {
     if (!on) { const l = geo.lock; geo.lock = null; await l?.release(); return; }
     if (DEMO || !navigator.wakeLock || document.hidden || geo.lock) return;
     geo.lock = await navigator.wakeLock.request('screen');
-    geo.lock.addEventListener('release', () => { geo.lock = null; });
+    geo.lock.addEventListener('release', () => { geo.lock = null; geoPaint(); });
   } catch { geo.lock = null; }
+  geoPaint();
 }
 function geoStart(t) {
   if (!t || geo.tid === t.id) return geoPaint();
@@ -256,7 +257,9 @@ const GEO_TXT = {
 function geoPaint() {
   const el = $('#geo');
   if (!el || !geo.st) return;
-  const [b, sub] = GEO_TXT[geo.st];
+  let [b, sub] = GEO_TXT[geo.st];
+  // without a wake lock the phone may turn the screen off by itself
+  if (geo.st === 'on' && !geo.lock && !DEMO) sub = 'חשוב: לא לכבות את המסך ולא לסגור את האפליקציה עד שחוזרים';
   el.className = 'geo ' + geo.st;
   el.innerHTML = `<span class="gpin">${I.pin}</span><div><b>${b}</b><span>${sub}</span></div>${geo.st === 'off' ? '<button type="button" class="link" id="geoAgain">לנסות שוב</button>' : ''}`;
   quiet(el);
