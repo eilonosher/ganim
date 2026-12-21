@@ -133,7 +133,7 @@ test('seed-dev seeds fake council, logo, officer, manager, rosters, attendance, 
   assert.deepEqual(markKeys, kids.map(k => k.id).sort());
 });
 
-test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and disables unpublished APK', async () => {
+test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and disables an unpublished APK and links the published release APK', async () => {
   const port = 6850 + Math.floor(Math.random() * 100);
   const baseUrl = `http://127.0.0.1:${port}`;
   const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', ROOT], { stdio: 'ignore' });
@@ -145,15 +145,26 @@ test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and dis
     }
     browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
     const ctx = await browser.newContext({ ...devices['Pixel 5'], serviceWorkers: 'block' });
+    const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'apk', 'dev-apk.json'), 'utf8'));
+    let manifest = { ...real, available: false };
+    await ctx.route(/\/apk\/dev-apk\.json/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifest) }));
     const page = await ctx.newPage();
     await page.goto(`${baseUrl}/install.html`);
     await page.waitForFunction(() => document.getElementById('downloadBtn').textContent.includes('עדיין לא פורסם'));
+    assert.equal(await page.getAttribute('#downloadBtn', 'href'), null);
 
     assert.ok((await page.textContent('#devicePill')).includes('Android'));
     assert.ok((await page.textContent('#envBanner')).includes('DEV'));
     assert.equal(await page.getAttribute('#downloadBtn', 'aria-disabled'), 'true');
     assert.ok((await page.textContent('#androidSteps')).includes('Samsung'));
     assert.ok((await page.textContent('#androidSteps')).includes('Xiaomi'));
+
+    manifest = real;
+    await page.reload();
+    await page.waitForFunction(() => !document.getElementById('downloadBtn').hasAttribute('aria-disabled'));
+    assert.equal(real.signedType, 'release');
+    assert.equal(await page.getAttribute('#downloadBtn', 'href'), real.url);
+    assert.match(real.url, /^https:\/\/github\.com\/eilonosher\/ganim\/releases\/download\//);
     await ctx.close();
   } finally {
     await browser?.close();
