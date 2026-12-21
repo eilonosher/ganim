@@ -218,6 +218,25 @@ async function awake(on) {
   } catch { geo.lock = null; }
   geoPaint();
 }
+function nativeStart(t) {
+  const ng = nativeGeo();
+  if (!t || !ng || !geo.native || geo.tid !== t.id) return;
+  clearTimeout(geo.re);
+  const retry = () => {
+    if (!geo.native || geo.tid !== t.id || ng.isTracking?.()) return;
+    geo.re = setTimeout(() => nativeStart(getTrip()), Math.min(60000, 3000 * 2 ** Math.min(5, geo.fail++)));
+  };
+  fbReady.then(f => f.authSession?.()).then(s => {
+    if (!geo.native || geo.tid !== t.id) return;
+    if (!oid || !s) return retry();
+    try {
+      ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s }));
+      geo.fail = 0;
+      const st = ng.getStatus?.();
+      if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+    } catch { geo.st = 'none'; geoPaint(); }
+  }, retry);
+}
 function geoStart(t) {
   if (!t || geo.tid === t.id) return geoPaint();
   geoStop();
@@ -225,14 +244,7 @@ function geoStart(t) {
   if (ng) {
     Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: true });
     geoPaint();
-    fbReady.then(f => f.authSession?.()).then(s => {
-      if (!geo.native || geo.tid !== t.id || !oid || !s) return;
-      try {
-        ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s }));
-        const st = ng.getStatus?.();
-        if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
-      } catch { geo.st = 'none'; geoPaint(); }
-    }).catch(() => {});
+    nativeStart(t);
     return;
   }
   Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: false });
@@ -359,7 +371,11 @@ async function finishJoin() {
     }
   }
 }
-window.addEventListener('online', () => { fbFlush(); if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render()); });
+window.addEventListener('online', () => {
+  fbFlush();
+  if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render());
+  if (geo.native && geo.tid && !nativeGeo()?.isTracking?.()) nativeStart(getTrip());
+});
 
 const remindAt = t => t.eta || t.start + (cfg?.remind || 120) * 60000;
 function icsFile(t) {
@@ -1920,7 +1936,8 @@ document.addEventListener('visibilitychange', () => {
     fbFlush(); flushAlerts();
     if (geo.tid) {
       if (geo.native) {
-        fbReady.then(f => f.authSession?.()).then(s => { if (s && geo.native && geo.tid) try { nativeGeo()?.updateAuth?.(JSON.stringify(s)); } catch {} }).catch(() => {});
+        if (!nativeGeo()?.isTracking?.()) nativeStart(getTrip());
+        else fbReady.then(f => f.authSession?.()).then(s => { if (s && geo.native && geo.tid) try { nativeGeo()?.updateAuth?.(JSON.stringify(s)); } catch {} }).catch(() => {});
       } else { awake(true); geoSend(true); }
     }
   }
