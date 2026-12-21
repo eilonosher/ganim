@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const { chromium } = require('playwright-core');
 
 const ROOT = path.join(__dirname, '..');
-const PORT = 6600 + Math.floor(Math.random() * 300);
+const PORT = 7300 + Math.floor(Math.random() * 300);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
 const sleep = ms => new Promise(r => setTimeout(r, ms));

@@ -221,7 +221,10 @@ function saveAttDoc(grp, roster, patch, day = dayKey()) {
   });
   const p = (attQ.get(aid) || Promise.resolve()).then(run, run);
   attQ.set(aid, p);
-  return p;
+  return p.then(doc => {
+    if (doc?.done) cancelAttendance(grp, day);
+    return doc;
+  });
 }
 function clearAttCache(id) {
   if (!id) return;
