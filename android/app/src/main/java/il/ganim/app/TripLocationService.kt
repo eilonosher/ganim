@@ -106,6 +106,9 @@ class TripLocationService : Service() {
     private var lastTokenRefreshMs: Long = 0L
 
     @Volatile
+    private var lastStatusCheckMs: Long = 0L
+
+    @Volatile
     private var failCount: Int = 0
 
     @Volatile
@@ -208,6 +211,7 @@ class TripLocationService : Service() {
             latestFix = null
             lastSentFix = null
             lastSentAtMs = 0L
+            lastStatusCheckMs = System.currentTimeMillis()
             deadman.reset()
         }
         lastTokenRefreshMs = System.currentTimeMillis()
@@ -298,11 +302,24 @@ class TripLocationService : Service() {
                 lastTokenRefreshMs = now
             }
         }
+        val active = session ?: return
         if (latestFix == null) {
             emitStatus("weak")
+            checkRemoteTripIfStalled(active, now)
             return
         }
         maybeSend(force = false)
+        checkRemoteTripIfStalled(session ?: return, now)
+    }
+
+    private fun checkRemoteTripIfStalled(s: TripSession, now: Long) {
+        if (now - lastSentAtMs < LocationThrottle.DEFAULT_INTERVAL_MS) return
+        if (now - lastStatusCheckMs < LocationThrottle.DEFAULT_INTERVAL_MS) return
+        lastStatusCheckMs = now
+        when (client.checkTripStatus(s)) {
+            TripRemoteStatus.ENDED, TripRemoteStatus.FORBIDDEN -> stopCleanly(dropLoc = true)
+            else -> {}
+        }
     }
 
     private fun maybeSend(force: Boolean) {
