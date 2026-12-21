@@ -131,6 +131,8 @@ function watch() {
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
     // the security officer's number reaches the manager's settings by itself
     if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
+    if (screen === 'setup' && $('#emergency')?.disabled) $('#emergency').value = telShow(o.emergency || '');
+    if (screen === 'trip' && $('#emergencySlot')) $('#emergencySlot').innerHTML = emergencyButton();
     // a manager's change shows on the teachers' phones by itself; never while someone is typing
     if (document.activeElement?.matches?.('input, textarea')) return;
     if (screen === 'dash') dashScreen.draw?.();
@@ -1013,6 +1015,7 @@ const dests = () => (LS.get('dests') || []).filter(d => typeof d === 'string' &&
 const MAX_COUNT = 300;
 // '' -> 0, anything that is not a whole number -> NaN
 const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v) ? +v : NaN; };
+const emergencyButton = () => phoneOk(normPhone(cfg?.emergency)) ? `<a class="btn emergency" id="emergencyCall" href="tel:+${esc(normPhone(cfg.emergency))}">${I.phone}<span><b>שיחת חירום</b><small>חיוג מיידי למספר שהקב"ט הגדיר</small></span></a>` : '';
 
 function tripScreen() {
   const t = getTrip();
@@ -1025,7 +1028,7 @@ function tripScreen() {
         <div class="times"><div><span>יצאתם</span><b>${when(t.start)}</b></div><div><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span><b>${when(remindAt(t), t.start)}</b></div><div><span>בחוץ כבר</span><b class="timer" id="timer">${clock(Date.now() - t.start)}</b></div></div>
         <div id="late"></div>`)}
       <section class="geo wait" id="geo" role="status"></section>
-      ${phoneOk(normPhone(cfg?.emergency)) ? `<a class="btn emergency" id="emergencyCall" href="tel:+${esc(normPhone(cfg.emergency))}">${I.phone}<span><b>שיחת חירום</b><small>חיוג מיידי למספר שהקב"ט הגדיר</small></span></a>` : ''}
+      <div id="emergencySlot">${emergencyButton()}</div>
       <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
       <div class="foot">
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
