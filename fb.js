@@ -163,6 +163,10 @@ export const mergeAttendance = (oid, aid, gid, fn) => F.runTransaction(db, async
   return next;
 });
 export const watchAttendance = (oid, day, cb, err) => F.onSnapshot(F.query(F.collection(db, 'orgs', oid, 'attendance'), F.where('day', '==', day)), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
+// manual GPS alert pings (audit + in-app delivery)
+export const putPing = (oid, pid, p) => F.setDoc(d(oid, 'pings', pid), p);
+export const watchPings = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'pings'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
+export const watchPing = (oid, pid, cb, err) => F.onSnapshot(d(oid, 'pings', pid), s => cb(s.exists() ? { id: s.id, ...s.data() } : null), err);
 export async function monthTrips(oid, month) {
   const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month)));
   return s.docs.map(x => ({ id: x.id, ...x.data() }));

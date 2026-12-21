@@ -355,6 +355,12 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .lpop b{font-size:16px}.lpop small{color:var(--muted);font-size:13px}
 .lpop .t{font-weight:600;color:var(--warn)}.lpop .t.late{color:var(--bad)}.lpop .t.old{color:#6b7280}
 .lpop .link{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:0;font-size:14px}
+.lpop-acts{display:grid;gap:6px;margin-top:8px}
+.lpop-ping{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:36px;padding:6px 10px;border:0;border-radius:10px;background:var(--bad);color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+.lpop-ping[data-ping=manager]{background:var(--brand)}
+.lpop-ping:disabled{opacity:.55;cursor:not-allowed}
+.lpop-ping svg{width:15px;height:15px;flex:none}
+.lpop-audit{display:block;font-size:12px;color:var(--muted);margin-top:4px}
 .lfit{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:8px;padding:7px 10px;background:#fff;color:var(--brand-ink);box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
 .mlgd{margin-top:8px}.mdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--warn);vertical-align:-1px}.mdot.late{background:var(--bad)}.mdot.old{background:#6b7280}
 .lmap.dense .lmk:not(.late):not(.old) .lt{display:none}.lmap.dense .lmk:not(.late):not(.old){padding:3px}
@@ -414,3 +420,29 @@ button.rr.att-mgr:active{background:var(--field)}
 .btn.sec.danger-txt{color:var(--bad);border-color:var(--bad-line);background:var(--bad-soft)}
 .btn.sec.danger-txt svg{color:var(--bad)}
 @media (max-width:360px){.tabs button{font-size:11.5px;padding:0 2px}}
+
+/* modular escalation policies in settings */
+.pol-list{display:grid;gap:10px}
+.pol{border:1px solid var(--line);border-radius:var(--rs);padding:12px;background:#fafbfc}
+.pol.off{opacity:.65}
+.pol-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pol-hd b{font-size:15px;font-weight:700;display:block}
+.pol-hd small{font-size:13px;color:var(--muted);display:block;margin-top:2px}
+.pol-tog{display:inline-flex;align-items:center;gap:6px;flex:none;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink)}
+.pol-tog input{width:20px;height:20px;margin:0;accent-color:var(--brand);cursor:pointer;flex:none}
+.pol-param{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);flex-wrap:wrap}
+.pol-param label{font-size:13.5px;font-weight:600;color:var(--muted)}
+.pol-param input{width:auto;max-width:110px;padding:6px 10px;border:1.5px solid #d1d5db;border-radius:10px;background:#fff;font-size:15px;font-weight:600;text-align:center}
+.pol-steps{display:grid;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.pol-step{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;min-width:0}
+.pol-step .p-idx{font-size:12px;font-weight:700;color:var(--muted);min-width:18px}
+.pol-step select{border:1.5px solid #d1d5db;border-radius:8px;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--ink);padding:5px 8px;max-width:100%}
+.pol-step .p-after{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
+.pol-step .p-after input{width:58px;padding:5px 6px;border:1.5px solid #d1d5db;border-radius:8px;background:#fff;font-size:14px;font-weight:600;text-align:center}
+.pol-step .p-chs{display:inline-flex;gap:4px;flex-wrap:wrap}
+.pol-step .p-ch{min-height:30px;border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:3px 9px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer}
+.pol-step .p-ch.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-ink)}
+.pol-step .p-rm{width:28px;height:28px;border:0;border-radius:50%;background:var(--field);color:var(--muted);display:grid;place-items:center;cursor:pointer;margin-inline-start:auto;flex:none}
+.pol-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
+.pol-add{border:1px dashed #c7d2fe;background:var(--brand-soft);color:var(--brand-ink);border-radius:10px;padding:6px 10px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.pol-reset{margin-top:10px;display:flex;justify-content:flex-end}

@@ -107,6 +107,7 @@ const RECHECK = 15000;
 let fb = null;
 const fbReady = import(DEMO ? './fb-demo.js' : './fb.js').then(async m => { await m.init(); fb = m; return m; });
 fbReady.catch(() => {});
+const POL = globalThis.GanimPolicies;
 let oid = store.get('oid') || '';
 const role = () => store.get('role') || '';
 const setRole = r => r ? store.set('role', r) : store.del('role');
@@ -187,7 +188,7 @@ async function processLogoFile(file) {
     URL.revokeObjectURL(blobUrl);
   }
 }
-const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', emergency: o.emergency || '', mph: o.mph || '', kabat: !!o.owner, logo: isSafeLogo(o.logo) ? o.logo : '', ch: o.ch || '', remind: o.remind || 120, t: o.nt || '', u: o.u || 0 } : null;
+const toCfg = o => o ? { gan: o.name || '', g: Array.isArray(o.groups) ? o.groups : [], teachers: Array.isArray(o.teachers) ? o.teachers : [], phone: o.phone || '', emergency: o.emergency || '', mph: o.mph || '', kabat: !!o.owner, logo: isSafeLogo(o.logo) ? o.logo : '', ch: o.ch || '', remind: o.remind || 120, alerts: POL.normalizePolicies(o.alerts), t: o.nt || '', u: o.u || 0 } : null;
 let org = oid ? LS.get('org:' + oid) : null;
 let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
@@ -248,6 +249,7 @@ function watch() {
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
     // council logo updates reach every open screen immediately without disturbing inputs or timers
     syncLogo(cfg.logo);
+    if (role() === 'teacher' || role() === 'manager') armAttendance(orgForPolicies());
     // the security officer's number reaches the manager's settings by itself
     if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
     if (screen === 'setup' && $('#emergency')?.disabled) $('#emergency').value = telShow(o.emergency || '');
@@ -299,7 +301,7 @@ async function fbFlush() {
 // ---------- where a group on a trip is: the teacher's phone sends it while the app is open, the boards show it on a map ----------
 // A web app gets the place only while it is on the screen, so the screen is kept on during a trip; a locked phone leaves its last place, greyed.
 const GEO_EVERY = DEMO ? 3000 : 60000;
-const geo = { tid: null, off: null, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null };
+const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null };
 const metres = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
 // the live demo walks the group away from its place instead of asking the phone
 const demoGeo = () => ({
@@ -322,7 +324,7 @@ function geoSend(force) {
   // the trip itself may not be in the database yet (weak signal): try again soon, then less often
   const again = () => { if (geo.tid !== t.id) return; geo.sent = 0; clearTimeout(geo.re); geo.re = setTimeout(() => geoSend(true), Math.min(60000, 3000 * 2 ** geo.fail++)); };
   if ((LS.get('fbq') || []).some(q => q.tid === t.id && q.op === 'put')) return again();
-  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: Math.min(now, geo.last.t), uid: fb.user().uid }).then(() => { geo.fail = 0; }, again);
+  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: Math.min(now, geo.last.t), uid: fb.user().uid }).then(() => { geo.fail = 0; rearmStaleGps(t, Math.min(now, geo.last.t), now); }, again);
 }
 async function awake(on) {
   try {
@@ -357,6 +359,19 @@ function geoStart(t) {
     const id = src.watchPosition(fix, miss, opts);
     geo.off = () => src.clearWatch(id);
   } catch { geo.st = 'none'; }
+  // listen for manual GPS pings from the officer/manager while the trip is out
+  if (fb?.watchPing && oid) {
+    const seenKey = `pingSeen:${oid}:${t.id}`;
+    geo.pingSeen = +(LS.get(seenKey) || 0);
+    geo.pingOff = fb.watchPing(oid, `${t.id}_teacher`, p => {
+      if (!p || !p.at || p.at <= geo.pingSeen) return;
+      geo.pingSeen = p.at;
+      LS.set(seenKey, p.at);
+      toast(`התראה מ${p.by}: נא לחדש עדכון GPS`);
+      showBrowserNotif('התראה מהקב"ט — נא לפתוח את האפליקציה', 'הקב"ט ביקש לחדש שידור GPS — נא לפתוח את האפליקציה כעת', `ping-${t.id}`);
+      geo.ask?.();
+    }, () => {});
+  }
   geo.hb = setInterval(() => geoSend(false), DEMO ? 1500 : 20000);
   awake(true);
   geoPaint();
@@ -364,8 +379,8 @@ function geoStart(t) {
 // drop: the trip ended, its place is taken off the map
 function geoStop(drop) {
   const tid = geo.tid;
-  geo.off?.(); clearInterval(geo.hb); clearTimeout(geo.re);
-  Object.assign(geo, { tid: null, off: null, hb: null, last: null, prev: null, ask: null, st: '' });
+  geo.off?.(); geo.pingOff?.(); clearInterval(geo.hb); clearTimeout(geo.re);
+  Object.assign(geo, { tid: null, off: null, pingOff: null, hb: null, last: null, prev: null, ask: null, st: '' });
   awake(false);
   if (drop && tid && oid) fbReady.then(f => f.dropLoc(oid, tid)).catch(() => {});
 }
@@ -457,41 +472,169 @@ function icsFile(t) {
   a.download = 'tizkoret-tiyul.ics';
   document.body.appendChild(a); a.click(); a.remove();
 }
+function showBrowserNotif(title, body, tag = 'trip') {
+  if (DEMO || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const plain = () => { try { new Notification(title, { body }); } catch { /* not allowed here */ } };
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: 'icon-192.png', tag, requireInteraction: true })).catch(plain);
+  else plain();
+}
 let notifTimer;
 function scheduleNotif(t) {
   clearTimeout(notifTimer);
   if (DEMO || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const ms = remindAt(t) - Date.now();
+  const p = POL.normalizePolicies(cfg?.alerts).late_return;
+  if (!p.enabled) return;
+  const step = p.steps.find(s => s.role === 'teacher' && s.channels.includes('browser'));
+  if (!step) return;
+  const ms = remindAt(t) + step.after * 60000 - Date.now();
   if (ms <= 0 || ms > 2 ** 31 - 1) return;
   notifTimer = setTimeout(() => {
     if (!LS.get('trip')) return;
-    const body = `חזרתם מ${t.dest}? לסמן "חזרנו לגן" ולשלוח הודעה`;
-    const plain = () => { try { new Notification('תזכורת: לעדכן חזרה מהטיול', { body }); } catch { /* not allowed here */ } };
-    if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then(r => r.showNotification('תזכורת: לעדכן חזרה מהטיול', { body, icon: 'icon-192.png', tag: 'trip', requireInteraction: true })).catch(plain);
-    else plain();
+    showBrowserNotif('תזכורת: לעדכן חזרה מהטיול', `חזרתם מ${t.dest}? לסמן "חזרנו לגן" ולשלוח הודעה`, 'trip');
   }, ms);
 }
-// ---------- late alerts: a push scheduled on the relay at the return time, cancelled when the group is back.
-// Phones get them through the free ntfy app, subscribed once to the teacher's or the manager's channel ----------
+// ---------- escalation alerts: data-driven policies routed through ntfy + browser notifications.
+// Phones get push alerts through the free ntfy app, subscribed once to the teacher's, manager's, or officer's tenant-scoped channel ----------
 const GRACE = 15 * 60000;
-const nameKey = n => [...String(n || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
-const alertTopic = who => cfg?.t ? cfg.t + (who ? 'g' + nameKey(who) : 'm') : null;
-function queueAlerts(items) {
-  if (!cfg?.t) return;
-  const made = Date.now(), dels = items.filter(a => a.del).map(a => a.sid);
-  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && made - a.made < KEEP_H * 3600000);
-  LS.set('alerts', [...q, ...items.map(a => ({ ...a, made }))].slice(-30));
+const graceMs = (o = org) => POL.lateGraceMs(o?.alerts || cfg?.alerts);
+const nameKey = POL.nameKey;
+const alertTopic = (who, r = who ? 'teacher' : 'manager', nt = cfg?.t) => POL.topicFor(nt, r, who);
+const orgForPolicies = () => ({ ...(org || {}), oid, nt: cfg?.t || org?.nt || '', remind: cfg?.remind || org?.remind || 120, alerts: cfg?.alerts || org?.alerts });
+function queueAlerts(items, allowAnyTopic = false) {
+  if (!allowAnyTopic && !cfg?.t) return;
+  const valid = items.filter(a => a && a.tp && a.sid);
+  if (!valid.length) return;
+  const made = Date.now(), dels = valid.filter(a => a.del).map(a => a.sid);
+  const newKeys = new Set(valid.map(a => `${a.sid}:${a.del ? 1 : 0}`));
+  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && !newKeys.has(`${a.sid}:${a.del ? 1 : 0}`) && made - a.made < KEEP_H * 3600000);
+  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, made }))].slice(-80));
   flushAlerts();
 }
-function scheduleAlerts(t) {
-  const at = remindAt(t), id = tripId(t);
-  queueAlerts([
-    { tp: alertTopic(t.by), sid: 't' + id, at, title: 'עבר זמן החזרה מהטיול', message: 'חזרתם? לסמן "חזרנו לגן" באפליקציה', click: appLink() },
-    { tp: alertTopic(), sid: 'm' + id, at: at + GRACE, title: `${t.grp ? t.grp + ': ' : ''}קבוצה עוד לא חזרה מהטיול`, message: `הייתה אמורה לחזור ב-${hhmm(at)}. הפרטים באפליקציה`, click: appLink() },
-  ]);
+function markArmedSids(pid, addSids = [], dropSids = [], now = Date.now()) {
+  if (!pid) return {};
+  const key = 'armed:' + pid;
+  const cur = {};
+  for (const [k, ts] of Object.entries(LS.get(key) || {})) if (typeof ts === 'number' && now - ts < 72 * 3600000) cur[k] = ts;
+  for (const s of dropSids) delete cur[s];
+  for (const s of addSids) cur[s] = now;
+  LS.set(key, cur);
+  return cur;
 }
-const cancelAlerts = t => queueAlerts([{ tp: alertTopic(t.by), sid: 't' + tripId(t), del: 1 }, { tp: alertTopic(), sid: 'm' + tripId(t), del: 1 }]);
+function rearmStaleGps(t, refAt, now = Date.now(), force = false) {
+  const o = orgForPolicies();
+  if (!o.oid || !o.nt || !t || t.status === 'back' || t.status === 'cancel') return { armed: false, throttled: false, ops: [] };
+  const trip = { ...t, status: 'out' };
+  const armKey = `gpsArm:${o.oid}:${trip.id || POL.tripKey(trip)}`;
+  const lastRearmAt = +(LS.get(armKey) || 0);
+  const res = POL.rearmStaleGpsDeadman(o, trip, refAt, o.alerts, now, lastRearmAt, { force });
+  if (!res.armed) return res;
+  LS.set(armKey, now);
+  const items = [
+    ...res.dels,
+    ...res.posts.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() })),
+  ];
+  markArmedSids(o.oid, res.posts.map(a => a.sid), [], now);
+  if (items.length) queueAlerts(items);
+  return res;
+}
+function cancelStaleGps(t) {
+  const o = orgForPolicies();
+  if (!o.oid || !t) return [];
+  const dels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
+  LS.set(`gpsArm:${o.oid}:${t.id || POL.tripKey(t)}`, null);
+  markArmedSids(o.oid, [], dels.map(d => d.sid));
+  if (dels.length) queueAlerts(dels);
+  return dels;
+}
+function armAttendance(targetOrg = orgForPolicies(), now = Date.now(), force = false) {
+  const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
+  if (!pid || !nt) return [];
+  const pol = POL.normalizePolicies(targetOrg.alerts);
+  const today = POL.dateKey(now);
+  const sig = `${today}|${JSON.stringify(pol.attendance)}|${(targetOrg.groups || []).map(g => `${g?.n}:${(g?.t || []).join(',')}`).join(';')}|${(targetOrg.teachers || []).join(',')}`;
+  const cacheKey = `attArm:${pid}`;
+  if (!force && LS.get(cacheKey) === sig) return [];
+  const planned = POL.planAttendanceSchedule({ ...targetOrg, oid: pid, nt }, pol, now, { days: 2 });
+  LS.set(cacheKey, sig);
+  const items = planned.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+  markArmedSids(pid, planned.map(a => a.sid), [], now);
+  if (items.length) queueAlerts(items, true);
+  return planned;
+}
+function cancelAttendance(groupName, dateStr = POL.dateKey(Date.now()), targetOrg = orgForPolicies()) {
+  const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
+  if (!pid || !nt) return [];
+  const dels = POL.cancelAttendanceAlerts({ ...targetOrg, oid: pid, nt }, groupName, dateStr, targetOrg.alerts);
+  markArmedSids(pid, [], dels.map(d => d.sid));
+  if (dels.length) queueAlerts(dels, true);
+  return dels;
+}
+function scheduleAlerts(t, now = Date.now()) {
+  const planned = POL.planTripLateAlerts(orgForPolicies(), t, cfg?.alerts, now);
+  const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+  if (ntfyItems.length) queueAlerts(ntfyItems);
+  rearmStaleGps(t, t.start || now, now, true);
+}
+const cancelAlerts = t => {
+  const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
+  if (dels.length) queueAlerts(dels);
+  cancelStaleGps(t);
+};
+// Bridge hook for native Android TripLocationService (PR #11) and attendance completion callers.
+// When the WebView is alive, TripLocationService can call onNativeLocationSaved(oid, tripId, locAt);
+// when the WebView is killed in background, TripLocationService can read getStaleGpsArmSpec(oid, tripId, locAt)
+// on trip start or reproduce the same sequence_ids to DELETE+POST directly to ntfy.
+globalThis.GanimAlerts = {
+  armAttendance: (now = Date.now(), force = false) => armAttendance(orgForPolicies(), now, force),
+  cancelAttendance: (groupName, dateStr = POL.dateKey(Date.now())) => cancelAttendance(groupName, dateStr, orgForPolicies()),
+  onNativeLocationSaved(targetOid, tripId, locAt, now = Date.now()) {
+    const t = getTrip();
+    if (!t || (targetOid && targetOid !== oid) || (tripId && t.id !== tripId)) return { armed: false, throttled: false, reason: 'no_matching_trip', ops: [] };
+    return rearmStaleGps(t, typeof locAt === 'number' ? locAt : now, now, false);
+  },
+  getStaleGpsArmSpec(targetOid, tripId, locAt, now = Date.now()) {
+    const o = orgForPolicies();
+    const t = getTrip();
+    if (!o.oid || !o.nt || !t || (targetOid && targetOid !== o.oid) || (tripId && t.id !== tripId)) return null;
+    const throttleMs = POL.staleRearmThrottleMs(o.alerts);
+    return {
+      ntfyBase: NTFY,
+      throttleMs,
+      dels: POL.cancelStaleGpsDeadman(o, t, o.alerts),
+      posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, locAt || now, o.alerts, now, { throttleMs }),
+    };
+  },
+  cancelStaleGps: t => cancelStaleGps(t || getTrip()),
+};
+function triggerFewerChildrenAlerts(t, back, now = Date.now()) {
+  const planned = POL.planFewerChildrenAlerts(orgForPolicies(), { ...t, back }, cfg?.alerts, now);
+  const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
+  if (ntfyItems.length) queueAlerts(ntfyItems);
+  const curRole = role() === 'viewer' ? 'officer' : role();
+  for (const a of planned) if (!a.scheduled && a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid);
+}
 const alertNow = (title, message) => queueAlerts([{ tp: alertTopic(), sid: 'n' + Date.now().toString(36), title, message, click: appLink() }]);
+// Tenant-safe deduplicated escalation evaluator for live boards (dedup-safe fallback sharing sequence_ids with dead-man's switch)
+function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, now = Date.now(), policies = null, include = ['stale_gps', 'attendance'], armedSids = null, skipNtfyPolicies = [] } = {}) {
+  const pid = targetOrg?.oid || oid;
+  if (!pid || !targetOrg) return [];
+  const key = 'esc:' + pid;
+  const rawFired = LS.get(key) || {};
+  const fired = {};
+  for (const [k, ts] of Object.entries(rawFired)) if (typeof ts === 'number' && now - ts < KEEP_H * 3600000) fired[k] = ts;
+  const mergedArmed = armedSids || LS.get('armed:' + pid) || null;
+  const res = POL.evaluateEscalations({ org: { ...targetOrg, oid: pid }, trips, locs, attendance, policies: policies || targetOrg.alerts, now, fired, armedSids: mergedArmed });
+  const due = res.due.filter(a => !include || include.includes(a.policy));
+  if (!due.length) return [];
+  for (const a of due) fired[a.dedupKey] = now;
+  LS.set(key, fired);
+  const skipSet = new Set(skipNtfyPolicies || []);
+  const ntfyItems = due.filter(a => !skipSet.has(a.policy) && a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
+  if (ntfyItems.length) queueAlerts(ntfyItems, true);
+  const curRole = role() === 'viewer' ? 'officer' : role();
+  for (const a of due) if (a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid);
+  return due;
+}
 async function flushAlerts() {
   if (DEMO) return;
   if (flushAlerts.busy) return;
@@ -512,13 +655,18 @@ async function flushAlerts() {
   } finally { flushAlerts.busy = false; }
 }
 window.addEventListener('online', flushAlerts);
-function alertSheet(who) {
-  const tp = alertTopic(who), mine = who ? `של ${who}` : 'של המנהלת';
+function alertSheet(who, r = who ? 'teacher' : 'manager', nt = cfg?.t, placeName = '') {
+  const tp = alertTopic(who, r, nt);
+  if (!tp) return;
+  const mine = r === 'officer' ? `של הקב"ט${placeName ? ' · ' + placeName : ''}` : who ? `של ${who}` : 'של המנהלת';
+  const subTxt = r === 'officer'
+    ? 'הטלפון יצלצל בהסלמות קב"ט: מיקום GPS שלא מתעדכן, איחורים או חזרה עם פחות ילדים'
+    : who ? 'אם עבר זמן החזרה ועוד לא סימנת "חזרנו לגן", הטלפון יצלצל' : 'הטלפון יצלצל כשקבוצה לא חזרה בזמן, כשהמיקום לא מתעדכן, או כשחזרו פחות ילדים';
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
   sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'קבלת התראות');
   sheet.innerHTML = `<div class="card"><div class="grab"></div>
-    ${head(I.bell, 'התראות לטלפון', who ? 'אם עבר זמן החזרה ועוד לא סימנת "חזרנו לגן", הטלפון יצלצל' : 'הטלפון יצלצל כשקבוצה לא חזרה בזמן, או כשחזרו פחות ילדים', 'o')}
+    ${head(I.bell, 'התראות לטלפון', subTxt, 'o')}
     <ol class="steps">
       <li><span>מתקינים את האפליקציה החינמית <b>ntfy</b>. פעם אחת בלבד.</span>
         <a class="btn soft" id="store" href="${isIOS ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'}" target="_blank" rel="noopener">${I.plus}התקנת ntfy</a></li>
@@ -847,8 +995,9 @@ async function signOutAll() {
 const REMIND = [[60, 'שעה'], [90, 'שעה וחצי'], [120, 'שעתיים'], [180, '3 שעות'], [240, '4 שעות']];
 function setupScreen() {
   const isNew = fresh || !org;
-  const c = isNew ? { name: '', phone: '', emergency: '', teachers: [], groups: [], remind: 120, ch: '' } : org;
+  const c = isNew ? { name: '', phone: '', emergency: '', teachers: [], groups: [], remind: 120, ch: '', alerts: POL.defaultPolicies() } : org;
   let ch = c.ch || '', remind = c.remind || 120, list = [...(c.teachers || [])], groups = (c.groups || []).map(g => ({ n: g.n, a: g.a || '' }));
+  let alerts = POL.normalizePolicies(c.alerts);
   // which gan each teacher goes out with; she can still pick another one on a given day
   const tg = {};
   for (const g of c.groups || []) for (const t of g.t || []) tg[t] = g.n;
@@ -894,6 +1043,12 @@ function setupScreen() {
         <div class="seg" id="seg">${REMIND.map(([m, t]) => `<button type="button" data-r="${m}">${t}</button>`).join('')}</div>
         <div class="hint">אם הגננת רושמת שעת חזרה משוערת, התזכורת תגיע בשעה הזו.</div>
       </section>
+      <h2 class="sec-t">מדיניות התראות והסלמה</h2>
+      <section class="card" id="policiesCard">
+        ${head(I.alert, 'כללי התראה והסלמה', 'מגדירים מי מקבל התראה ומתי. כל שינוי נכנס לתוקף בלי שינוי קוד', 'o')}
+        <div class="pol-list" id="polList"></div>
+        <div class="pol-reset"><button type="button" class="link" id="polReset">${I.refresh}איפוס לברירת מחדל</button></div>
+      </section>
       <div class="savebar"><button class="btn" id="save">${isNew ? 'פתיחת המעון' : 'שמירת השינויים'}</button></div>
       ${!isNew && cfg?.t ? `<button class="btn sec" id="alerts">${I.bell}${LS.get('alertsOn:' + alertTopic()) ? 'התראות על איחור: מופעלות' : 'התראות לטלפון שלי על איחורים'}</button>` : ''}
       <div class="foot">
@@ -930,7 +1085,59 @@ function setupScreen() {
     app.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('on', +b.dataset.r === remind));
     app.querySelectorAll('[data-ch]').forEach(b => b.classList.toggle('on', b.dataset.ch === ch));
   };
-  drawChips(); drawGroups(); drawSeg();
+  const drawPolicies = () => {
+    const box = $('#polList');
+    if (!box) return;
+    box.innerHTML = POL.POLICY_ORDER.map(id => {
+      const meta = POL.POLICY_META[id], rule = alerts[id];
+      const param = (meta.hasCutoff
+        ? `<div class="pol-param"><label for="pol-at-${id}">שעת יעד</label><input id="pol-at-${id}" type="time" dir="ltr" data-pol-at="${id}" value="${esc(rule.at)}"${rule.enabled ? '' : ' disabled'}></div>`
+        : '') + (meta.hasThreshold
+        ? `<div class="pol-param"><label for="pol-th-${id}">ללא עדכון מעל (דקות)</label><input id="pol-th-${id}" type="number" inputmode="numeric" min="${POL.MIN_THRESHOLD_MIN}" max="${POL.MAX_THRESHOLD_MIN}" data-pol-th="${id}" value="${esc(rule.threshold)}"${rule.enabled ? '' : ' disabled'}></div>`
+        : '') + (meta.hasPingCooldown
+        ? `<div class="pol-param"><label for="pol-cd-${id}">השהיה בין התראות ידניות (דקות)</label><input id="pol-cd-${id}" type="number" inputmode="numeric" min="${POL.MIN_COOLDOWN_MIN}" max="${POL.MAX_COOLDOWN_MIN}" data-pol-cd="${id}" value="${esc(rule.pingCooldown)}"${rule.enabled ? '' : ' disabled'}></div>`
+        : '');
+      const stepsHtml = rule.steps.map((s, i) => `<div class="pol-step" data-step-row="${id}:${i}">
+        <span class="p-idx">${i + 1}.</span>
+        <select data-pol-role="${id}:${i}" aria-label="תפקיד לשלב ${i + 1}"${rule.enabled ? '' : ' disabled'}>${POL.ROLES.map(r => `<option value="${r}"${s.role === r ? ' selected' : ''}>${esc(POL.ROLE_LABELS[r])}</option>`).join('')}</select>
+        <label class="p-after"><span>אחרי</span><input type="number" inputmode="numeric" min="0" max="${POL.MAX_AFTER_MIN}" data-pol-after="${id}:${i}" value="${esc(s.after)}" aria-label="השהיה בדקות לשלב ${i + 1}"${rule.enabled ? '' : ' disabled'}><span>דק'</span></label>
+        <span class="p-chs">${POL.CHANNELS.map(c => `<button type="button" class="p-ch${s.channels.includes(c) ? ' on' : ''}" data-pol-ch="${id}:${i}:${c}" aria-pressed="${s.channels.includes(c)}"${rule.enabled ? '' : ' disabled'}>${esc(POL.CHANNEL_LABELS[c])}</button>`).join('')}</span>
+        <button type="button" class="p-rm" data-pol-rm="${id}:${i}" aria-label="הסרת שלב ${i + 1}"${rule.enabled ? '' : ' disabled'}>${I.x}</button>
+      </div>`).join('');
+      return `<div class="pol${rule.enabled ? '' : ' off'}" data-pol="${id}">
+        <div class="pol-hd"><div><b>${esc(meta.label)}</b><small>${esc(meta.desc)}</small></div>
+          <label class="pol-tog"><input type="checkbox" data-pol-en="${id}"${rule.enabled ? ' checked' : ''}><span>${rule.enabled ? 'פעיל' : 'כבוי'}</span></label></div>
+        ${param}
+        <div class="pol-steps">${stepsHtml || '<span class="empty">אין שלבי הסלמה</span>'}</div>
+        ${rule.enabled && rule.steps.length < POL.MAX_STEPS ? `<div class="pol-foot"><button type="button" class="pol-add" data-pol-add="${id}">${I.plus}הוספת שלב</button></div>` : ''}
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-pol-en]').forEach(el => el.onchange = () => { alerts[el.dataset.polEn].enabled = el.checked; drawPolicies(); });
+    box.querySelectorAll('[data-pol-at]').forEach(el => el.onchange = () => { if (POL.isValidHHMM(el.value)) alerts[el.dataset.polAt].at = el.value; else el.value = alerts[el.dataset.polAt].at; });
+    box.querySelectorAll('[data-pol-th]').forEach(el => el.onchange = () => { const n = Math.round(+el.value); alerts[el.dataset.polTh].threshold = Number.isFinite(n) ? Math.min(POL.MAX_THRESHOLD_MIN, Math.max(POL.MIN_THRESHOLD_MIN, n)) : alerts[el.dataset.polTh].threshold; el.value = alerts[el.dataset.polTh].threshold; });
+    box.querySelectorAll('[data-pol-cd]').forEach(el => el.onchange = () => { const n = Math.round(+el.value); alerts[el.dataset.polCd].pingCooldown = Number.isFinite(n) ? Math.min(POL.MAX_COOLDOWN_MIN, Math.max(POL.MIN_COOLDOWN_MIN, n)) : alerts[el.dataset.polCd].pingCooldown; el.value = alerts[el.dataset.polCd].pingCooldown; });
+    box.querySelectorAll('[data-pol-role]').forEach(el => el.onchange = () => { const [id, i] = el.dataset.polRole.split(':'); alerts[id].steps[+i].role = el.value; });
+    box.querySelectorAll('[data-pol-after]').forEach(el => el.onchange = () => { const [id, i] = el.dataset.polAfter.split(':'); const n = Math.round(+el.value); alerts[id].steps[+i].after = Number.isFinite(n) ? Math.min(POL.MAX_AFTER_MIN, Math.max(0, n)) : 0; el.value = alerts[id].steps[+i].after; });
+    box.querySelectorAll('[data-pol-ch]').forEach(el => el.onclick = () => {
+      const [id, i, c] = el.dataset.polCh.split(':');
+      const cur = alerts[id].steps[+i].channels;
+      if (cur.includes(c)) { if (cur.length === 1) return toast('חייב לבחור לפחות ערוץ אחד'); alerts[id].steps[+i].channels = cur.filter(x => x !== c); }
+      else alerts[id].steps[+i].channels = [...cur, c];
+      drawPolicies();
+    });
+    box.querySelectorAll('[data-pol-rm]').forEach(el => el.onclick = () => { const [id, i] = el.dataset.polRm.split(':'); alerts[id].steps.splice(+i, 1); drawPolicies(); });
+    box.querySelectorAll('[data-pol-add]').forEach(el => el.onclick = () => {
+      const id = el.dataset.polAdd, steps = alerts[id].steps;
+      if (steps.length >= POL.MAX_STEPS) return;
+      const last = steps.at(-1);
+      const nextRole = !last ? 'manager' : last.role === 'teacher' ? 'manager' : 'officer';
+      const nextAfter = last ? Math.min(POL.MAX_AFTER_MIN, last.after + 15) : 0;
+      steps.push({ role: nextRole, after: nextAfter, channels: ['ntfy', 'browser'] });
+      drawPolicies();
+    });
+  };
+  drawChips(); drawGroups(); drawSeg(); drawPolicies();
+  $('#polReset').onclick = () => { alerts = POL.defaultPolicies(); drawPolicies(); toast('מדיניות ההתראות אופסה לברירת מחדל'); };
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; drawSeg(); });
   app.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { ch = b.dataset.ch; drawSeg(); });
   $('#gAdd').onclick = () => { if (!addGroup()) toast(GW.ask); $('#gName').focus(); };
@@ -951,8 +1158,11 @@ function setupScreen() {
     const mp = normPhone($('#mph').value);
     if ($('#mph').value.trim() && !phoneOk(mp)) return toast('מספר הוואטסאפ שלך לא תקין');
     if (!list.length) return toast('מוסיפים לפחות גננת אחת');
+    const normAlerts = POL.normalizePolicies(alerts);
+    const vAlerts = POL.validatePolicies(normAlerts);
+    if (!vAlerts.ok) return toast('מדיניות ההתראות לא תקינה');
     // a locked number is left out, so a later change by the officer never rejects this save
-    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', emergency: $('#emergency').value.trim() ? emergency : '', ch }), mph: $('#mph').value.trim() ? mp : '', remind, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
+    const data = { name, ...(locked ? {} : { phone: $('#phone').value.trim() ? ph : '', emergency: $('#emergency').value.trim() ? emergency : '', ch }), mph: $('#mph').value.trim() ? mp : '', remind, alerts: normAlerts, groups: groups.map(g => ({ ...g, t: list.filter(t => tg[t] === g.n) })), teachers: list };
     $('#save').disabled = true;
     try {
       if (isNew) {
@@ -1377,7 +1587,7 @@ function tripScreen() {
     LS.set('showDone', true);
     const saved = report('back', t, { back });
     cancelAlerts(t);
-    if (back < t.kids) alertNow(`${t.grp ? t.grp + ': ' : ''}קבוצה חזרה עם פחות ילדים`, 'הפרטים באפליקציה. כדאי לבדוק מיד');
+    if (back < t.kids) triggerFewerChildrenAlerts(t, back, now);
     render();
     await settle(saved);
     if (store.get('nextJ')) finishJoin().then(() => render());
@@ -1406,7 +1616,7 @@ function doneScreen() {
   $('#resend').onclick = () => d.msg && pickWhatsApp(d.msg);
 }
 
-const isLate = (t, now = Date.now()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + GRACE;
+const isLate = (t, now = Date.now(), gMs = graceMs()) => t.status === 'out' ? !!t.r && now > t.r : t.status === 'back' && !!t.r && t.at > t.r + gMs;
 const missing = t => t.status === 'back' && t.back != null && t.back < t.kids;
 const tripCard = (t, now = Date.now(), l) => `<article class="gc ${isLate(t, now) ? 'late' : ''}">
     <div class="gh">${avatar(t.grp || t.by)}<div><b>${esc(t.grp ? grpLabel(t.grp, t.age) : t.by)}</b><span>${t.grp ? esc(t.by) + ' · ' : ''}${esc(t.dest)}</span></div><em>${t.kids} ילדים</em></div>
@@ -1500,6 +1710,7 @@ const sortUnits = us => us.map((u, i) => [u, i]).sort(([a], [b]) => RANK[a.st] -
 
 // ---------- the boards' map: every group on a trip where its phone last was ----------
 const STALE = 10 * 60000;
+const staleMsOf = (o = org) => POL.staleThresholdMs(o?.alerts || cfg?.alerts);
 let LF = null;
 const leaflet = () => LF ||= new Promise((ok, no) => {
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/leaflet.css'; document.head.appendChild(css);
@@ -1508,33 +1719,74 @@ const leaflet = () => LF ||= new Promise((ok, no) => {
   document.head.appendChild(js);
 });
 const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 60 ? `לפני ${m} דקות` : m < 120 ? 'לפני שעה' : `לפני ${Math.floor(m / 60)} שעות`; };
-// how fresh a group's place is: minutes while it is live, the exact time once it is older than 10 minutes
-const locAge = (at, now = Date.now()) => now - at > STALE ? { old: true, txt: `המיקום לא מתעדכן · עודכן ב-${hhmm(at)}`, short: `עודכן ב-${hhmm(at)}` } : { old: false, txt: `המיקום עודכן ${ago(at, now)}`, short: ago(at, now) };
+// how fresh a group's place is: minutes while it is live, the exact time once it is older than the configured stale threshold
+const locAge = (at, now = Date.now(), staleMs = staleMsOf()) => now - at > staleMs ? { old: true, txt: `המיקום לא מתעדכן · עודכן ב-${hhmm(at)}`, short: `עודכן ב-${hhmm(at)}` } : { old: false, txt: `המיקום עודכן ${ago(at, now)}`, short: ago(at, now) };
 // the open trips of one place, with where they are and those whose phone sent nothing yet
-function spots(p, ts, ls, now) {
-  const at = new Map((ls || []).map(l => [l.id, l])), out = (ts || []).filter(t => t.status === 'out');
+function spots(p, ts, ls, now, ps = [], canPing = false) {
+  const at = new Map((ls || []).map(l => [l.id, l])), pingMap = new Map((ps || []).map(x => [x.id, x]));
+  const out = (ts || []).filter(t => t.status === 'out'), staleMs = staleMsOf(p), cdMs = POL.pingCooldownMs(p?.alerts);
   const name = t => t.grp ? grpLabel(t.grp, t.age) : t.by;
-  const one = t => ({ id: p.oid + '/' + t.id, name: name(t), place: p.name || '', by: t.by, dest: t.dest, late: isLate(t, now) });
+  const one = t => ({
+    id: p.oid + '/' + t.id, oid: p.oid, tid: t.id, trip: t, org: p,
+    name: name(t), place: p.name || '', by: t.by, dest: t.dest,
+    late: isLate(t, now, graceMs(p)), staleMs, cdMs, canPing,
+    pingTeacher: pingMap.get(`${t.id}_teacher`) || null,
+    pingManager: pingMap.get(`${t.id}_manager`) || null,
+  });
   return {
-    on: out.filter(t => at.has(t.id)).map(t => { const l = at.get(t.id); return { ...one(t), lat: l.lat, lng: l.lng, acc: l.acc, at: l.at, old: now - l.at > STALE }; }),
+    on: out.filter(t => at.has(t.id)).map(t => { const l = at.get(t.id); return { ...one(t), lat: l.lat, lng: l.lng, acc: l.acc, at: l.at, old: now - l.at > staleMs }; }),
     none: out.filter(t => !at.has(t.id)).map(one),
   };
 }
+async function sendManualPing(targetOid, tid, recipientRole, now = Date.now()) {
+  const item = MAP.items.find(x => x.oid === targetOid && x.tid === tid);
+  if (!item) return { ok: false, reason: 'not_found' };
+  const last = recipientRole === 'manager' ? item.pingManager : item.pingTeacher;
+  const email = fb.user()?.email || '';
+  const sender = email ? `קב"ט (${email.split('@')[0]})` : 'קב"ט';
+  const plan = POL.planManualPing(item.org, item.trip, recipientRole, item.org?.alerts, now, last?.at || 0, sender);
+  if (!plan.ok) {
+    if (plan.reason === 'cooldown') toast(`נשלחה התראה לאחרונה — ניתן לשלוח שוב בעוד ${Math.ceil(plan.retryAfterSec / 60)} דק'`);
+    return plan;
+  }
+  try {
+    await fb.putPing(targetOid, plan.pingId, { ...plan.audit, byUid: fb.user().uid });
+  } catch {
+    toast('לא ניתן לשמור תיעוד התראה. לבדוק חיבור');
+    return { ok: false, reason: 'write_failed' };
+  }
+  if (plan.alert.tp) queueAlerts([{ tp: plan.alert.tp, sid: plan.alert.sid, title: plan.alert.title, message: plan.alert.message, click: appLink() }], true);
+  toast(recipientRole === 'manager' ? 'התראה נשלחה למנהלת המעון' : `התראה נשלחה לגננת (${item.by})`);
+  return plan;
+}
 // a manager tidies what a closed trip left behind (a phone that ended its trip without signal)
 const sweep = (pid, ts, ls) => { for (const l of ls || []) { const t = (ts || []).find(x => x.id === l.id); if (t ? t.status !== 'out' : Date.now() - l.at > KEEP_H * 3600000) fb.dropLoc(pid, l.id).catch(() => {}); } };
-function mapHtml(sp, many) {
+function mapHtml(sp, many, staleMin = Math.round(staleMsOf() / 60000)) {
   const n = sp.on.length + sp.none.length;
   if (!n) return '';
   return `<h2 class="dh2">איפה הקבוצות עכשיו <small>${sp.on.length === n ? (n === 1 ? 'קבוצה אחת בטיול' : `${n} קבוצות בטיול`) : `${sp.on.length} מתוך ${n} על המפה`}</small></h2>
-    ${sp.on.length ? `<div class="mapslot" id="mapSlot"></div><div class="lgd mlgd"><span><i class="mdot"></i>בטיול</span><span><i class="mdot late"></i>מאחרים</span><span><i class="mdot old"></i>לא התעדכן מעל 10 דקות</span></div>` : ''}
+    ${sp.on.length ? `<div class="mapslot" id="mapSlot"></div><div class="lgd mlgd"><span><i class="mdot"></i>בטיול</span><span><i class="mdot late"></i>מאחרים</span><span><i class="mdot old"></i>לא התעדכן מעל ${staleMin} דקות</span></div>` : ''}
     ${sp.none.length ? `<section class="rl">${sp.none.map(x => `<div class="rr"><span class="rk">${I.pin}</span><div><b>${esc(many ? x.place + ' · ' + x.name : x.name)}</b><span>עוד אין מיקום מהטלפון של ${esc(x.by)}</span></div></div>`).join('')}</section>` : ''}`;
 }
 const MAP = { el: null, m: null, L: null, mk: new Map(), keys: '', items: [], many: false };
 const mTone = x => x.late ? 'late' : x.old ? 'old' : 'out';
-const mPop = (x, now) => `<div class="lpop" dir="rtl"><b>${esc(x.name)}</b>${MAP.many ? `<small>${esc(x.place)}</small>` : ''}
+const pingBtn = (x, role, label, last, now) => {
+  const waitMs = last && now - last.at < x.cdMs ? x.cdMs - (now - last.at) : 0;
+  const waitMin = Math.ceil(waitMs / 60000);
+  return `<button type="button" class="lpop-ping" data-ping="${role}" data-oid="${esc(x.oid)}" data-tid="${esc(x.tid)}"${waitMs ? ' disabled' : ''}>${I.bell}${waitMs ? `${label} (${waitMin} דק')` : label}</button>`;
+};
+const mPop = (x, now) => {
+  const showPing = x.canPing && (x.old || x.late);
+  const audits = [
+    x.pingTeacher ? `<small class="lpop-audit">לגננת: ${hhmm(x.pingTeacher.at)} · ${esc(x.pingTeacher.by)}</small>` : '',
+    x.pingManager ? `<small class="lpop-audit">למנהלת: ${hhmm(x.pingManager.at)} · ${esc(x.pingManager.by)}</small>` : '',
+  ].filter(Boolean).join('');
+  return `<div class="lpop" dir="rtl"><b>${esc(x.name)}</b>${MAP.many ? `<small>${esc(x.place)}</small>` : ''}
   <span>גננת: ${esc(x.by)}</span><span>יעד: ${esc(x.dest)}</span>
-  <span class="t ${mTone(x)}">${x.late ? 'מאחרים לחזור · ' : ''}${locAge(x.at, now).txt}</span>
+  <span class="t ${mTone(x)}">${x.late ? 'מאחרים לחזור · ' : ''}${locAge(x.at, now, x.staleMs).txt}</span>
+  ${showPing ? `<div class="lpop-acts">${pingBtn(x, 'teacher', 'שלח התראה לגננת', x.pingTeacher, now)}${pingBtn(x, 'manager', 'שלח התראה למנהלת', x.pingManager, now)}</div>${audits}` : ''}
   <button type="button" class="link" data-nav="${x.lat},${x.lng}">${I.pin}ניווט לשם</button></div>`;
+};
 function mapFit() {
   const { m, L, items } = MAP;
   if (!m || !items.length) return;
@@ -1563,7 +1815,12 @@ async function mapMount(items, many) {
     MAP.m.on('zoomend', dense); MAP.dense = dense;
     // until she moves the map herself, it keeps every group in sight
     MAP.m.on('dragstart', () => { MAP.moved = true; });
-    MAP.el.addEventListener('click', e => { const b = e.target.closest?.('[data-nav]'); if (b) go('https://www.google.com/maps/dir/?api=1&destination=' + b.dataset.nav); });
+    const onMapAct = e => {
+      const b = e.target.closest?.('[data-nav]'); if (b) { e.stopPropagation(); go('https://www.google.com/maps/dir/?api=1&destination=' + b.dataset.nav); return; }
+      const p = e.target.closest?.('[data-ping]'); if (p && !p.disabled) { e.stopPropagation(); sendManualPing(p.dataset.oid, p.dataset.tid, p.dataset.ping); }
+    };
+    MAP.el.addEventListener('click', onMapAct, true);
+    MAP.m.on('popupopen', ({ popup }) => { const el = popup?.getElement?.(); if (el && !el.__ganimBound) { el.__ganimBound = true; el.addEventListener('click', onMapAct); } });
   }
   MAP.m.invalidateSize();
   const now = Date.now(), seen = new Set(), at = new Map();
@@ -1571,7 +1828,7 @@ async function mapMount(items, many) {
     seen.add(x.id);
     // groups in the same spot are stacked one above the other, so each can be tapped
     const spot = x.lat.toFixed(4) + ',' + x.lng.toFixed(4), o = at.get(spot) || 0; at.set(spot, o + 1);
-    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><span class="lt"><b>${esc(x.name)}</b><small>${locAge(x.at, now).short}</small></span></div>`;
+    const html = `<div class="lmk ${mTone(x)}"${o ? ` style="--o:${o}"` : ''}><i>${I.bus}</i><span class="lt"><b>${esc(x.name)}</b><small>${locAge(x.at, now, x.staleMs).short}</small></span></div>`;
     let k = MAP.mk.get(x.id);
     if (!k) {
       k = { m: L.marker([x.lat, x.lng], { icon: L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] }), title: x.name, riseOnHover: true }).addTo(MAP.m).bindPopup('', { closeButton: true, autoPanPadding: [20, 20] }),
@@ -1617,7 +1874,8 @@ function dashScreen() {
     const late = out.filter(t => isLate(t, now)), shortN = back.filter(missing).length;
     const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
-    const sp = spots({ oid, name: cfg?.gan || '' }, ts, locs, now);
+    const sp = spots({ oid, name: cfg?.gan || '', alerts: cfg?.alerts }, ts, locs, now);
+    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, now, include: ['stale_gps'], skipNtfyPolicies: ['stale_gps'] });
     const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
     const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
@@ -1644,10 +1902,21 @@ function dashScreen() {
   };
   draw();
   const mine = oid, onAttErr = e => { if (e?.code === 'permission-denied') clearAttCache(mine); };
+  const seenMgrKey = `mgrPingSeen:${oid}`;
+  let seenMgrAt = +(LS.get(seenMgrKey) || 0);
   const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
     fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {}),
     fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onAttErr),
-    fb.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr)];
+    fb.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr),
+    fb.watchPings(oid, list => {
+      const fresh = (list || []).filter(p => p.role === 'manager' && p.at > seenMgrAt).sort((a, b) => a.at - b.at);
+      if (!fresh.length) return;
+      const latest = fresh.at(-1);
+      seenMgrAt = latest.at;
+      LS.set(seenMgrKey, seenMgrAt);
+      toast(`התראה מ${latest.by}: מיקום GPS לא מתעדכן`);
+      showBrowserNotif('התראה מהקב"ט — מיקום GPS לא מתעדכן', 'הקב"ט ביקש לבדוק קבוצה שמיקומה לא מתעדכן. הפרטים באפליקציה', `mping-${latest.tripId}`);
+    }, () => {})];
   render.off = () => offs.forEach(x => x());
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
   dashScreen.draw = draw;
@@ -1694,7 +1963,7 @@ function placeSheet(logo = '') {
 const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות'], ['settings', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 function kabatScreen() {
   let places = null, err = false;
-  const trips = {}, locs = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
+  const trips = {}, locs = {}, pings = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
   let spNow = { on: [], none: [] };
   if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null, logo: '', logoLoaded: false });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
@@ -1721,7 +1990,8 @@ function kabatScreen() {
       : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
     const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : miss ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
-    spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
+    spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now, pings[x.p.oid] || [], true); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
+    for (const x of all) if (x.loaded) runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], now, include: ['stale_gps'], skipNtfyPolicies: ['stale_gps'] });
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
     // with many classes, the list shows only what is out or needs attention; the squares above show the rest
     const compact = us.length > 12 && !f.p && !f.q && f.s !== 'in';
@@ -1755,7 +2025,7 @@ function kabatScreen() {
   };
   const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
         <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
-      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button><button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
+      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button>${p.nt ? `<button class="link" data-kalert="${p.oid}">${I.bell}התראות קב"ט</button>` : ''}<button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   const placesHtml = () => {
     const q = pf.q.trim().toLowerCase(), list = (places || []).filter(p => !q || p.name.toLowerCase().includes(q) || (p.groups || []).some(g => String(g?.n).toLowerCase().includes(q)))
       .sort((a, b) => (b.owner === uid) - (a.owner === uid) || a.name.localeCompare(b.name, 'he'));
@@ -1850,6 +2120,7 @@ function kabatScreen() {
       if ($('#csv')) $('#csv').onclick = () => csvDownload((rep.rows || []).filter(x => x.status !== 'cancel' && (!rep.p || x.pid === rep.p)).sort((a, b) => a.start - b.start), rep.m, true);
     }
     app.querySelectorAll('[data-mwa]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.mwa); if (p?.mph && mmsg[p.oid]) go('https://wa.me/' + p.mph + '?text=' + encodeURIComponent(mmsg[p.oid])); });
+    app.querySelectorAll('[data-kalert]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.kalert); if (p?.nt) alertSheet('', 'officer', p.nt, p.name); });
     app.querySelectorAll('[data-send]').forEach(b => b.onclick = () => { const p = places.find(q => q.oid === b.dataset.send); if (codes[p.oid]) sendCode(p.name, codes[p.oid]); });
     app.querySelectorAll('[data-tel]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.tel), v = await ask({ title: 'לאן נשלחים הדיווחים?', text: `של ${esc(p.name)}. השינוי מגיע לכל הגננות והמנהלות לבד`, ok: 'שמירת המספר', input: { value: p.phone ? telShow(p.phone) : '', ph: '050-1234567', attrs: 'inputmode="tel" dir="ltr"' } });
@@ -1880,6 +2151,7 @@ function kabatScreen() {
     for (const p of list) offs.push(fb.watchOrg(p.oid, o => { if (o) { Object.assign(p, o); draw(); } }, () => {}));
     for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
     for (const p of list) offs.push(fb.watchLocs(p.oid, l => { locs[p.oid] = l; if (p.owner === uid && trips[p.oid]) sweep(p.oid, trips[p.oid], l); if (tab() === 'dash') draw(); }, () => {}));
+    for (const p of list) offs.push(fb.watchPings(p.oid, l => { pings[p.oid] = l; if (tab() === 'dash') draw(); }, () => {}));
     rep.rows = null; rep.loading = null;
     draw();
   }, () => { err = true; draw(); });

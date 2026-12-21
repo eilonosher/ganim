@@ -27,8 +27,26 @@ service cloud.firestore {
     function num(v, a, b) { return v is int && v >= a && v <= b; }
     function ms(v) { return v is int && v > 1577836800000 && v < 4102444800000; }
     function okLogo(v) { return v is string && (v == '' || (v.size() <= 65536 && v.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$'))); }
+    function okAlertRule(r, hasAt, hasThreshold) {
+      return r is map
+        && r.keys().hasOnly(['enabled', 'steps', 'at', 'threshold', 'pingCooldown'])
+        && r.enabled is bool
+        && r.steps is list && r.steps.size() <= 5
+        && (!('at' in r) || (hasAt && r.at is string && r.at.matches('([01][0-9]|2[0-3]):[0-5][0-9]')))
+        && (!('threshold' in r) || (hasThreshold && num(r.threshold, 1, 240)))
+        && (!('pingCooldown' in r) || (hasThreshold && num(r.pingCooldown, 1, 120)));
+    }
+    function okAlerts(a) {
+      return a is map
+        && a.keys().hasOnly(['v', 'attendance', 'stale_gps', 'late_return', 'fewer_children'])
+        && (!('v' in a) || a.v == 1)
+        && (!('attendance' in a) || okAlertRule(a.attendance, true, false))
+        && (!('stale_gps' in a) || okAlertRule(a.stale_gps, false, true))
+        && (!('late_return' in a) || okAlertRule(a.late_return, false, false))
+        && (!('fewer_children' in a) || okAlertRule(a.fewer_children, false, false));
+    }
     function okOrg(d) {
-      return d.keys().hasOnly(['name', 'phone', 'emergency', 'ch', 'remind', 'groups', 'teachers', 'admins', 'viewers', 'owner', 'nt', 'createdAt', 'u', 'mph', 'logo'])
+      return d.keys().hasOnly(['name', 'phone', 'emergency', 'ch', 'remind', 'groups', 'teachers', 'admins', 'viewers', 'owner', 'nt', 'createdAt', 'u', 'mph', 'logo', 'alerts'])
         && d.keys().hasAll(['name', 'phone', 'ch', 'remind', 'groups', 'teachers', 'admins', 'nt', 'createdAt', 'u'])
         && str(d.name, 1, 60) && str(d.phone, 0, 20) && str(d.get('emergency', ''), 0, 20) && str(d.get('mph', ''), 0, 20) && d.ch in ['', 'sms'] && num(d.remind, 5, 1440)
         && okLogo(d.get('logo', ''))
@@ -36,7 +54,8 @@ service cloud.firestore {
         && d.admins is list && d.admins.size() >= 1 && d.admins.size() <= 10
         && d.get('viewers', []) is list && d.get('viewers', []).size() <= 30
         && str(d.nt, 20, 64) && ms(d.createdAt) && ms(d.u)
-        && (!('owner' in d) || (d.owner is string && d.owner in d.admins && d.owner in d.get('viewers', [])));
+        && (!('owner' in d) || (d.owner is string && d.owner in d.admins && d.owner in d.get('viewers', [])))
+        && (!('alerts' in d) || okAlerts(d.alerts));
     }
     function okTrip(d) {
       return d.keys().hasOnly(['by', 'grp', 'age', 'dest', 'kids', 'staff', 'start', 'eta', 'r', 'status', 'back', 'at', 'month', 'uid'])
@@ -74,6 +93,12 @@ service cloud.firestore {
         && num(d.present, 0, 300) && num(d.absent, 0, 300) && num(d.total, 0, 300)
         && d.present + d.absent <= d.total && d.done is bool
         && str(d.by, 1, 40) && ms(d.at) && d.uid == request.auth.uid;
+    }
+    function okPing(d) {
+      return d.keys().hasOnly(['tripId', 'role', 'teacher', 'at', 'by', 'byUid'])
+        && d.keys().hasAll(['tripId', 'role', 'teacher', 'at', 'by', 'byUid'])
+        && str(d.tripId, 8, 40) && d.role in ['teacher', 'manager']
+        && str(d.teacher, 0, 40) && ms(d.at) && str(d.by, 1, 60) && d.byUid == request.auth.uid;
     }
     match /orgs/{oid} {
       allow get: if (account() && request.auth.uid in resource.data.admins) || member(oid);
@@ -161,6 +186,16 @@ service cloud.firestore {
         allow create, update: if writer(oid) && aid.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_g_(default|[a-f0-9]{2,240})')
           && okAttendance(request.resource.data) && aid[0:10] == request.resource.data.day
           && (admin(oid) || mem(oid).get('n', request.resource.data.by) == request.resource.data.by);
+        allow delete: if false;
+      }
+      // manual GPS alert pings from officer/manager to a trip's teacher or facility manager (audit + in-app delivery)
+      match /pings/{pid} {
+        allow read: if admin(oid) || member(oid);
+        allow create, update: if (admin(oid) || (account() && member(oid) && mem(oid).role == 'viewer'))
+          && okPing(request.resource.data)
+          && pid == request.resource.data.tripId + '_' + request.resource.data.role
+          && exists(/databases/$(db)/documents/orgs/$(oid)/trips/$(request.resource.data.tripId))
+          && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(request.resource.data.tripId)).data.status == 'out';
         allow delete: if false;
       }
     }
