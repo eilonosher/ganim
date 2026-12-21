@@ -191,6 +191,8 @@ const demoGeo = () => ({
 function geoSend(force) {
   const t = getTrip(), now = Date.now();
   if (!t || t.id !== geo.tid || !geo.last || !fb?.user() || !oid) return;
+  // a fix the phone has not renewed is not sent again as new: the boards then show it as old
+  if (now - geo.last.t > 2 * GEO_EVERY) return geo.ask?.();
   const moved = geo.prev && metres(geo.prev, geo.last) > 40 && now - geo.sent > 15000;
   if (!force && now - geo.sent < GEO_EVERY && !moved) return;
   geo.sent = now; geo.prev = { ...geo.last };
@@ -214,17 +216,22 @@ function geoStart(t) {
   Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait' });
   const src = DEMO ? demoGeo() : navigator.geolocation;
   if (!src) { geo.st = 'none'; return geoPaint(); }
+  const opts = { enableHighAccuracy: true, maximumAge: 15000, timeout: 60000 };
+  const fix = pos => {
+    if (geo.tid !== t.id) return;
+    geo.last = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy, t: Date.now() };
+    if (geo.st !== 'on') { geo.st = 'on'; geoPaint(); }
+    geoSend(!geo.sent);
+  };
+  const miss = e => {
+    if (geo.tid !== t.id) return;
+    geo.st = e?.code === 1 ? 'off' : geo.last ? 'on' : 'weak';
+    geoPaint();
+  };
+  // a phone standing still may not report again by itself
+  geo.ask = () => { try { src.getCurrentPosition?.(fix, miss, opts); } catch {} };
   try {
-    const id = src.watchPosition(pos => {
-      if (geo.tid !== t.id) return;
-      geo.last = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
-      if (geo.st !== 'on') { geo.st = 'on'; geoPaint(); }
-      geoSend(!geo.sent);
-    }, e => {
-      if (geo.tid !== t.id) return;
-      geo.st = e?.code === 1 ? 'off' : geo.last ? 'on' : 'weak';
-      geoPaint();
-    }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 60000 });
+    const id = src.watchPosition(fix, miss, opts);
     geo.off = () => src.clearWatch(id);
   } catch { geo.st = 'none'; }
   geo.hb = setInterval(() => geoSend(false), DEMO ? 1500 : 20000);
@@ -235,7 +242,7 @@ function geoStart(t) {
 function geoStop(drop) {
   const tid = geo.tid;
   geo.off?.(); clearInterval(geo.hb); clearTimeout(geo.re);
-  Object.assign(geo, { tid: null, off: null, hb: null, last: null, prev: null, st: '' });
+  Object.assign(geo, { tid: null, off: null, hb: null, last: null, prev: null, ask: null, st: '' });
   awake(false);
   if (drop && tid && oid) fbReady.then(f => f.dropLoc(oid, tid)).catch(() => {});
 }
