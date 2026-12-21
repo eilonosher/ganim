@@ -304,7 +304,12 @@ async function fbFlush() {
 // ---------- where a group on a trip is: the teacher's phone sends it while the app is open, the boards show it on a map ----------
 // A web app gets the place only while it is on the screen, so the screen is kept on during a trip; a locked phone leaves its last place, greyed.
 const GEO_EVERY = DEMO ? 3000 : 60000;
-const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null };
+const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null, native: false };
+const nativeGeo = () => !DEMO && window.GanimAndroid && typeof window.GanimAndroid.startTrip === 'function' ? window.GanimAndroid : null;
+window.__ganimAndroidGeo = st => {
+  if (!geo.native || !geo.tid) return;
+  if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+};
 const metres = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
 // the live demo walks the group away from its place instead of asking the phone
 const demoGeo = () => ({
@@ -338,10 +343,38 @@ async function awake(on) {
   } catch { geo.lock = null; }
   geoPaint();
 }
+function nativeStart(t) {
+  const ng = nativeGeo();
+  if (!t || !ng || !geo.native || geo.tid !== t.id || document.hidden) return;
+  clearTimeout(geo.re);
+  const retry = () => {
+    if (!geo.native || geo.tid !== t.id || ng.isTracking?.() || document.hidden) return;
+    geo.re = setTimeout(() => nativeStart(getTrip()), Math.min(60000, 3000 * 2 ** Math.min(5, geo.fail++)));
+  };
+  fbReady.then(f => f.authSession?.()).then(s => {
+    if (!geo.native || geo.tid !== t.id || document.hidden) return;
+    if (!oid || !s) return retry();
+    try {
+      const staleGpsArm = globalThis.GanimAlerts?.getStaleGpsArmSpec?.(oid, t.id, t.start || Date.now()) || null;
+      if (staleGpsArm?.posts?.length) markArmedSids(oid, staleGpsArm.posts.map(p => p.sid));
+      ng.startTrip(JSON.stringify({ oid, tripId: t.id, dest: t.dest || '', grp: t.grp || '', ...s, ...(staleGpsArm ? { staleGpsArm } : {}) }));
+      geo.fail = 0;
+      const st = ng.getStatus?.();
+      if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+    } catch { geo.st = 'none'; geoPaint(); }
+  }, retry);
+}
 function geoStart(t) {
   if (!t || geo.tid === t.id) return geoPaint();
   geoStop();
-  Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait' });
+  const ng = nativeGeo();
+  if (ng) {
+    Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: true });
+    geoPaint();
+    nativeStart(t);
+    return;
+  }
+  Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait', native: false });
   const src = DEMO ? demoGeo() : navigator.geolocation;
   if (!src) { geo.st = 'none'; return geoPaint(); }
   const opts = { enableHighAccuracy: true, maximumAge: 15000, timeout: 60000 };
@@ -381,10 +414,13 @@ function geoStart(t) {
 }
 // drop: the trip ended, its place is taken off the map
 function geoStop(drop) {
-  const tid = geo.tid;
+  const tid = geo.tid, wasNative = geo.native;
   geo.off?.(); geo.pingOff?.(); clearInterval(geo.hb); clearTimeout(geo.re);
-  Object.assign(geo, { tid: null, off: null, pingOff: null, hb: null, last: null, prev: null, ask: null, st: '' });
+  Object.assign(geo, { tid: null, off: null, pingOff: null, hb: null, last: null, prev: null, ask: null, st: '', native: false });
   awake(false);
+  if (wasNative && nativeGeo()) {
+    try { nativeGeo().stopTrip(JSON.stringify({ oid: oid || '', tripId: tid || '', drop: !!drop })); } catch {}
+  }
   if (drop && tid && oid) fbReady.then(f => f.dropLoc(oid, tid)).catch(() => {});
 }
 const GEO_TXT = {
@@ -398,12 +434,18 @@ function geoPaint() {
   const el = $('#geo');
   if (!el || !geo.st) return;
   let [b, sub] = GEO_TXT[geo.st];
-  // without a wake lock the phone may turn the screen off by itself
-  if (geo.st === 'on' && !geo.lock && !DEMO) sub = 'חשוב: לא לכבות את המסך ולא לסגור את האפליקציה עד שחוזרים';
+  if (geo.native) {
+    if (geo.st === 'on') sub = 'המיקום נשלח גם כשהמסך נעול (דרך ההתראה הקבועה), ונמחק מיד בחזרה. לא נשמר מסלול';
+    else if (geo.st === 'wait') sub = 'אם הטלפון שואל, מאשרים גישה למיקום ולהתראות כדי לשלוח מיקום גם כשהמסך נעול';
+    else if (geo.st === 'off') sub = 'כדי שיראו אתכם במפה גם כשהמסך נעול: מאשרים גישה למיקום ולוחצים "לנסות שוב"';
+  } else if (geo.st === 'on' && !geo.lock && !DEMO) {
+    // without a wake lock the phone may turn the screen off by itself
+    sub = 'חשוב: לא לכבות את המסך ולא לסגור את האפליקציה עד שחוזרים';
+  }
   el.className = 'geo ' + geo.st;
   el.innerHTML = `<span class="gpin">${I.pin}</span><div><b>${b}</b><span>${sub}</span></div>${geo.st === 'off' ? '<button type="button" class="link" id="geoAgain">לנסות שוב</button>' : ''}`;
   quiet(el);
-  if ($('#geoAgain')) $('#geoAgain').onclick = () => { const t = getTrip(); geoStop(); geoStart(t); };
+  if ($('#geoAgain')) $('#geoAgain').onclick = () => { const t = getTrip(); if (geo.native) try { nativeGeo()?.requestPermissions?.(); } catch {} geoStop(); geoStart(t); };
 }
 // invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
@@ -456,9 +498,20 @@ async function finishJoin() {
     }
   }
 }
-window.addEventListener('online', () => { fbFlush(); if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render()); });
+window.addEventListener('online', () => {
+  fbFlush();
+  if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render());
+  if (geo.native && geo.tid && !nativeGeo()?.isTracking?.()) nativeStart(getTrip());
+});
 
 const remindAt = t => t.eta || t.start + (cfg?.remind || 120) * 60000;
+function saveFile(name, mime, txt) {
+  if (nativeGeo()?.saveFile) { try { nativeGeo().saveFile(name, mime, txt); return; } catch {} }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: mime }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function icsFile(t) {
   const f = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const at = Math.max(remindAt(t), Date.now() + 2 * 60000), url = appLink();
@@ -470,10 +523,7 @@ function icsFile(t) {
     `SUMMARY:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, `DESCRIPTION:${e('חזרתם? לסמן "חזרנו לגן" באפליקציה: ' + url)}`, `URL:${url}`,
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e('לעדכן חזרה מהטיול – ' + t.dest)}`, 'TRIGGER:PT0M', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar;charset=utf-8' }));
-  a.download = 'tizkoret-tiyul.ics';
-  document.body.appendChild(a); a.click(); a.remove();
+  saveFile('tizkoret-tiyul.ics', 'text/calendar;charset=utf-8', txt);
 }
 function showBrowserNotif(title, body, tag = 'trip') {
   if (DEMO || !('Notification' in window) || Notification.permission !== 'granted') return;
@@ -576,11 +626,21 @@ function scheduleAlerts(t, now = Date.now()) {
   const planned = POL.planTripLateAlerts(orgForPolicies(), t, cfg?.alerts, now);
   const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
   if (ntfyItems.length) queueAlerts(ntfyItems);
-  rearmStaleGps(t, t.start || now, now, true);
+  // In the Android APK, TripLocationService is the single owner of stale_gps dead-man's switch re-arming.
+  if (!nativeGeo()) rearmStaleGps(t, t.start || now, now, true);
 }
 const cancelAlerts = t => {
   const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
   if (dels.length) queueAlerts(dels);
+  if (nativeGeo() && geo.native) {
+    const o = orgForPolicies();
+    if (o.oid && t) {
+      const staleDels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
+      LS.set(`gpsArm:${o.oid}:${t.id || POL.tripKey(t)}`, null);
+      markArmedSids(o.oid, [], staleDels.map(d => d.sid));
+    }
+    return;
+  }
   cancelStaleGps(t);
 };
 // Bridge hook for native Android TripLocationService (PR #11) and attendance completion callers.
@@ -600,11 +660,14 @@ globalThis.GanimAlerts = {
     const t = getTrip();
     if (!o.oid || !o.nt || !t || (targetOid && targetOid !== o.oid) || (tripId && t.id !== tripId)) return null;
     const throttleMs = POL.staleRearmThrottleMs(o.alerts);
+    const refAt = locAt || now;
     return {
       ntfyBase: NTFY,
       throttleMs,
+      refAt,
+      click: appLink(),
       dels: POL.cancelStaleGpsDeadman(o, t, o.alerts),
-      posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, locAt || now, o.alerts, now, { throttleMs }),
+      posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, refAt, o.alerts, now, { throttleMs }),
     };
   },
   cancelStaleGps: t => cancelStaleGps(t || getTrip()),
@@ -790,7 +853,7 @@ function route() {
   return 'welcome';
 }
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!nativeGeo();
 // Android's Chrome hands over its own install prompt for one tap; Safari has none, so there the button shows the taps
 let installAsk = null;
 // only phones get the button on every screen; elsewhere the browser keeps showing its own install offer
@@ -836,7 +899,9 @@ function render(force) {
   clearInterval(render.tick); render.off?.(); render.off = null;
   document.querySelector('.sheet')?.remove();
   screen = force || route();
-  if (screen === 'trip') geoStart(getTrip()); else if (geo.tid) geoStop(!getTrip());
+  if (screen === 'trip') geoStart(getTrip());
+  else if (geo.tid) geoStop(!getTrip());
+  else if (!getTrip() && nativeGeo()?.isTracking?.()) { try { nativeGeo().stopTrip(JSON.stringify({ oid: oid || '', tripId: '', drop: false })); } catch {} }
   iosManifest();
   document.body.dataset.screen = screen;
   ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
@@ -2169,10 +2234,7 @@ const dayOf = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', m
 function csvDownload(list, m, withPlace = false) {
   const head = [...(withPlace ? ['מקום'] : []), 'תאריך', 'גן', 'גיל', 'גננת', 'יעד', 'ילדים שיצאו', 'ילדים שחזרו', 'אנשי צוות', 'שעת יציאה', 'שעת חזרה', 'חזרה מתוכננת', 'באיחור', 'מצב'];
   const lines = [head, ...list.map(t => [...(withPlace ? [t.place] : []), dayOf(t.start), t.grp, t.age, t.by, t.dest, t.kids, t.back ?? '', t.staff, hhmm(t.start), t.status === 'back' ? hhmm(t.at) : '', hhmm(t.r), isLate(t) ? 'כן' : 'לא', t.status === 'back' ? 'חזרו' : 'בחוץ'])];
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-  a.download = `tiyulim-${m}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
+  saveFile(`tiyulim-${m}.csv`, 'text/csv;charset=utf-8', '\ufeff' + lines.map(r => r.map(csvCell).join(',')).join('\r\n'));
 }
 // a month in numbers: totals, trips per gan, the usual destinations, and which weekdays they go out
 function bars(rows) {
@@ -2287,5 +2349,15 @@ fbReady.then(async () => {
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); if (geo.tid) { awake(true); geoSend(true); } } });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    fbFlush(); flushAlerts();
+    if (geo.tid) {
+      if (geo.native) {
+        if (!nativeGeo()?.isTracking?.()) nativeStart(getTrip());
+        else fbReady.then(f => f.authSession?.()).then(s => { if (s && geo.native && geo.tid) try { nativeGeo()?.updateAuth?.(JSON.stringify(s)); } catch {} }).catch(() => {});
+      } else { awake(true); geoSend(true); }
+    }
+  }
+});
 if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

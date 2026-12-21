@@ -2,7 +2,7 @@
 // The web key is public by design; what anyone may read or write is decided by firestore.rules.
 const B = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const CONF = { apiKey: 'AIzaSyAPYghAqkjQskLZN1Cq_Xl3cBcI6hTEPQg', authDomain: 'gan-tiyulim-db.firebaseapp.com', projectId: 'gan-tiyulim-db', appId: '1:587808049298:web:677216571055820b207e4b' };
-let A, F, auth, db;
+let A, F, auth, db, emu = false;
 export async function init() {
   if (db) return;
   const [{ initializeApp }, a, f] = await Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]);
@@ -12,12 +12,27 @@ export async function init() {
   // trips reported without signal are kept on the phone and sent when it comes back
   try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch { db = F.getFirestore(app); }
   if (location.hostname === 'localhost' || location.hostname.startsWith('127.')) {
+    emu = true;
     A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     F.connectFirestoreEmulator(db, '127.0.0.1', 8085);
   }
   await auth.authStateReady();
 }
 export const user = () => auth?.currentUser || null;
+export async function authSession() {
+  const u = user();
+  if (!u) return null;
+  const idToken = await u.getIdToken();
+  return {
+    uid: u.uid,
+    idToken,
+    refreshToken: u.refreshToken || '',
+    apiKey: CONF.apiKey,
+    projectId: CONF.projectId,
+    firestoreOrigin: emu ? 'http://127.0.0.1:8085' : 'https://firestore.googleapis.com',
+    authOrigin: emu ? 'http://127.0.0.1:9099/securetoken.googleapis.com' : 'https://securetoken.googleapis.com',
+  };
+}
 export const isManager = () => !!user() && !user().isAnonymous;
 export const email = () => user()?.email || '';
 export const signUp = (e, p) => A.createUserWithEmailAndPassword(auth, e, p);
