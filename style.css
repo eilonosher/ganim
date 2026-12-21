@@ -330,3 +330,30 @@ i.tile{display:inline-block;min-width:12px;width:12px;height:12px;padding:0;bord
 .tcr .sq{width:40px;height:40px;flex:none;background:var(--field)}
 .tcr .sq.ok{color:var(--ok)}
 .tcr .sq.danger{color:var(--bad)}
+
+/* GPS: the teacher's status on a trip, the boards' map */
+.geo{display:flex;align-items:center;gap:12px;border-radius:var(--r);padding:12px 14px;margin:12px 0 0;border:1.5px solid var(--line);background:#fff}
+.geo .gpin{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:20px;flex:none;background:var(--field);color:var(--muted)}
+.geo div{flex:1;min-width:0}.geo b{display:block;font-size:15.5px;font-weight:700}.geo div span{display:block;font-size:13.5px;color:var(--muted)}
+.geo.on{border-color:var(--ok-line);background:var(--ok-soft)}.geo.on .gpin{background:var(--ok);color:#fff;animation:gp 2s infinite}
+.geo.off,.geo.none{border-color:var(--warn-line);background:var(--warn-soft)}.geo.off .gpin,.geo.none .gpin{background:var(--warn);color:#fff}
+.geo .link{flex:none;padding:6px 0}
+@keyframes gp{0%{box-shadow:0 0 0 0 rgba(4,120,87,.45)}70%{box-shadow:0 0 0 12px rgba(4,120,87,0)}100%{box-shadow:0 0 0 0 rgba(4,120,87,0)}}
+.mapslot{border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:#e8eef3;box-shadow:var(--shadow)}
+.lmap{height:300px;width:100%;font-family:inherit;background:#e8eef3}
+.db.wide .lmap{height:420px}
+.lmk-w{background:none;border:0}
+.lmk{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 7px));display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;background:#fff;border:2px solid var(--k);box-shadow:0 3px 10px rgba(17,24,39,.25);white-space:nowrap;cursor:pointer;direction:rtl;--k:var(--warn)}
+.lmk:after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:7px solid transparent;border-top-color:var(--k);border-bottom:0}
+.lmk i{width:24px;height:24px;border-radius:50%;background:var(--k);color:#fff;display:grid;place-items:center;font-size:14px;font-style:normal}
+.lmk b{font-size:13px;font-weight:700;color:var(--ink)}
+.lmk.late{--k:var(--bad);animation:lp 1.6s infinite}.lmk.old{--k:#6b7280;opacity:.85}
+@keyframes lp{50%{box-shadow:0 0 0 6px rgba(190,18,60,.25),0 3px 10px rgba(17,24,39,.25)}}
+.lpop{display:flex;flex-direction:column;gap:2px;font-family:Rubik,Arial,sans-serif;font-size:14px;min-width:170px}
+.lpop b{font-size:16px}.lpop small{color:var(--muted);font-size:13px}
+.lpop .t{font-weight:600;color:var(--warn)}.lpop .t.late{color:var(--bad)}.lpop .t.old{color:#6b7280}
+.lpop .link{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:0;font-size:14px}
+.lfit{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:8px;padding:7px 10px;background:#fff;color:var(--brand-ink);box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
+.mlgd{margin-top:8px}.mdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--warn);vertical-align:-1px}.mdot.late{background:var(--bad)}.mdot.old{background:#6b7280}
+.lmap.dense .lmk:not(.late) b{display:none}.lmap.dense .lmk:not(.late){padding:3px}
+.lmap.dense .lmk:not(.late):hover b{display:block}

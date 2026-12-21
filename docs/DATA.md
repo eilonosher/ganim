@@ -20,6 +20,7 @@ Nothing else changes.
 | `newId()`, `putTrip(id, tripId, t)`, `patchTrip(id, tripId, p)` | Report a trip, then back / cancel. |
 | `watchTrips(id, since, cb, err)` → stop | Open trips and everything since `since`, live (the board). |
 | `monthTrips(id, 'YYYY-MM')` | A month's trips (history, CSV). |
+| `putLoc(id, tripId, l)`, `dropLoc(id, tripId)`, `watchLocs(id, cb, err)` → stop | Where an open trip is now: the teacher's phone writes it, the boards' map reads it. |
 
 ## The data
 
@@ -30,6 +31,8 @@ Nothing else changes.
 - `tcodes/{code}`: `oid`, `n`: a teacher typing her code finds her place. `codes/{code}`: `oid`, the same for a manager code.
 - `orgs/{id}/trips/{tripId}`: `by`, `grp`, `age`, `dest`, `kids`, `staff`, `start`, `eta`, `r` (return due), `status`
   (`out` → `back` | `cancel`, final), `back` (children back), `at`, `month`, `uid` (who reported).
+- `orgs/{id}/locs/{tripId}`: `lat`, `lng`, `acc` (metres), `at`, `uid`: the last place of an open trip, written only by the phone that
+  reported it while it is `out`, read by managers and officers only, deleted on return. Not part of the backup.
 
 No children's names are stored: the rules allow only these fields. Who may read and write what: `firestore.rules`,
 tested in `tests/e2e.test.js`. The same model on Postgres with row-level security: `supabase/schema.sql`.

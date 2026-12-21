@@ -16,6 +16,22 @@ const CLS = [['פרפרים', '2–3'], ['דבורים', '3–4'], ['צבים', 
 const DESTS = ['הספרייה', 'הגן הבוטני', 'חורשת האקליפטוס', 'מגרש המשחקים', 'חוות החיות', 'המתנ"ס', 'פארק השכונה', 'גן הפסלים'];
 const TN = ['מיכל', 'נועה', 'שירה', 'דנה', 'יעל', 'אורית', 'הדס', 'רותם'];
 
+// a made-up council on a real map (the Lower Galilee): every place has a spot, every trip walks away from it
+const C0 = [32.6995, 35.4465];
+const hash = x => [...String(x)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+export function home(oid) {
+  if (!oid || oid === MAIN) return C0;
+  const h = hash(oid), a = (h % 360) * Math.PI / 180, r = 0.012 + (h % 97) / 97 * 0.05;
+  return [C0[0] + r * Math.sin(a) * 0.85, C0[1] + r * Math.cos(a)];
+}
+// where a group is, so many minutes into its trip: along a gentle curve, up to about a kilometre away
+export function walk(oid, tid, start, now = Date.now(), fast = 1) {
+  const [la, ln] = home(oid), h = hash(tid), a = (h % 360) * Math.PI / 180;
+  const m = Math.min(1100, Math.max(0, now - start) / 60000 * 55 * fast), k = m / 111000;
+  const bend = Math.sin(m / 260) * 0.0016;
+  return [la + k * Math.sin(a) + bend * Math.cos(a), ln + (k * Math.cos(a) - bend * Math.sin(a)) / 0.84];
+}
+const spot = (p, oid, id, t, now, ago = 3) => { const [lat, lng] = walk(oid, id, t.start, now - ago * 60000); (p.locs ||= {})[id] = { lat, lng, acc: 12 + hash(id) % 20, at: now - ago * 60000, uid: t.uid }; };
 export const db = { orgs: {}, codes: {}, tcodes: {}, subs: new Set(), auth: {} };
 
 function place(oid, o, now) {
@@ -25,7 +41,7 @@ function place(oid, o, now) {
   return db.orgs[oid];
 }
 function history(p, groups, teachers, i, now) {
-  const put = o => { const id = tripId() + Object.keys(p.trips).length; p.trips[id] = { by: '', grp: '', age: '', dest: '', kids: 12, staff: 2, eta: null, uid: 'demo-x', month: monthOf(o.start), back: null, ...o }; };
+  const put = o => { const id = tripId() + Object.keys(p.trips).length; const t = p.trips[id] = { by: '', grp: '', age: '', dest: '', kids: 12, staff: 2, eta: null, uid: 'demo-x', month: monthOf(o.start), back: null, ...o }; return [id, t]; };
   groups.forEach((g, k) => {
     const base = { by: teachers[k % teachers.length], grp: g.n, age: g.a, staff: 2 + ((i + k) % 2) };
     for (let d = 1; d <= 26; d++) {
@@ -51,7 +67,8 @@ export function reset(guided = false) {
     for (const n of teachers) { const c = code(8); p.keys.pc[c] = n; db.tcodes[c] = { oid: MAIN, n }; if (n === 'רינה') p.members[USERS.t.uid] = { role: 'teacher', key: c, at: now, n }; }
     p.members[USERS.m.uid] = { role: 'manager', key: p.keys.mk, at: now };
     const put = history(p, groups, teachers, 0, now);
-    put({ by: 'נועה', grp: 'תינוקייה', age: '0–1', dest: 'חוות החיות', kids: 18, staff: 3, start: now - 40 * 60000, r: now + 80 * 60000, status: 'out', at: now - 40 * 60000 });
+    const [nid, nt] = put({ by: 'נועה', grp: 'תינוקייה', age: '0–1', dest: 'חוות החיות', kids: 18, staff: 3, start: now - 40 * 60000, r: now + 80 * 60000, status: 'out', at: now - 40 * 60000 });
+    spot(p, MAIN, nid, nt, now, 1);
     addCouncil(now);
   }
   return db;
@@ -66,8 +83,9 @@ export function addCouncil(now = Date.now()) {
     const put = history(q, gs, ts, i, now);
     gs.forEach((g, k) => {
       const r = (i * 7 + k * 3) % 10, base = { by: ts[k], grp: g.n, age: g.a, kids: 10 + ((i + k) % 12), staff: 2, dest: DESTS[(i + k) % DESTS.length] };
-      if (r < 3) put({ ...base, start: now - (30 + r * 15) * 60000, r: now + (90 - r * 15) * 60000, status: 'out', at: now - 50 * 60000 });
-      if (r === 3 && i % 5 === 0) put({ ...base, start: now - 150 * 60000, r: now - 30 * 60000, status: 'out', at: now - 150 * 60000 });
+      // most open trips send where they are; one phone went quiet a while ago, and one never shared its place
+      if (r < 3) { const [id, t] = put({ ...base, start: now - (30 + r * 15) * 60000, r: now + (90 - r * 15) * 60000, status: 'out', at: now - 50 * 60000 }); if ((i + k) % 9 !== 4) spot(q, oid, id, t, now, i % 8 === 3 ? 24 : 1 + (i + k) % 4); }
+      if (r === 3 && i % 5 === 0) { const [id, t] = put({ ...base, start: now - 150 * 60000, r: now - 30 * 60000, status: 'out', at: now - 150 * 60000 }); spot(q, oid, id, t, now, 2); }
       if (r === 4) { const s = now - 4 * 3600000; put({ ...base, start: s, r: s + 7200000, status: 'back', back: base.kids, at: s + 6000000 }); }
     });
     if (i === 7) { const s = now - 150 * 60000; put({ by: ts[0], grp: gs[0].n, age: gs[0].a, dest: 'הגן הבוטני', kids: 14, staff: 2, start: s, r: s + 7200000, status: 'back', back: 13, at: now - 25 * 60000 }); }

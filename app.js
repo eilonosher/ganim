@@ -174,6 +174,87 @@ async function fbFlush() {
   }
   await Promise.all(writes);
 }
+// ---------- where a group on a trip is: the teacher's phone sends it while the app is open, the boards show it on a map ----------
+// A web app gets the place only while it is on the screen, so the screen is kept on during a trip; a locked phone leaves its last place, greyed.
+const GEO_EVERY = DEMO ? 3000 : 60000;
+const geo = { tid: null, off: null, hb: null, last: null, prev: null, sent: 0, fail: 0, re: null, st: '', lock: null };
+const metres = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
+// the live demo walks the group away from its place instead of asking the phone
+const demoGeo = () => ({
+  watchPosition(ok) {
+    const step = () => { const t = getTrip(); if (!t) return; const [latitude, longitude] = top.ganimDemo.walk(oid, t.id, t.start, Date.now(), 8); ok({ coords: { latitude, longitude, accuracy: 14 }, timestamp: Date.now() }); };
+    setTimeout(step, 400);
+    return setInterval(step, GEO_EVERY);
+  },
+  clearWatch: id => clearInterval(id),
+});
+function geoSend(force) {
+  const t = getTrip(), now = Date.now();
+  if (!t || t.id !== geo.tid || !geo.last || !fb?.user() || !oid) return;
+  const moved = geo.prev && metres(geo.prev, geo.last) > 40 && now - geo.sent > 15000;
+  if (!force && now - geo.sent < GEO_EVERY && !moved) return;
+  geo.sent = now; geo.prev = { ...geo.last };
+  const r = v => Math.round(v * 1e5) / 1e5;
+  // the trip itself may not be in the database yet (weak signal): try again soon, then less often
+  const again = () => { if (geo.tid !== t.id) return; geo.sent = 0; clearTimeout(geo.re); geo.re = setTimeout(() => geoSend(true), Math.min(60000, 3000 * 2 ** geo.fail++)); };
+  if ((LS.get('fbq') || []).some(q => q.tid === t.id && q.op === 'put')) return again();
+  fb.putLoc(oid, t.id, { lat: r(geo.last.lat), lng: r(geo.last.lng), acc: Math.min(100000, Math.round(geo.last.acc || 0)), at: now, uid: fb.user().uid }).then(() => { geo.fail = 0; }, again);
+}
+async function awake(on) {
+  try {
+    if (!on) { const l = geo.lock; geo.lock = null; await l?.release(); return; }
+    if (DEMO || !navigator.wakeLock || document.hidden || geo.lock) return;
+    geo.lock = await navigator.wakeLock.request('screen');
+    geo.lock.addEventListener('release', () => { geo.lock = null; });
+  } catch { geo.lock = null; }
+}
+function geoStart(t) {
+  if (!t || geo.tid === t.id) return geoPaint();
+  geoStop();
+  Object.assign(geo, { tid: t.id, last: null, prev: null, sent: 0, fail: 0, st: 'wait' });
+  const src = DEMO ? demoGeo() : navigator.geolocation;
+  if (!src) { geo.st = 'none'; return geoPaint(); }
+  try {
+    const id = src.watchPosition(pos => {
+      if (geo.tid !== t.id) return;
+      geo.last = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
+      if (geo.st !== 'on') { geo.st = 'on'; geoPaint(); }
+      geoSend(!geo.sent);
+    }, e => {
+      if (geo.tid !== t.id) return;
+      geo.st = e?.code === 1 ? 'off' : geo.last ? 'on' : 'weak';
+      geoPaint();
+    }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 60000 });
+    geo.off = () => src.clearWatch(id);
+  } catch { geo.st = 'none'; }
+  geo.hb = setInterval(() => geoSend(false), DEMO ? 1500 : 20000);
+  awake(true);
+  geoPaint();
+}
+// drop: the trip ended, its place is taken off the map
+function geoStop(drop) {
+  const tid = geo.tid;
+  geo.off?.(); clearInterval(geo.hb); clearTimeout(geo.re);
+  Object.assign(geo, { tid: null, off: null, hb: null, last: null, prev: null, st: '' });
+  awake(false);
+  if (drop && tid && oid) fbReady.then(f => f.dropLoc(oid, tid)).catch(() => {});
+}
+const GEO_TXT = {
+  wait: ['מאתרים את המיקום…', 'אם הטלפון שואל, מאשרים גישה למיקום'],
+  on: ['המנהלת והקב"ט רואים אתכם במפה', 'המסך נשאר דלוק עד שחוזרים. האפליקציה צריכה להישאר פתוחה'],
+  weak: ['אין קליטת GPS כרגע', 'ממשיכים לנסות לבד'],
+  off: ['המיקום כבוי', 'כדי שיראו אתכם במפה: מאשרים גישה למיקום בהגדרות של הדפדפן, ולוחצים "לנסות שוב"'],
+  none: ['הטלפון הזה לא שולח מיקום', 'הדיווח על הטיול נשמר כרגיל'],
+};
+function geoPaint() {
+  const el = $('#geo');
+  if (!el || !geo.st) return;
+  const [b, sub] = GEO_TXT[geo.st];
+  el.className = 'geo ' + geo.st;
+  el.innerHTML = `<span class="gpin">${I.pin}</span><div><b>${b}</b><span>${sub}</span></div>${geo.st === 'off' ? '<button type="button" class="link" id="geoAgain">לנסות שוב</button>' : ''}`;
+  quiet(el);
+  if ($('#geoAgain')) $('#geoAgain').onclick = () => { const t = getTrip(); geoStop(); geoStart(t); };
+}
 // invite links: #j=<daycare>.<teacher key>, #m=<daycare>.<manager key>
 const hashArg = (k, h = location.hash) => (h.replace(/^#/, '').split('&').find(x => x.startsWith(k + '=')) || '').slice(k.length + 1);
 function takeLink(h = location.hash) {
@@ -472,6 +553,7 @@ function render(force) {
   clearInterval(render.tick); render.off?.(); render.off = null;
   document.querySelector('.sheet')?.remove();
   screen = force || route();
+  if (screen === 'trip') geoStart(getTrip()); else if (geo.tid) geoStop(!getTrip());
   iosManifest();
   document.body.dataset.screen = screen;
   ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
@@ -927,6 +1009,7 @@ function tripScreen() {
         <p class="meta">${t.kids} ילדים · ${t.staff} אנשי צוות</p>
         <div class="times"><div><span>יצאתם</span><b>${when(t.start)}</b></div><div><span>${t.eta ? 'חוזרים' : 'תזכורת'}</span><b>${when(remindAt(t), t.start)}</b></div><div><span>בחוץ כבר</span><b class="timer" id="timer">${clock(Date.now() - t.start)}</b></div></div>
         <div id="late"></div>`)}
+      <section class="geo wait" id="geo" role="status"></section>
       <section class="card">${stepper('kidsBack', t.kids, `<span class="tag g">${I.kid}</span>כשחוזרים: כמה ילדים חזרו?`)}<p class="hint" id="miss" aria-live="polite"></p></section>
       <div class="foot">
         <button class="link" id="cal">${I.bell}תזכורת ביומן ל-${when(remindAt(t))}</button>
@@ -936,6 +1019,7 @@ function tripScreen() {
     </div></div>
     <div class="dock"><button class="btn big ok" id="back"><span class="bi">${I.check}</span><span id="backL">חזרנו לגן</span></button></div>`;
   bindSteppers();
+  geoPaint();
   const backLabel = () => {
     const n = count($('#kidsBack').value), miss = n >= 0 && n < t.kids;
     $('#backL').textContent = n === t.kids ? `חזרנו לגן, כל ${t.kids} הילדים` : n >= 0 && String($('#kidsBack').value).trim() !== '' ? `חזרנו לגן עם ${n} ילדים` : 'חזרנו לגן';
@@ -1095,8 +1179,93 @@ function bindFilters(f, draw) {
 }
 const sortUnits = us => us.map((u, i) => [u, i]).sort(([a], [b]) => RANK[a.st] - RANK[b.st]);
 
+// ---------- the boards' map: every group on a trip where its phone last was ----------
+const STALE = 10 * 60000;
+let LF = null;
+const leaflet = () => LF ||= new Promise((ok, no) => {
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/leaflet.css'; document.head.appendChild(css);
+  const js = document.createElement('script'); js.src = 'vendor/leaflet.js';
+  js.onload = () => ok(window.L); js.onerror = () => { LF = null; css.remove(); js.remove(); no(new Error('map')); };
+  document.head.appendChild(js);
+});
+const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 60 ? `לפני ${m} דקות` : m < 120 ? 'לפני שעה' : `לפני ${Math.floor(m / 60)} שעות`; };
+// the open trips of one place, with where they are and those whose phone sent nothing yet
+function spots(p, ts, ls, now) {
+  const at = new Map((ls || []).map(l => [l.id, l])), out = (ts || []).filter(t => t.status === 'out');
+  const name = t => t.grp ? grpLabel(t.grp, t.age) : t.by;
+  const one = t => ({ id: p.oid + '/' + t.id, name: name(t), place: p.name || '', by: t.by, kids: t.kids, dest: t.dest, late: isLate(t, now) });
+  return {
+    on: out.filter(t => at.has(t.id)).map(t => { const l = at.get(t.id); return { ...one(t), lat: l.lat, lng: l.lng, acc: l.acc, at: l.at, old: now - l.at > STALE }; }),
+    none: out.filter(t => !at.has(t.id)).map(one),
+  };
+}
+// a manager tidies what a closed trip left behind (a phone that ended its trip without signal)
+const sweep = (pid, ts, ls) => { for (const l of ls || []) { const t = (ts || []).find(x => x.id === l.id); if (t ? t.status !== 'out' : Date.now() - l.at > KEEP_H * 3600000) fb.dropLoc(pid, l.id).catch(() => {}); } };
+function mapHtml(sp, many) {
+  const n = sp.on.length + sp.none.length;
+  if (!n) return '';
+  return `<h2 class="dh2">איפה הקבוצות עכשיו <small>${sp.on.length === n ? (n === 1 ? 'קבוצה אחת בטיול' : `${n} קבוצות בטיול`) : `${sp.on.length} מתוך ${n} על המפה`}</small></h2>
+    ${sp.on.length ? `<div class="mapslot" id="mapSlot"></div><div class="lgd mlgd"><span><i class="mdot"></i>בטיול</span><span><i class="mdot late"></i>מאחרים</span><span><i class="mdot old"></i>לא התעדכן מעל 10 דקות</span></div>` : ''}
+    ${sp.none.length ? `<section class="rl">${sp.none.map(x => `<div class="rr"><span class="rk">${I.pin}</span><div><b>${esc(many ? x.place + ' · ' + x.name : x.name)}</b><span>עוד אין מיקום מהטלפון של ${esc(x.by)}</span></div></div>`).join('')}</section>` : ''}`;
+}
+const MAP = { el: null, m: null, L: null, mk: new Map(), keys: '', items: [], many: false };
+const mTone = x => x.late ? 'late' : x.old ? 'old' : 'out';
+const mPop = (x, now) => `<div class="lpop" dir="rtl"><b>${esc(x.name)}</b>${MAP.many ? `<small>${esc(x.place)}</small>` : ''}
+  <span>${x.kids} ילדים · גננת: ${esc(x.by)}</span><span>יעד: ${esc(x.dest)}</span>
+  <span class="t ${mTone(x)}">${x.late ? 'מאחרים לחזור · ' : ''}המיקום עודכן ${ago(x.at, now)}</span>
+  <button type="button" class="link" data-nav="${x.lat},${x.lng}">${I.pin}ניווט לשם</button></div>`;
+function mapFit() {
+  const { m, L, items } = MAP;
+  if (!m || !items.length) return;
+  MAP.moved = false;
+  if (items.length === 1) m.setView([items[0].lat, items[0].lng], 16);
+  else m.fitBounds(L.latLngBounds(items.map(x => [x.lat, x.lng])), { paddingTopLeft: [40, 70], paddingBottomRight: [40, 20], maxZoom: 16 });
+}
+async function mapMount(items, many) {
+  MAP.items = items; MAP.many = many;
+  const slot = $('#mapSlot');
+  if (!slot) return;
+  if (!MAP.el) { MAP.el = document.createElement('div'); MAP.el.className = 'lmap'; MAP.el.dir = 'ltr'; }
+  slot.appendChild(MAP.el);
+  let L;
+  try { L = await leaflet(); } catch { if (slot.isConnected) slot.innerHTML = '<p class="hint">המפה לא נטענה. לבדוק את החיבור</p>'; return; }
+  if (!MAP.el.isConnected) return;
+  if (!MAP.m) {
+    MAP.L = L;
+    MAP.m = L.map(MAP.el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
+    MAP.m.attributionControl.setPrefix(false);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(MAP.m);
+    const Fit = L.Control.extend({ onAdd() { const b = L.DomUtil.create('button', 'lfit'); b.type = 'button'; b.textContent = 'כל הקבוצות'; L.DomEvent.disableClickPropagation(b); b.onclick = mapFit; return b; } });
+    new Fit({ position: 'topright' }).addTo(MAP.m);
+    // many groups far apart: only their icons, the late ones keep their names; closer in, every name
+    const dense = () => MAP.el.classList.toggle('dense', MAP.items.length > 8 && MAP.m.getZoom() < 15);
+    MAP.m.on('zoomend', dense); MAP.dense = dense;
+    // until she moves the map herself, it keeps every group in sight
+    MAP.m.on('dragstart', () => { MAP.moved = true; });
+    MAP.el.addEventListener('click', e => { const b = e.target.closest?.('[data-nav]'); if (b) go('https://www.google.com/maps/dir/?api=1&destination=' + b.dataset.nav); });
+  }
+  MAP.m.invalidateSize();
+  const now = Date.now(), seen = new Set();
+  for (const x of MAP.items) {
+    seen.add(x.id);
+    const html = `<div class="lmk ${mTone(x)}"><i>${I.bus}</i><b>${esc(x.name)}</b></div>`;
+    let k = MAP.mk.get(x.id);
+    if (!k) {
+      k = { m: L.marker([x.lat, x.lng], { icon: L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] }), title: x.name, riseOnHover: true }).addTo(MAP.m).bindPopup('', { closeButton: true, autoPanPadding: [20, 20] }),
+        c: L.circle([x.lat, x.lng], { radius: x.acc || 0, stroke: false, fillOpacity: 0.12, interactive: false }).addTo(MAP.m) };
+      MAP.mk.set(x.id, k);
+    }
+    if (k.html !== html) { k.m.setIcon(L.divIcon({ className: 'lmk-w', html, iconSize: [0, 0] })); k.html = html; }
+    k.m.setLatLng([x.lat, x.lng]).setZIndexOffset(x.late ? 1000 : x.old ? -100 : 0).setPopupContent(mPop(x, now));
+    k.c.setLatLng([x.lat, x.lng]).setRadius(x.acc > 25 && x.acc < 3000 ? x.acc : 0).setStyle({ fillColor: x.late ? '#be123c' : x.old ? '#6b7280' : '#b45309' });
+  }
+  for (const [id, k] of MAP.mk) if (!seen.has(id)) { k.m.remove(); k.c.remove(); MAP.mk.delete(id); }
+  const keys = [...seen].sort().join('|');
+  if (keys !== MAP.keys || (!MAP.moved && !MAP.items.every(x => MAP.m.getBounds().pad(-0.1).contains([x.lat, x.lng])))) { MAP.keys = keys; mapFit(); }
+  MAP.dense();
+}
 function dashScreen() {
-  let trips = null, err = false;
+  let trips = null, err = false, locs = [];
   const f = dashScreen.f ||= { s: 'all', q: '', p: '', a: '' };
   const draw = () => {
     if (screen !== 'dash') return;
@@ -1106,6 +1275,7 @@ function dashScreen() {
     const late = out.filter(t => isLate(t, now)), shortN = back.filter(missing).length;
     const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
+    const sp = spots({ oid, name: cfg?.gan || '' }, ts, locs, now);
     const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
     const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
@@ -1113,6 +1283,7 @@ function dashScreen() {
     redraw(() => app.innerHTML = `<div class="db">${topbar(esc(cfg?.gan || 'המעון'), 'לוח מנהלת', live(err))}
       ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
       ${trips ? `${kpisHtml(us, ts, f, now)}
+      ${mapHtml(sp, false)}
       ${us.length > 4 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
       ${many ? filterHtml(us, f) : ''}
       <div class="cols"><div>
@@ -1124,10 +1295,13 @@ function dashScreen() {
     </div>${tabs('dash')}`);
     bindTabs();
     bindFilters(f, draw);
+    mapMount(sp.on, false);
     scrollTo(0, y);
   };
   draw();
-  render.off = fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); }, () => { err = true; draw(); });
+  const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
+    fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {})];
+  render.off = () => offs.forEach(x => x());
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
   dashScreen.draw = draw;
 }
@@ -1170,7 +1344,8 @@ function placeSheet() {
 const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 function kabatScreen() {
   let places = null, err = false;
-  const trips = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
+  const trips = {}, locs = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
+  let spNow = { on: [], none: [] };
   if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
   const rep = kabatScreen.rep ||= { m: monthOf(Date.now()), rows: null, err: false, p: '', at: 0 };
@@ -1195,6 +1370,7 @@ function kabatScreen() {
       : out ? (out === 1 ? 'קבוצה אחת בטיול' : `${out} קבוצות בטיול`) : 'כולם בגן';
     const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : miss ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
+    spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
     // with many classes, the list shows only what is out or needs attention; the squares above show the rest
     const compact = us.length > 12 && !f.p && !f.q && f.s !== 'in';
@@ -1206,6 +1382,7 @@ function kabatScreen() {
     return `${strip(theme, late || miss ? I.alert : out ? I.bus : I.check, title, sub)}
       ${!places ? '' : !places.length ? `<button class="btn soft" id="toPlaces">${I.plus}פתיחת גן או מעון חדש</button>` : `
       ${kpisHtml(us, ts, f, now)}
+      ${mapHtml(spNow, places.length > 1)}
       ${liveRings(us, places)}
       <h2 class="dh2">כל הכיתות במבט אחד <small>${places.length} גנים ומעונות · ${us.length} כיתות</small></h2>
       ${tilesHtml(us, f, true)}
@@ -1254,7 +1431,7 @@ function kabatScreen() {
     $('#out').onclick = signOutAll;
     app.querySelectorAll('[data-ktab]').forEach(b => b.onclick = () => { store.set('ktab', b.dataset.ktab); if (b.dataset.ktab === 'rep') Object.assign(rep, { rows: null, err: false, loading: null }); scrollTo(0, 0); draw(); });
     if ($('#toPlaces')) $('#toPlaces').onclick = () => { store.set('ktab', 'places'); draw(); };
-    if (t === 'dash') bindFilters(f, draw);
+    if (t === 'dash') { bindFilters(f, draw); mapMount(spNow.on, places && places.length > 1); }
     if ($('#pq')) $('#pq').oninput = e => { pf.q = e.target.value; draw(); };
     if ($('#newPlace')) $('#newPlace').onclick = placeSheet;
     if (t === 'rep') {
@@ -1288,6 +1465,7 @@ function kabatScreen() {
     // a gan the manager adds, or a new number, shows here by itself
     for (const p of list) offs.push(fb.watchOrg(p.oid, o => { if (o) { Object.assign(p, o); draw(); } }, () => {}));
     for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
+    for (const p of list) offs.push(fb.watchLocs(p.oid, l => { locs[p.oid] = l; if (p.owner === uid && trips[p.oid]) sweep(p.oid, trips[p.oid], l); if (tab() === 'dash') draw(); }, () => {}));
     rep.rows = null; rep.loading = null;
     draw();
   }, () => { err = true; draw(); });
@@ -1420,5 +1598,5 @@ fbReady.then(async () => {
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { fbFlush(); flushAlerts(); if (geo.tid) { awake(true); geoSend(true); } } });
 if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

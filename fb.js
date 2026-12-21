@@ -147,6 +147,10 @@ export function watchTrips(oid, since, cb, err) {
   const u = [sub(F.query(c, F.where('status', '==', 'out')), 0), sub(F.query(c, F.where('start', '>=', since)), 1)];
   return () => u.forEach(f => f());
 }
+// where a group on a trip is now: one document per open trip, written by the teacher's phone, read by the boards only
+export const putLoc = (oid, tid, l) => F.setDoc(d(oid, 'locs', tid), l);
+export const dropLoc = (oid, tid) => F.deleteDoc(d(oid, 'locs', tid));
+export const watchLocs = (oid, cb, err) => F.onSnapshot(F.collection(db, 'orgs', oid, 'locs'), s => cb(s.docs.map(x => ({ id: x.id, ...x.data() }))), err);
 export async function monthTrips(oid, month) {
   const s = await F.getDocs(F.query(F.collection(db, 'orgs', oid, 'trips'), F.where('month', '==', month)));
   return s.docs.map(x => ({ id: x.id, ...x.data() }));
