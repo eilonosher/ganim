@@ -9,3 +9,4 @@ android/local.properties
 *.jks
 .dev-seed-output.json
 acceptance-android-*.png
+apk/*.apk
