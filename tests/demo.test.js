@@ -179,3 +179,51 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('mobile demo: one phone at a time with role tabs, skip/prev rescue, and quote CTA only at end', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const errors = [];
+  await ctx.route(/tile\.openstreetmap\.org/, r => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
+  const p = await ctx.newPage();
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(BASE + 'demo.html');
+  const until = async (fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await fn().catch(() => false)) return true; return false; };
+
+  assert.ok(await until(async () => await p.locator('#roleTabs').isVisible()), 'role tabs visible on mobile');
+  assert.equal(await p.locator('#toPrice').isVisible(), false, 'quote CTA hidden before customer sees value');
+
+  // Exactly one phone visible, rendered at readable width (not 3 shrunken ~100px phones)
+  const visCols = await p.locator('.col').evaluateAll(els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => ({ w: e.dataset.w, width: e.getBoundingClientRect().width })));
+  assert.equal(visCols.length, 1, 'only one phone shown on mobile');
+  assert.equal(visCols[0].w, 'k', 'starts on officer phone for step 1');
+  assert.ok(visCols[0].width >= 260, `single phone must be full/readable width, got ${visCols[0].width}`);
+
+  // Role switcher switches cleanly to manager and teacher
+  await p.click('#roleTabs button[data-role="m"]');
+  assert.equal(await p.locator('.col[data-w="m"]').isVisible(), true);
+  assert.equal(await p.locator('.col[data-w="k"]').isVisible(), false);
+  await p.click('#roleTabs button[data-role="k"]');
+  assert.equal(await p.locator('.col[data-w="k"]').isVisible(), true);
+
+  // Skip advances to step 2 without getting stuck, Prev goes back to step 1 without restarting
+  assert.equal(await p.locator('#gStep').textContent(), 'שלב 1 מתוך 24');
+  assert.equal(await p.locator('#gPrev').isDisabled(), true, 'prev disabled on step 1');
+  await p.click('#gSkipBar');
+  assert.ok(await until(async () => (await p.locator('#gStep').textContent()) === 'שלב 2 מתוך 24'), 'skip advances to step 2');
+  assert.equal(await p.locator('#toPrice').isVisible(), false, 'quote CTA still hidden mid-demo');
+  assert.equal(await p.locator('#gPrev').isDisabled(), false);
+  await p.click('#gPrev');
+  assert.ok(await until(async () => (await p.locator('#gStep').textContent()) === 'שלב 1 מתוך 24'), 'prev returns to step 1 without restart');
+
+  // Entering free mode (or reaching end) reveals the quote CTA and opens pricing cleanly on mobile
+  await p.click('#toFree');
+  assert.ok(await until(async () => await p.locator('#toPrice').isVisible()), 'quote CTA shown at end / free mode');
+  await p.click('#toPrice');
+  assert.ok(await p.locator('#price').isVisible());
+  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 2, `no horizontal overflow on mobile pricing (got ${overflow})`);
+  await p.click('#pX');
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
