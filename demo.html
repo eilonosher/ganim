@@ -478,9 +478,11 @@ function showPrice(i) {
   all.forEach((el, k) => { el.hidden = k !== P; });
   $('#pDots').innerHTML = all.map((_, k) => `<i${k === P ? ' class="on"' : ''}></i>`).join('');
   $('#pPrev').disabled = P === 0; $('#pNext').disabled = P === all.length - 1;
+  const open = !$('#price').hidden;
   $('#price').hidden = false; $('#ring').style.display = 'none';
+  if (!open || document.activeElement?.disabled) ($('#pNext').disabled ? $('#pPrev') : $('#pNext')).focus();
 }
-function closePrice() { $('#price').hidden = true; }
+function closePrice() { if ($('#price').hidden) return; $('#price').hidden = true; $('#toPrice').focus(); }
 function priceKey(e) {
   if (e.key === 'ArrowLeft' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); showPrice(P + 1); }
   else if (e.key === 'ArrowRight' || e.key === 'PageUp') { e.preventDefault(); showPrice(P - 1); }
