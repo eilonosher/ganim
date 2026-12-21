@@ -772,7 +772,7 @@ function initLab(envInfo) {
   }
 
   const slotUrl = (slotId, personaId, prefix = 'lab') =>
-    `./?devslot=${encodeURIComponent(prefix + slotId)}&devuser=${encodeURIComponent(personaId)}`;
+    `./?devslot=${encodeURIComponent(`${prefix}${slotId}_${personaId}`)}&devuser=${encodeURIComponent(personaId)}`;
 
   function syncScreensUrl() {
     const q = new URLSearchParams(location.search);
