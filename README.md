@@ -24,6 +24,16 @@
 npm test   # מאגר מקומי (Firebase emulators) וטלפונים מדומים: כל המסלולים וכללי הגישה
 ```
 
+## סביבת בדיקות (DEV) וזריעת נתוני דמה
+
+פירוט מלא: `docs/ENVIRONMENTS.md`. להרצת זריעת נתונים מול סביבת DEV בענן (`eilontomerrest`) חובה להגדיר מפתח Web API במשתנה סביבה (אין ברירת מחדל בקוד):
+
+```bash
+export DEV_FIREBASE_API_KEY="<web-api-key-of-eilontomerrest>"
+export GOOGLE_TOKEN="$(gcloud auth print-access-token)"
+node scripts/seed-dev.js --target=dev --reset --confirm
+```
+
 ## העלאה
 
 ```bash

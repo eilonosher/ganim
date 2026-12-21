@@ -8,7 +8,7 @@
 // Usage:
 //   node scripts/seed-dev.js                          # seed local Firebase emulators (default, safe)
 //   node scripts/seed-dev.js --reset --confirm        # wipe & re-seed local emulators
-//   GOOGLE_TOKEN=... node scripts/seed-dev.js --target=dev --reset --confirm
+//   DEV_FIREBASE_API_KEY=... GOOGLE_TOKEN=... node scripts/seed-dev.js --target=dev --reset --confirm
 //   node scripts/seed-dev.js --json                   # emit machine-readable JSON summary to stdout
 'use strict';
 
@@ -27,9 +27,8 @@ const FIRESTORE_URL = process.env.FIRESTORE_URL || (TARGET === 'emulator' ? 'htt
 const AUTH_URL = process.env.AUTH_URL || (TARGET === 'emulator' ? 'http://127.0.0.1:9099/identitytoolkit.googleapis.com' : 'https://identitytoolkit.googleapis.com');
 const APP_URL = process.env.APP_URL || (TARGET === 'emulator' ? 'http://127.0.0.1:8080' : 'https://ganim-app-dev.web.app');
 
-const DEFAULT_DEV_API_KEY = 'AIzaSyCdbrWzoQIZuYDJqe53rvTVOKSf9rwEsCM';
-const API_KEY = TARGET === 'emulator' ? 'demo-ganim-dev-emulator-key' : (process.env.DEV_FIREBASE_API_KEY || DEFAULT_DEV_API_KEY);
-const FS_TOKEN = TARGET === 'emulator' ? 'owner' : (process.env.GOOGLE_TOKEN || '');
+const API_KEY = TARGET === 'emulator' ? 'demo-ganim-dev-emulator-key' : (process.env.DEV_FIREBASE_API_KEY || '').trim();
+const FS_TOKEN = TARGET === 'emulator' ? 'owner' : (process.env.GOOGLE_TOKEN || '').trim();
 
 // HARD SAFETY CHECK — impossible to bypass against production (projectId, URL, or API key)
 assertNotProduction({
@@ -46,8 +45,22 @@ if (TARGET !== 'emulator' && TARGET !== 'dev') {
   process.exit(1);
 }
 
-if (TARGET === 'dev' && (!API_KEY || !FS_TOKEN)) {
-  console.error('For --target=dev, set GOOGLE_TOKEN (e.g. from `gcloud auth print-access-token` or Firebase access token).');
+if (TARGET === 'dev' && !API_KEY) {
+  console.error(
+    'Missing DEV_FIREBASE_API_KEY environment variable.\n' +
+    'For --target=dev, set it to the Firebase Web API key of project eilontomerrest, e.g.:\n' +
+    '  export DEV_FIREBASE_API_KEY="<eilontomerrest-web-api-key>"\n' +
+    '  export GOOGLE_TOKEN="$(gcloud auth print-access-token)"\n' +
+    '  node scripts/seed-dev.js --target=dev --reset --confirm'
+  );
+  process.exit(1);
+}
+
+if (TARGET === 'dev' && !FS_TOKEN) {
+  console.error(
+    'Missing GOOGLE_TOKEN environment variable.\n' +
+    'For --target=dev, set GOOGLE_TOKEN (e.g. from `gcloud auth print-access-token` or Firebase access token).'
+  );
   process.exit(1);
 }
 

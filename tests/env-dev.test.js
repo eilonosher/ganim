@@ -70,6 +70,16 @@ test('seed-dev and deploy scripts enforce production safety gates', () => {
   );
 
   assert.throws(
+    () => execFileSync(process.execPath, [path.join(ROOT, 'scripts/seed-dev.js'), '--target=dev'], {
+      env: { ...process.env, PROJECT: DEV_PROJECT_ID, DEV_FIREBASE_API_KEY: '', GOOGLE_TOKEN: 'dummy' },
+      stdio: 'pipe',
+    }),
+    /Missing DEV_FIREBASE_API_KEY/
+  );
+
+  assert.equal(fs.readFileSync(path.join(ROOT, 'scripts/seed-dev.js'), 'utf8').includes('AIza'), false);
+
+  assert.throws(
     () => execFileSync(process.execPath, [path.join(ROOT, 'scripts/deploy.js'), 'prod', '--dry-run'], {
       env: { ...process.env, CONFIRM_PROD_DEPLOY: '' },
       stdio: 'pipe',
