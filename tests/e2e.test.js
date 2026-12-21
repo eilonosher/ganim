@@ -321,6 +321,16 @@ test('the security officer opens a place and gives its manager a code; a new cod
   await toastIs(K, 'המספר עודכן');
   await until(() => P.evaluate(() => cfg?.phone === '972529998877'), 'new number reached the manager');
   await until(async () => await P.inputValue('#phone') === '0529998877', 'new number in her settings');
+  // the officer can also view and edit the emergency number per facility (manager stays locked out)
+  assert.ok(await P.locator('#emergency').isDisabled());
+  assert.equal(await P.evaluate(o => fb.saveOrg(o, { emergency: '972500000000' }).then(() => 'wrote', e => e.code), await P.evaluate(() => oid)), 'permission-denied');
+  await K.tap(`[data-em-edit="${pid}"]`); await sheetOk(K, '123');
+  await toastIs(K, 'מספר החירום לא תקין');
+  await K.tap(`[data-em-edit="${pid}"]`); await sheetOk(K, '053-4445566');
+  await toastIs(K, 'מספר החירום עודכן');
+  assert.equal(plain(await K.textContent(`[data-em="${pid}"]`)), '0534445566');
+  await until(() => P.evaluate(() => cfg?.emergency === '972534445566'), 'new emergency number reached the manager');
+  await until(async () => await P.inputValue('#emergency') === '0534445566', 'new emergency number in her settings');
   // the manager adds her gans and teachers, each teacher with her own gan
   await P.fill('#gName', 'ניצן'); await P.fill('#gAge', '3–4'); await P.tap('#gAdd');
   await P.fill('#gName', 'שקד'); await P.tap('#gAdd');

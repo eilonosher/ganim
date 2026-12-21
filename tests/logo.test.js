@@ -167,9 +167,9 @@ test('officer uploads a large logo in settings: resized/compressed and shown acr
     assert.equal(info?.src, logo1, `officer tab ${tab} matches council 1 logo`);
   }
 
-  // Manager screens: setup, dash, hist, orgs
+  // Manager screens: setup, dash, att, hist, orgs
   await until(async () => (await topbarLogoInfo(M1))?.src === logo1, 'manager setup receives logo live');
-  for (const tab of ['dash', 'hist', 'setup']) {
+  for (const tab of ['dash', 'att', 'hist', 'setup']) {
     await M1.tap(`[data-tab="${tab}"]`);
     const info = await topbarLogoInfo(M1);
     assert.equal(info?.kind, 'img', `manager tab ${tab} shows logo`);
@@ -183,11 +183,17 @@ test('officer uploads a large logo in settings: resized/compressed and shown acr
   await M1.tap('[data-o="0"]');
   await screenIs(M1, 'dash');
 
-  // Teacher screens: pick, home, trip, done
+  // Teacher screens: pick, home, att, trip, done
   await until(async () => (await topbarLogoInfo(T1))?.src === logo1, 'teacher pick receives logo live');
   await T1.locator('.name', { hasText: 'רינה' }).tap();
   await screenIs(T1, 'home');
   assert.equal((await topbarLogoInfo(T1))?.src, logo1, 'teacher home shows logo');
+
+  await T1.tap('#openAtt');
+  await screenIs(T1, 'att');
+  assert.equal((await topbarLogoInfo(T1))?.src, logo1, 'teacher attendance screen shows logo');
+  await T1.tap('#attBack');
+  await screenIs(T1, 'home');
 
   await T1.fill('#dest', 'הפארק'); await T1.fill('#kids', '10'); await T1.fill('#staff', '2');
   await T1.tap('#go');

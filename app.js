@@ -61,10 +61,12 @@ const extras = () => (LS.get('extraTeachers') || []).map(cleanName).filter(Boole
 const teachers = () => [...new Set([...(cfg?.teachers || []), ...extras()])];
 const me = () => store.get('me');
 const setMe = n => n ? store.set('me', n) : store.del('me');
-function getTrip() {
+function getTrip(expectedOid = oid) {
   const t = LS.get('trip');
   if (!t || typeof t !== 'object' || !(+t.start > 0)) return null;
-  return { id: typeof t.id === 'string' ? t.id : '', start: +t.start, dest: String(t.dest ?? ''), kids: Math.max(0, Math.round(+t.kids) || 0), staff: Math.max(0, Math.round(+t.staff) || 0), eta: +t.eta > 0 ? +t.eta : null, by: typeof t.by === 'string' && t.by ? t.by : me() || '', grp: cleanName(t.grp), age: cleanName(t.age).slice(0, 20) };
+  const tripOid = typeof t.oid === 'string' ? t.oid : '';
+  if (tripOid && expectedOid && tripOid !== expectedOid) return null;
+  return { id: typeof t.id === 'string' ? t.id : '', oid: tripOid, start: +t.start, dest: String(t.dest ?? ''), kids: Math.max(0, Math.round(+t.kids) || 0), staff: Math.max(0, Math.round(+t.staff) || 0), eta: +t.eta > 0 ? +t.eta : null, by: typeof t.by === 'string' && t.by ? t.by : me() || '', grp: cleanName(t.grp), age: cleanName(t.age).slice(0, 20) };
 }
 const sameDay = (a, b = Date.now()) => new Date(a).toDateString() === new Date(b).toDateString();
 const hhmm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -211,29 +213,133 @@ function attStats(roster, att) {
   const total = kids.length, unmarked = Math.max(0, total - present - absent);
   return { kids, marks, present, absent, unmarked, total, done: total > 0 && unmarked === 0, by: att?.by || '', at: att?.at || 0 };
 }
-const attQ = new Map();
-function saveAttDoc(grp, roster, patch, day = dayKey()) {
-  if (!fb?.user() || !oid) return Promise.resolve(null);
-  const mine = oid, gid = grpKey(grp), aid = `${day}_${gid}`;
-  const run = () => fb.mergeAttendance(mine, aid, gid, (cur, latestRoster) => {
-    const st = attStats(latestRoster || roster, { marks: { ...(cur?.marks || {}), ...patch } });
-    return { day, grp: cleanName(grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: attActor(), at: Date.now(), uid: fb.user().uid };
-  });
-  const p = (attQ.get(aid) || Promise.resolve()).then(run, run);
-  attQ.set(aid, p);
-  return p.then(doc => {
-    if (doc?.done) cancelAttendance(grp, day);
-    return doc;
-  });
+const attSending = new Set();
+function getAttQueue(forOid = null) {
+  const q = LS.get('attq') || [];
+  return forOid ? q.filter(x => x && x.oid === forOid) : q.filter(Boolean);
+}
+function clearAttQueue(forOid = null) {
+  if (!forOid) { LS.set('attq', null); return; }
+  const left = (LS.get('attq') || []).filter(x => x && x.oid !== forOid);
+  LS.set('attq', left.length ? left : null);
+}
+function hasPendingAtt(forOid, day, grp) {
+  if (!forOid || !day) return false;
+  const aid = attId(day, grp);
+  return getAttQueue(forOid).some(x => x.aid === aid && x.patch && Object.keys(x.patch).length > 0);
+}
+function enqueueAttMarks(targetOid, day, grp, roster, patch) {
+  const gid = grpKey(grp), aid = `${day}_${gid}`, now = Date.now();
+  const q = LS.get('attq') || [];
+  const idx = q.findIndex(x => x && x.oid === targetOid && x.aid === aid);
+  const nextItem = idx >= 0
+    ? { ...q[idx], patch: { ...(q[idx].patch || {}), ...patch }, roster: roster || q[idx].roster, by: attActor(), at: now }
+    : { oid: targetOid, day, grp: cleanName(grp), gid, aid, patch: { ...patch }, roster: roster || null, by: attActor(), at: now };
+  const updated = idx >= 0 ? q.map((x, i) => i === idx ? nextItem : x) : [...q, nextItem].slice(-80);
+  LS.set('attq', updated);
+  return nextItem;
+}
+function applyAttQueue(targetOid, day, docs = [], rosters = []) {
+  const pending = getAttQueue(targetOid).filter(x => x.day === day);
+  if (!pending.length) return docs;
+  const byId = new Map((docs || []).map(d => [d.id, d]));
+  for (const it of pending) {
+    const cur = byId.get(it.aid) || null;
+    const roster = (rosters || []).find(r => r.id === it.gid) || it.roster || null;
+    const st = attStats(roster, { marks: { ...(cur?.marks || {}), ...(it.patch || {}) } });
+    byId.set(it.aid, {
+      id: it.aid, day: it.day, grp: it.grp, marks: st.marks, present: st.present, absent: st.absent,
+      total: st.total, done: st.done, by: it.by || cur?.by || '', at: Math.max(it.at || 0, cur?.at || 0), _pending: true,
+    });
+  }
+  return [...byId.values()];
+}
+async function attFlush() {
+  if (attFlush.busy) return { synced: 0, pending: getAttQueue().length };
+  const f = fb || await fbReady.catch(() => null);
+  if (!f || !f.user?.()) return { synced: 0, pending: getAttQueue().length };
+  clearTimeout(attFlush.t);
+  attFlush.busy = true;
+  let synced = 0, failed = false;
+  try {
+    for (const it of getAttQueue()) {
+      const k = `${it.oid}:${it.aid}`;
+      if (attSending.has(k)) continue;
+      attSending.add(k);
+      const snapPatch = { ...(it.patch || {}) };
+      const snapAt = it.at;
+      try {
+        const doc = await f.mergeAttendance(it.oid, it.aid, it.gid, (cur, latestRoster) => {
+          const st = attStats(latestRoster || it.roster, { marks: { ...(cur?.marks || {}), ...snapPatch } });
+          return { day: it.day, grp: cleanName(it.grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: it.by || attActor(), at: Date.now(), uid: f.user().uid };
+        });
+        const curQ = LS.get('attq') || [];
+        const nextQ = [];
+        for (const x of curQ) {
+          if (!x || x.oid !== it.oid || x.aid !== it.aid) { nextQ.push(x); continue; }
+          if (x.at > snapAt) {
+            const rem = {};
+            for (const [kid, val] of Object.entries(x.patch || {})) if (snapPatch[kid] !== val) rem[kid] = val;
+            if (Object.keys(rem).length) nextQ.push({ ...x, patch: rem });
+          }
+        }
+        LS.set('attq', nextQ.length ? nextQ : null);
+        synced++;
+        if (doc?.done) cancelAttendance(it.grp, it.day);
+      } catch (e) {
+        if (e?.code === 'permission-denied' || e?.code === 'invalid-argument') {
+          LS.set('attq', (LS.get('attq') || []).filter(x => !(x && x.oid === it.oid && x.aid === it.aid)));
+        } else {
+          failed = true;
+        }
+      } finally {
+        attSending.delete(k);
+      }
+    }
+  } finally {
+    attFlush.busy = false;
+  }
+  if (synced) {
+    attScreen.onFlush?.();
+    homeScreen.onFlush?.();
+    if (screen === 'dash') dashScreen.draw?.();
+  }
+  const left = getAttQueue().length;
+  if (failed && left) attFlush.t = setTimeout(attFlush, RECHECK);
+  else if (left && !failed) attFlush.t = setTimeout(attFlush, 200);
+  return { synced, pending: left };
+}
+async function saveAttDoc(grp, roster, patch, day = dayKey()) {
+  if (!fb?.user() || !oid) return { ok: false, queued: false };
+  const mine = oid;
+  enqueueAttMarks(mine, day, grp, roster, patch);
+  const res = await attFlush();
+  const stillPending = hasPendingAtt(mine, day, grp);
+  return { ok: !stillPending, queued: stillPending, synced: res.synced };
 }
 function clearAttCache(id) {
   if (!id) return;
   store.del('rosters:' + id);
+  clearAttQueue(id);
   const pfx = 'att:' + id + ':';
   for (const k of Object.keys(mem)) if (k.startsWith(pfx)) delete mem[k];
   try {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(NS + pfx)) keys.push(k); }
+    keys.forEach(k => localStorage.removeItem(k));
+  } catch { /* blocked */ }
+}
+function clearAllAttCaches() {
+  clearAttQueue(null);
+  for (const k of Object.keys(mem)) {
+    if (k.startsWith('rosters:') || k.startsWith('att:')) delete mem[k];
+  }
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith(NS + 'rosters:') || k.startsWith(NS + 'att:'))) keys.push(k);
+    }
     keys.forEach(k => localStorage.removeItem(k));
   } catch { /* blocked */ }
 }
@@ -249,10 +355,15 @@ function watch() {
   const mine = oid;
   watch.off = fb.watchOrg(oid, o => {
     if (oid !== mine || !o) return;
+    const prevOrg = org ? { ...org, oid: mine } : null;
     org = o; LS.set('org:' + oid, o); cfg = toCfg(o);
     // council logo updates reach every open screen immediately without disturbing inputs or timers
     syncLogo(cfg.logo);
-    if (role() === 'teacher' || role() === 'manager') armAttendance(orgForPolicies());
+    if (role() === 'teacher' || role() === 'manager') {
+      const alertsChanged = prevOrg && JSON.stringify(POL.normalizePolicies(prevOrg.alerts)) !== JSON.stringify(POL.normalizePolicies(o.alerts));
+      if (alertsChanged) replanPolicies(prevOrg, orgForPolicies());
+      else armAttendance(orgForPolicies());
+    }
     // the security officer's number reaches the manager's settings by itself
     if (screen === 'setup' && $('#phone')?.disabled) $('#phone').value = telShow(o.phone || '');
     if (screen === 'setup' && $('#emergency')?.disabled) $('#emergency').value = telShow(o.emergency || '');
@@ -265,8 +376,20 @@ function watch() {
     // the manager disconnected the teachers' phones, or the security officer took this manager out
     if (e?.code !== 'permission-denied' || oid !== mine) return;
     clearAttCache(mine);
+    const wasTeacher = role() === 'teacher';
+    if (wasTeacher) {
+      const curTrip = LS.get('trip');
+      if (curTrip && (!curTrip.oid || curTrip.oid === mine)) LS.set('trip', null);
+      const nextQ = (LS.get('fbq') || []).filter(x => x && x.oid !== mine);
+      LS.set('fbq', nextQ);
+      const wasNative = geo.native;
+      geoStop(false, mine);
+      if (!wasNative && nativeGeo()) {
+        try { nativeGeo().stopTrip(JSON.stringify({ oid: mine, tripId: curTrip?.id || '', drop: false })); } catch {}
+      }
+    }
     store.del('oid'); LS.set('org:' + mine, null); oid = ''; org = null; cfg = null; mtab = 'dash';
-    if (role() === 'teacher') { setRole(null); joinErr = store.get('myCode') ? 'הקוד שלך כבר לא פעיל. אם זו טעות, מבקשים מהמנהלת לשלוח אותו שוב' : 'הגישה לגן הוחלפה. צריך לפתוח את הקישור החדש שהמנהלת שלחה'; store.del('myCode'); }
+    if (wasTeacher) { setRole(null); joinErr = store.get('myCode') ? 'הקוד שלך כבר לא פעיל. אם זו טעות, מבקשים מהמנהלת לשלוח אותו שוב' : 'הגישה לגן הוחלפה. צריך לפתוח את הקישור החדש שהמנהלת שלחה'; store.del('myCode'); }
     else toast('אין לך יותר גישה למקום הזה');
     render();
   });
@@ -423,15 +546,15 @@ function geoStart(t) {
   geoPaint();
 }
 // drop: the trip ended, its place is taken off the map
-function geoStop(drop) {
+function geoStop(drop, stopOid = oid) {
   const tid = geo.tid, wasNative = geo.native;
   geo.off?.(); geo.pingOff?.(); clearInterval(geo.hb); clearTimeout(geo.re);
   Object.assign(geo, { tid: null, off: null, pingOff: null, hb: null, last: null, prev: null, ask: null, st: '', native: false });
   awake(false);
   if (wasNative && nativeGeo()) {
-    try { nativeGeo().stopTrip(JSON.stringify({ oid: oid || '', tripId: tid || '', drop: !!drop })); } catch {}
+    try { nativeGeo().stopTrip(JSON.stringify({ oid: stopOid || '', tripId: tid || '', drop: !!drop })); } catch {}
   }
-  if (drop && tid && oid) fbReady.then(f => f.dropLoc(oid, tid)).catch(() => {});
+  if (drop && tid && stopOid) fbReady.then(f => f.dropLoc(stopOid, tid)).catch(() => {});
 }
 const GEO_TXT = {
   wait: ['מאתרים את המיקום…', 'אם הטלפון שואל, מאשרים גישה למיקום'],
@@ -499,9 +622,16 @@ async function finishJoin() {
       if (o !== oid) { setMe(null); LS.set('extraTeachers', []); LS.set('lastDone', null); LS.set('showDone', null); }
       // her own code: she is that teacher, no picking a name
       if (n) { setMe(n); store.set('myCode', n); } else store.del('myCode');
+      if (!getTrip(o)) {
+        const open = await f.myOpenTrip?.(o).catch(() => null);
+        if (open) {
+          LS.set('trip', { id: open.id, oid: o, start: open.start, dest: open.dest, kids: open.kids, staff: open.staff, eta: open.eta || null, by: open.by, ...(open.grp ? { grp: open.grp, age: open.age || '' } : {}) });
+          if (!me() && open.by) setMe(open.by);
+        }
+      }
       setOrg(o, 'teacher');
       // reports denied while she was disconnected go out now
-      fbFlush();
+      fbFlush(); attFlush();
     } catch (e) {
       if (e?.code === 'permission-denied') { store.del('pendingJ'); joinErr = 'הקישור לא בתוקף. צריך לבקש מהמנהלת קישור חדש'; }
       else joinErr = 'אין חיבור לאינטרנט. מנסים שוב לבד כשהחיבור חוזר';
@@ -509,7 +639,7 @@ async function finishJoin() {
   }
 }
 window.addEventListener('online', () => {
-  fbFlush();
+  fbFlush(); attFlush();
   if (store.get('pendingJ') || store.get('pendingM') || store.get('pendingV')) finishJoin().then(() => render());
   if (geo.native && geo.tid && !nativeGeo()?.isTracking?.()) nativeStart(getTrip());
 });
@@ -567,19 +697,36 @@ function queueAlerts(items, allowAnyTopic = false) {
   if (!allowAnyTopic && !cfg?.t) return;
   const valid = items.filter(a => a && a.tp && a.sid);
   if (!valid.length) return;
-  const made = Date.now(), dels = valid.filter(a => a.del).map(a => a.sid);
-  const newKeys = new Set(valid.map(a => `${a.sid}:${a.del ? 1 : 0}`));
-  const q = (LS.get('alerts') || []).filter(a => !(dels.includes(a.sid) && !a.del) && !newKeys.has(`${a.sid}:${a.del ? 1 : 0}`) && made - a.made < KEEP_H * 3600000);
-  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, made }))].slice(-80));
+  const made = Date.now(), delKeys = new Set(valid.filter(a => a.del).map(a => `${a.tp}:${a.sid}`));
+  const newKeys = new Set(valid.map(a => `${a.tp}:${a.sid}:${a.del ? 1 : 0}`));
+  const q = (LS.get('alerts') || []).filter(a => !(delKeys.has(`${a.tp}:${a.sid}`) && !a.del) && !newKeys.has(`${a.tp}:${a.sid}:${a.del ? 1 : 0}`) && made - a.made < KEEP_H * 3600000);
+  LS.set('alerts', [...q, ...valid.map(a => ({ ...a, made }))].slice(-300));
   flushAlerts();
 }
-function markArmedSids(pid, addSids = [], dropSids = [], now = Date.now()) {
+function armedEntries(pid) {
+  if (!pid) return [];
+  const raw = LS.get('armed:' + pid) || {};
+  const out = [];
+  for (const [sid, val] of Object.entries(raw)) {
+    if (val && typeof val === 'object' && val.tp) out.push({ sid, tp: val.tp });
+  }
+  return out;
+}
+function markArmedSids(pid, addItems = [], dropSids = [], now = Date.now()) {
   if (!pid) return {};
   const key = 'armed:' + pid;
   const cur = {};
-  for (const [k, ts] of Object.entries(LS.get(key) || {})) if (typeof ts === 'number' && now - ts < 72 * 3600000) cur[k] = ts;
-  for (const s of dropSids) delete cur[s];
-  for (const s of addSids) cur[s] = now;
+  for (const [k, v] of Object.entries(LS.get(key) || {})) {
+    const ts = typeof v === 'number' ? v : (v && typeof v.ts === 'number' ? v.ts : 0);
+    if (ts && now - ts < 72 * 3600000) cur[k] = v;
+  }
+  for (const s of dropSids) delete cur[typeof s === 'string' ? s : s?.sid];
+  for (const item of addItems) {
+    const sid = typeof item === 'string' ? item : item?.sid;
+    if (!sid) continue;
+    const tp = typeof item === 'object' && item?.tp ? item.tp : (cur[sid]?.tp || '');
+    cur[sid] = tp ? { ts: now, tp } : now;
+  }
   LS.set(key, cur);
   return cur;
 }
@@ -592,73 +739,147 @@ function rearmStaleGps(t, refAt, now = Date.now(), force = false) {
   const res = POL.rearmStaleGpsDeadman(o, trip, refAt, o.alerts, now, lastRearmAt, { force });
   if (!res.armed) return res;
   LS.set(armKey, now);
+  const posts = res.posts.filter(a => a.channels.includes('ntfy') && a.tp);
   const items = [
     ...res.dels,
-    ...res.posts.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() })),
+    ...posts.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() })),
   ];
-  markArmedSids(o.oid, res.posts.map(a => a.sid), [], now);
+  markArmedSids(o.oid, posts.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
   if (items.length) queueAlerts(items);
   return res;
 }
-function cancelStaleGps(t) {
-  const o = orgForPolicies();
+function cancelStaleGps(t, targetOrg = orgForPolicies()) {
+  const o = targetOrg?.oid ? targetOrg : orgForPolicies();
   if (!o.oid || !t) return [];
-  const dels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
+  const dels = POL.cancelStaleGpsDeadman(o, t, o.alerts, { all: true, armed: armedEntries(o.oid) });
   LS.set(`gpsArm:${o.oid}:${t.id || POL.tripKey(t)}`, null);
   markArmedSids(o.oid, [], dels.map(d => d.sid));
-  if (dels.length) queueAlerts(dels);
+  if (dels.length) queueAlerts(dels, true);
   return dels;
 }
-function armAttendance(targetOrg = orgForPolicies(), now = Date.now(), force = false) {
+async function fetchCompletedByDate(pid, now = Date.now(), days = 2) {
+  const out = {};
+  const f = fb || await fbReady.catch(() => null);
+  for (let d = 0; d < days; d++) {
+    const dKey = POL.dateKey(now + d * 86400000);
+    let docs = null;
+    if (f?.user?.() && f.getAttendance) {
+      docs = await f.getAttendance(pid, dKey).catch(() => null);
+    }
+    if (!docs) docs = LS.get('att:' + pid + ':' + dKey) || [];
+    docs = applyAttQueue(pid, dKey, docs, LS.get('rosters:' + pid) || []);
+    const done = docs.filter(x => x && x.done).map(x => cleanName(x.grp));
+    if (done.length) out[dKey] = [...new Set(done)].sort();
+  }
+  return out;
+}
+const attArmSeq = new Map();
+async function armAttendance(targetOrg = orgForPolicies(), now = Date.now(), force = false, completedByDate = null) {
   const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
   if (!pid || !nt) return [];
+  const seq = (attArmSeq.get(pid) || 0) + 1;
+  attArmSeq.set(pid, seq);
+  const doneMap = completedByDate || await fetchCompletedByDate(pid, now, 2);
+  if (attArmSeq.get(pid) !== seq) return [];
+  if (oid && targetOrg?.oid && oid !== pid) return [];
   const pol = POL.normalizePolicies(targetOrg.alerts);
   const today = POL.dateKey(now);
-  const sig = `${today}|${JSON.stringify(pol.attendance)}|${(targetOrg.groups || []).map(g => `${g?.n}:${(g?.t || []).join(',')}`).join(';')}|${(targetOrg.teachers || []).join(',')}`;
+  const doneSig = Object.keys(doneMap).sort().map(d => `${d}:${[...(doneMap[d] || [])].sort().join(',')}`).join('|');
+  const sig = `${today}|${JSON.stringify(pol.attendance)}|${(targetOrg.groups || []).map(g => `${g?.n}:${(g?.t || []).join(',')}`).join(';')}|${(targetOrg.teachers || []).join(',')}|done:${doneSig}`;
   const cacheKey = `attArm:${pid}`;
   if (!force && LS.get(cacheKey) === sig) return [];
-  const planned = POL.planAttendanceSchedule({ ...targetOrg, oid: pid, nt }, pol, now, { days: 2 });
+  const planned = POL.planAttendanceSchedule({ ...targetOrg, oid: pid, nt }, pol, now, { days: 2, completedByDate: doneMap });
   LS.set(cacheKey, sig);
   const items = planned.map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
-  markArmedSids(pid, planned.map(a => a.sid), [], now);
+  markArmedSids(pid, planned.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
   if (items.length) queueAlerts(items, true);
   return planned;
 }
 function cancelAttendance(groupName, dateStr = POL.dateKey(Date.now()), targetOrg = orgForPolicies()) {
   const pid = targetOrg?.oid || oid, nt = targetOrg?.nt || targetOrg?.t || '';
   if (!pid || !nt) return [];
-  const dels = POL.cancelAttendanceAlerts({ ...targetOrg, oid: pid, nt }, groupName, dateStr, targetOrg.alerts);
+  const dels = POL.cancelAttendanceAlerts({ ...targetOrg, oid: pid, nt }, groupName, dateStr, targetOrg.alerts, { all: true, armed: armedEntries(pid) });
+  LS.set(`attArm:${pid}`, null);
   markArmedSids(pid, [], dels.map(d => d.sid));
   if (dels.length) queueAlerts(dels, true);
   return dels;
 }
-function scheduleAlerts(t, now = Date.now()) {
-  const planned = POL.planTripLateAlerts(orgForPolicies(), t, cfg?.alerts, now);
+function scheduleAlerts(t, now = Date.now(), targetOrg = orgForPolicies()) {
+  const o = targetOrg?.oid ? targetOrg : orgForPolicies();
+  const planned = POL.planTripLateAlerts(o, t, o.alerts, now);
   const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
-  if (ntfyItems.length) queueAlerts(ntfyItems);
+  if (ntfyItems.length) {
+    markArmedSids(o.oid, ntfyItems.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
+    queueAlerts(ntfyItems, true);
+  }
   // In the Android APK, TripLocationService is the single owner of stale_gps dead-man's switch re-arming.
   if (!nativeGeo()) rearmStaleGps(t, t.start || now, now, true);
 }
-const cancelAlerts = t => {
-  const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
-  if (dels.length) queueAlerts(dels);
+const cancelAlerts = (t, targetOrg = orgForPolicies()) => {
+  const o = targetOrg?.oid ? targetOrg : orgForPolicies();
+  const dels = POL.cancelTripLateAlerts(o, t, o.alerts, { all: true, armed: armedEntries(o.oid) });
+  markArmedSids(o.oid, [], dels.map(d => d.sid));
+  if (dels.length) queueAlerts(dels, true);
   if (nativeGeo() && geo.native && nativeGeo().isTracking?.()) {
-    const o = orgForPolicies();
     if (o.oid && t) {
-      const staleDels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
+      const staleDels = POL.cancelStaleGpsDeadman(o, t, o.alerts, { all: true, armed: armedEntries(o.oid) });
       LS.set(`gpsArm:${o.oid}:${t.id || POL.tripKey(t)}`, null);
       markArmedSids(o.oid, [], staleDels.map(d => d.sid));
     }
     return;
   }
-  cancelStaleGps(t);
+  cancelStaleGps(t, o);
 };
+async function replanPolicies(prevOrg, nextOrg, now = Date.now()) {
+  const pid = nextOrg?.oid || prevOrg?.oid || oid;
+  const nt = nextOrg?.nt || nextOrg?.t || prevOrg?.nt || prevOrg?.t || '';
+  if (!pid || !nt) return;
+  const prevPol = POL.normalizePolicies(prevOrg?.alerts);
+  const nextPol = POL.normalizePolicies(nextOrg?.alerts);
+  const nextO = { ...nextOrg, oid: pid, nt, alerts: nextPol };
+  const attChanged = JSON.stringify(prevPol.attendance) !== JSON.stringify(nextPol.attendance);
+  const lateChanged = JSON.stringify(prevPol.late_return) !== JSON.stringify(nextPol.late_return);
+  const gpsChanged = JSON.stringify(prevPol.stale_gps) !== JSON.stringify(nextPol.stale_gps);
+  if (attChanged) {
+    for (let d = 0; d < 2; d++) cancelAttendance('', POL.dateKey(now + d * 86400000), nextO);
+    await armAttendance(nextO, now, true);
+  }
+  if (lateChanged || gpsChanged) {
+    const localTrip = getTrip(pid);
+    let tripsToReplan = localTrip ? [{ ...localTrip, status: 'out' }] : [];
+    if (!tripsToReplan.length && role() === 'manager' && fb?.openTrips) {
+      tripsToReplan = await fb.openTrips(pid).catch(() => []);
+    }
+    for (const t of tripsToReplan) {
+      if (lateChanged) {
+        const dels = POL.cancelTripLateAlerts(nextO, t, prevPol, { all: true, armed: armedEntries(pid) });
+        markArmedSids(pid, [], dels.map(d => d.sid));
+        if (dels.length) queueAlerts(dels, true);
+        if (nextPol.late_return.enabled) {
+          const planned = POL.planTripLateAlerts(nextO, t, nextPol, now);
+          const ntfyItems = planned.filter(a => a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, at: a.at, title: a.title, message: a.message, click: appLink() }));
+          if (ntfyItems.length) {
+            markArmedSids(pid, ntfyItems.map(a => ({ sid: a.sid, tp: a.tp })), [], now);
+            queueAlerts(ntfyItems, true);
+          }
+        }
+        if (localTrip && t.id === localTrip.id) scheduleNotif(localTrip);
+      }
+      if (gpsChanged) {
+        cancelStaleGps(t, nextO);
+        if (nextPol.stale_gps.enabled && localTrip && t.id === localTrip.id && !nativeGeo()) {
+          rearmStaleGps(t, geo.last?.at || t.start || now, now, true);
+        }
+      }
+    }
+  }
+}
 // Bridge hook for native Android TripLocationService (PR #11) and attendance completion callers.
 // When the WebView is alive, TripLocationService can call onNativeLocationSaved(oid, tripId, locAt);
 // when the WebView is killed in background, TripLocationService can read getStaleGpsArmSpec(oid, tripId, locAt)
 // on trip start or reproduce the same sequence_ids to DELETE+POST directly to ntfy.
 globalThis.GanimAlerts = {
-  armAttendance: (now = Date.now(), force = false) => armAttendance(orgForPolicies(), now, force),
+  armAttendance: (now = Date.now(), force = false, completedByDate = null) => armAttendance(orgForPolicies(), now, force, completedByDate),
   cancelAttendance: (groupName, dateStr = POL.dateKey(Date.now())) => cancelAttendance(groupName, dateStr, orgForPolicies()),
   onNativeLocationSaved(targetOid, tripId, locAt, now = Date.now()) {
     const t = getTrip();
@@ -676,7 +897,7 @@ globalThis.GanimAlerts = {
       throttleMs,
       refAt,
       click: appLink(),
-      dels: POL.cancelStaleGpsDeadman(o, t, o.alerts),
+      dels: POL.cancelStaleGpsDeadman(o, t, o.alerts, { all: true, armed: armedEntries(o.oid) }),
       posts: POL.planStaleGpsDeadman(o, { ...t, status: 'out' }, refAt, o.alerts, now, { throttleMs }),
     };
   },
@@ -701,14 +922,16 @@ function runEscalations(targetOrg, { trips = [], locs = [], attendance = null, n
   const mergedArmed = armedSids || LS.get('armed:' + pid) || null;
   const res = POL.evaluateEscalations({ org: { ...targetOrg, oid: pid }, trips, locs, attendance, policies: policies || targetOrg.alerts, now, fired, armedSids: mergedArmed });
   const due = res.due.filter(a => !include || include.includes(a.policy));
-  if (!due.length) return [];
+  const curRole = role() === 'viewer' ? 'officer' : role();
+  const browserDue = res.all.filter(a => (!include || include.includes(a.policy)) && a.channels.includes('browser') && a.role === curRole && !fired['b:' + a.dedupKey] && !fired[a.dedupKey]);
+  if (!due.length && !browserDue.length) return [];
   for (const a of due) fired[a.dedupKey] = now;
+  for (const a of browserDue) fired['b:' + a.dedupKey] = now;
   LS.set(key, fired);
   const skipSet = new Set(skipNtfyPolicies || []);
   const ntfyItems = due.filter(a => !skipSet.has(a.policy) && a.channels.includes('ntfy') && a.tp).map(a => ({ tp: a.tp, sid: a.sid, ...(a.at ? { at: a.at } : {}), title: a.title, message: a.message, click: appLink() }));
   if (ntfyItems.length) queueAlerts(ntfyItems, true);
-  const curRole = role() === 'viewer' ? 'officer' : role();
-  for (const a of due) if (a.channels.includes('browser') && a.role === curRole) showBrowserNotif(a.title, a.message, a.sid);
+  for (const a of browserDue) showBrowserNotif(a.title, a.message, a.sid);
   return due;
 }
 async function flushAlerts() {
@@ -726,7 +949,7 @@ async function flushAlerts() {
         : fetch(NTFY, { method: 'POST', keepalive: true, body: JSON.stringify({ topic: a.tp, sequence_id: a.sid, title: a.title, message: a.message, click: a.click, tags: ['warning'], priority: 5, ...(a.at ? { delay: String(Math.round(Math.max(a.at, Date.now() + 15000) / 1000)) } : {}) }) });
       const ok = await req.then(r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429), () => false);
       if (!ok) { flushAlerts.t = setTimeout(flushAlerts, RECHECK); break; }
-      LS.set('alerts', (LS.get('alerts') || []).filter(x => !(x.sid === a.sid && !x.del === !a.del)));
+      LS.set('alerts', (LS.get('alerts') || []).filter(x => !(x.tp === a.tp && x.sid === a.sid && !x.del === !a.del)));
     }
   } finally { flushAlerts.busy = false; }
 }
@@ -1064,7 +1287,8 @@ function orgsScreen() {
 async function signOutAll() {
   if (!await ask({ title: 'לצאת מהחשבון?', text: 'רק בטלפון הזה. אפשר להיכנס שוב עם המייל והסיסמה', ok: 'יציאה מהחשבון' })) return;
   watch.off?.(); await fb.signOut().catch(() => {});
-  if (oid) { store.del('org:' + oid); clearAttCache(oid); }
+  if (oid) store.del('org:' + oid);
+  clearAllAttCaches();
   store.del('oid'); store.del('ktab'); oid = ''; org = null; cfg = null; setRole(null); fresh = false; mtab = 'dash';
   Object.assign(kabatScreen, { uid: null, logo: '', logoLoaded: false, f: null, pf: null, rep: null });
   render();
@@ -1248,8 +1472,11 @@ function setupScreen() {
         fresh = false; setOrg(o, 'manager'); mtab = 'setup';
         render(); toast('המעון נפתח. עכשיו שולחים לכל גננת את הקוד שלה');
       } else {
-        const place = oid, w = fb.saveOrg(place, data);
+        const place = oid, prevOrg = org ? { ...org, oid: place } : null, w = fb.saveOrg(place, data);
         org = { ...org, ...data, u: Date.now() }; cfg = toCfg(org); LS.set('org:' + oid, org);
+        if (prevOrg && JSON.stringify(POL.normalizePolicies(prevOrg.alerts)) !== JSON.stringify(normAlerts)) {
+          replanPolicies(prevOrg, { ...org, oid: place });
+        }
         toast(navigator.onLine ? 'נשמר. הגננות יקבלו את השינוי לבד' : 'נשמר בטלפון. יישלח כשיחזור החיבור');
         $('#save').disabled = false;
         await w;
@@ -1386,8 +1613,10 @@ function homeScreen() {
     if (!btn || !kidsIn) return;
     const target = gs.length ? grp : '';
     const roster = rosters.find(r => r.id === grpKey(target));
-    const att = atts.find(a => a.id === attId(today, target));
+    const effAtts = applyAttQueue(oid, today, atts, rosters);
+    const att = effAtts.find(a => a.id === attId(today, target));
     const st = attStats(roster, att);
+    const pending = hasPendingAtt(oid, today, target);
     const hasGrp = !gs.length || !!grp;
     let tone = '', title = 'נוכחות יומית', sub = 'בוחרים קבוצה ומסמנים מי הגיע היום';
     if (hasGrp) {
@@ -1396,6 +1625,7 @@ function homeScreen() {
       else if (st.done) { tone = 'ok'; title = `${gPrefix}נוכחות היום הושלמה`; sub = `${st.present} נוכחים · ${st.absent} חסרים${st.at ? ` · עודכן ב-${hhmm(st.at)}` : ''}`; }
       else if (st.present + st.absent > 0) { tone = 'warn'; title = `${gPrefix}נוכחות היום (${st.present + st.absent}/${st.total})`; sub = `${st.present} נוכחים · ${st.absent} חסרים · נותרו ${st.unmarked}`; }
       else { tone = 'warn'; title = `${gPrefix}נוכחות היום טרם סומנה`; sub = `${st.total} ילדים ברשימה · לוחצים לסימון`; }
+      if (pending) sub += ' · נשמר בטלפון, יישלח כשיחזור החיבור';
     }
     btn.className = 'att-card' + (tone ? ' ' + tone : '');
     btn.innerHTML = `<span class="chi ${tone === 'ok' ? 'g' : tone === 'warn' ? 'o' : ''}">${I.check}</span><span><b>${title}</b><small>${sub}</small></span>${I.chev}`;
@@ -1422,7 +1652,8 @@ function homeScreen() {
     ];
   };
   if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
-  render.off = () => { alive = false; offs.forEach(x => x()); };
+  homeScreen.onFlush = syncAtt;
+  render.off = () => { alive = false; homeScreen.onFlush = null; offs.forEach(x => x()); };
   $('#openAtt').onclick = () => { attGrp = grp; render('att'); };
   $('#kids').addEventListener('input', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); });
   app.querySelectorAll('[data-step="kids"]').forEach(b => b.addEventListener('click', () => { kidsEdited = true; kidsPrefilled = false; syncAtt(); }));
@@ -1462,7 +1693,7 @@ function homeScreen() {
       eta = d.getTime();
     }
     const g = gs.find(x => x.n === grp);
-    const t = { id: newTripId(), start: Date.now(), dest, kids, staff, eta, by: me(), ...(g ? { grp: g.n, age: g.a } : {}) };
+    const t = { id: newTripId(), oid, start: Date.now(), dest, kids, staff, eta, by: me(), ...(g ? { grp: g.n, age: g.a } : {}) };
     if (g) store.set('grp', g.n);
     LS.set('last', { dest, kids, staff });
     LS.set('dests', [dest, ...dests().filter(d => d !== dest)].slice(0, 4));
@@ -1482,14 +1713,15 @@ function attScreen() {
   let editKids = false, saving = false, kidDraft = '';
   const dateLabel = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
   const getRoster = g => rosters.find(r => r.id === grpKey(g)) || { id: grpKey(g), grp: g, kids: [] };
-  const getAtt = g => atts.find(a => a.id === attId(today, g)) || null;
+  const getAtt = g => applyAttQueue(oid, today, atts, rosters).find(a => a.id === attId(today, g)) || null;
   const upsertLocal = (arr, item) => { const i = arr.findIndex(x => x.id === item.id); return i >= 0 ? arr.map((x, j) => j === i ? item : x) : [...arr, item]; };
   const draw = () => {
     if (screen !== 'att') return;
     const y = scrollY, roster = getRoster(grp), att = getAtt(grp), st = attStats(roster, att);
+    const pending = hasPendingAtt(oid, today, grp);
     const showEdit = editKids || !st.total;
     const doneOf = g => attStats(getRoster(g), getAtt(g)).done;
-    redraw(() => app.innerHTML = `<div class="pg">${topbar('נוכחות יומית', esc(cfg?.gan || ''), isT ? who(me()) : '', isT ? backBtn('attBack') : '')}
+    redraw(() => app.innerHTML = `<div class="pg">${topbar('נוכחות יומית', esc(cfg?.gan || ''), isT ? who(me()) : '', isT ? backBtn('attBack') : '', cfg?.logo || '')}
       <div class="body">
         <p class="psub">${esc(dateLabel)}</p>
         ${gs.length > 1 ? `<div class="seg quick att-grps" id="attGrps" role="group" aria-label="בחירת קבוצה">${gs.map(g => `<button type="button" data-ag="${esc(g.n)}" class="${g.n === grp ? 'on' : ''}" aria-pressed="${g.n === grp}">${doneOf(g.n) ? '<i class="adot" aria-hidden="true"></i>' : ''}${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div>` : ''}
@@ -1500,6 +1732,7 @@ function attScreen() {
             <div class="ac left"><b id="attLeft">${st.unmarked}</b><span>טרם סומנו</span></div>
           </div>
           <p class="att-st">${st.done ? `${I.check}<span>נוכחות היום הושלמה${st.by ? ` · ${esc(st.by)} (${hhmm(st.at)})` : ''}</span>` : st.total ? '<span>מסמנים מי הגיע ומי חסר היום</span>' : '<span>מוסיפים את שמות הילדים בקבוצה כדי להתחיל לסמן נוכחות</span>'}</p>
+          ${pending ? '<p class="att-st att-pending" id="attPending"><span>נשמר בטלפון — יישלח כשיחזור החיבור</span></p>' : ''}
           ${st.total && st.present < st.total ? `<button type="button" class="btn soft att-all" id="markAllIn">${I.check}כולם הגיעו (${st.total})</button>` : ''}
         </section>
         ${st.total ? `<section class="rl att-list" id="attList">${st.kids.map(k => {
@@ -1531,8 +1764,11 @@ function attScreen() {
       const st2 = attStats(r, { marks: { ...cur, ...patch } });
       const optimistic = { id: attId(today, targetGrp), day: today, grp: cleanName(targetGrp), marks: st2.marks, present: st2.present, absent: st2.absent, total: st2.total, done: st2.done, by: attActor(), at: Date.now() };
       atts = upsertLocal(atts, optimistic); LS.set('att:' + oid + ':' + today, atts);
+      const p = saveAttDoc(targetGrp, r, patch, today);
       draw();
-      try { await saveAttDoc(targetGrp, r, patch, today); } catch { toast('לא נשמר. לבדוק את החיבור'); }
+      const res = await p.catch(() => ({ ok: false, queued: hasPendingAtt(oid, today, targetGrp) }));
+      if (res?.queued) toast('נשמר בטלפון — יישלח כשיחזור החיבור');
+      draw();
     };
     app.querySelectorAll('[data-kid]').forEach(b => b.onclick = () => {
       commitMarks({ [b.dataset.kid]: b.dataset.val });
@@ -1595,7 +1831,8 @@ function attScreen() {
     ];
   };
   if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
-  render.off = () => { alive = false; offs.forEach(x => x()); };
+  attScreen.onFlush = draw;
+  render.off = () => { alive = false; attScreen.onFlush = null; offs.forEach(x => x()); };
 }
 
 const dests = () => (LS.get('dests') || []).filter(d => typeof d === 'string' && d).slice(0, 4);
@@ -1605,7 +1842,8 @@ const count = v => { v = String(v).trim(); return v === '' ? 0 : /^\d+$/.test(v)
 const emergencyButton = () => phoneOk(normPhone(cfg?.emergency)) ? `<a class="btn emergency" id="emergencyCall" href="tel:+${esc(normPhone(cfg.emergency))}">${I.phone}<span><b>שיחת חירום</b><small>חיוג מיידי למספר שהקב"ט הגדיר</small></span></a>` : '';
 
 function tripScreen() {
-  const t = getTrip();
+  const t = getTrip(oid);
+  if (!t) return render('home');
   app.innerHTML = `
     <div class="pg">${topbar(esc(cfg?.gan || ''), 'בטיול', who(t.by), '', cfg?.logo || '')}
     <div class="body">
@@ -1922,14 +2160,24 @@ async function mapMount(items, many) {
   if (keys !== MAP.keys || (!MAP.moved && !MAP.items.every(x => MAP.m.getBounds().pad(-0.1).contains([x.lat, x.lng])))) { MAP.keys = keys; mapFit(); }
   MAP.dense();
 }
+function buildAttendanceEval(day, attDocs = [], targetOrg = org) {
+  const gs = Array.isArray(targetOrg?.groups) && targetOrg.groups.length
+    ? targetOrg.groups.filter(g => g && typeof g.n === 'string' && g.n).map(g => g.n)
+    : [''];
+  const doneSet = new Set((attDocs || []).filter(a => a && a.done && (!a.day || a.day === day)).map(a => cleanName(a.grp)));
+  const completedGroups = gs.filter(g => g && doneSet.has(g));
+  const completed = gs.length > 0 && gs.every(g => doneSet.has(g));
+  return { date: day, completed, completedGroups };
+}
 function dashScreen() {
   const today = dayKey();
-  let trips = null, err = false, locs = [], rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [];
+  let trips = null, err = false, locs = [], rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [], attsLoaded = false;
   const f = dashScreen.f ||= { s: 'all', q: '', p: '', a: '' };
   const attBoardHtml = () => {
     const gs = (cfg?.g || []).length ? cfg.g : [{ n: '', a: '' }];
+    const effAtts = applyAttQueue(oid, today, atts, rosters);
     const rows = gs.map(g => {
-      const st = attStats(rosters.find(r => r.id === grpKey(g.n)), atts.find(a => a.id === attId(today, g.n)));
+      const st = attStats(rosters.find(r => r.id === grpKey(g.n)), effAtts.find(a => a.id === attId(today, g.n)));
       return { g, st };
     });
     const doneN = rows.filter(x => x.st.done).length, presN = rows.reduce((a, x) => a + x.st.present, 0), absN = rows.reduce((a, x) => a + x.st.absent, 0), totN = rows.reduce((a, x) => a + x.st.total, 0);
@@ -1953,7 +2201,9 @@ function dashScreen() {
     const us = unitsOf({ oid, name: cfg?.gan || 'המעון', groups: cfg?.g || [] }, ts, now), many = us.length > 6;
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), shownOut = out.filter(t => shown.some(([u]) => u.out.includes(t)));
     const sp = spots({ oid, name: cfg?.gan || '', alerts: cfg?.alerts }, ts, locs, now);
-    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, now, include: ['stale_gps'], skipNtfyPolicies: ['stale_gps'] });
+    const effAtts = applyAttQueue(oid, today, atts, rosters);
+    const attEval = attsLoaded ? buildAttendanceEval(today, effAtts, org) : null;
+    if (trips && org) runEscalations({ ...org, oid }, { trips: ts, locs, attendance: attEval, now, include: ['stale_gps', 'attendance'], skipNtfyPolicies: ['stale_gps', 'attendance'] });
     const theme = !trips ? 'wait' : late.length || shortN ? 'red' : out.length ? 'amber' : 'green';
     const title = !trips ? 'טוען…' : shortN ? (shortN === 1 ? 'קבוצה חזרה עם פחות ילדים' : `${shortN} קבוצות חזרו עם פחות ילדים`) : late.length ? (late.length === 1 ? (late[0].grp ? `${esc(late[0].grp)} עוד לא חזרו` : `${esc(late[0].by)} עוד לא חזרה`) : `${late.length} קבוצות עוד לא חזרו`)
       : !out.length ? 'כל הקבוצות במעון' : out.length === 1 ? 'קבוצה אחת בטיול' : `${out.length} קבוצות בטיול`;
@@ -1985,7 +2235,7 @@ function dashScreen() {
   const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
     fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {}),
     fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + mine, l); draw(); }, onAttErr),
-    fb.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr),
+    fb.watchAttendance(oid, today, l => { atts = l; attsLoaded = true; LS.set('att:' + mine + ':' + today, l); draw(); }, onAttErr),
     fb.watchPings(oid, list => {
       const fresh = (list || []).filter(p => p.role === 'manager' && p.at > seenMgrAt).sort((a, b) => a.at - b.at);
       if (!fresh.length) return;
@@ -2041,7 +2291,8 @@ function placeSheet(logo = '') {
 const ktabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['places', I.home, 'גנים וקודים'], ['rep', I.hist, 'דוחות'], ['settings', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-ktab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 function kabatScreen() {
   let places = null, err = false;
-  const trips = {}, locs = {}, pings = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
+  const today = dayKey();
+  const trips = {}, locs = {}, pings = {}, atts = {}, offs = [], codes = {}, mmsg = {}, uid = fb.user().uid;
   let spNow = { on: [], none: [] };
   if (kabatScreen.uid !== uid) Object.assign(kabatScreen, { uid, f: null, pf: null, rep: null, logo: '', logoLoaded: false });
   const f = kabatScreen.f ||= { s: 'all', q: '', p: '', a: '' }, pf = kabatScreen.pf ||= { q: '' };
@@ -2069,7 +2320,10 @@ function kabatScreen() {
     const sub = unsure && !late && !miss ? (err ? 'לרענן את הדף כשהחיבור חוזר' : '') : !places.length ? 'פותחים גן או מעון ושולחים למנהלת את הקוד, או מקבלים קישור ממנהלת' : miss ? 'כדאי לבדוק מיד עם המנהלת' : late ? 'עבר הזמן שבו הן היו אמורות לחזור. כדאי להתקשר'
       : out ? `${kids} ילדים מחוץ לגן` : `${places.length} גנים ומעונות, ${us.length} כיתות, אף קבוצה לא בחוץ`;
     spNow = all.reduce((a, x) => { const s = spots(x.p, x.ts, locs[x.p.oid], now, pings[x.p.oid] || [], true); return { on: [...a.on, ...s.on], none: [...a.none, ...s.none] }; }, { on: [], none: [] });
-    for (const x of all) if (x.loaded) runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], now, include: ['stale_gps'], skipNtfyPolicies: ['stale_gps'] });
+    for (const x of all) if (x.loaded) {
+      const attEval = x.p.owner === uid && atts[x.p.oid] ? buildAttendanceEval(today, atts[x.p.oid], x.p) : null;
+      runEscalations(x.p, { trips: x.ts, locs: locs[x.p.oid] || [], attendance: attEval, now, include: ['stale_gps', 'attendance'], skipNtfyPolicies: ['stale_gps', 'attendance'] });
+    }
     const shown = sortUnits(us).filter(([u]) => fits(f, u)), pids = [...new Set(shown.map(([u]) => u.pid))];
     // with many classes, the list shows only what is out or needs attention; the squares above show the rest
     const compact = us.length > 12 && !f.p && !f.q && f.s !== 'in';
@@ -2102,8 +2356,9 @@ function kabatScreen() {
       : '<p class="hint">כדי לשלוח וואטסאפ למנהלת, היא צריכה להוסיף את המספר שלה בהגדרות</p>';
   };
   const ownerRow = p => `<section class="rl"><div class="rr"><span class="rk">${I.lock}</span><div><b>קוד למנהלת: <span dir="ltr" data-code="${p.oid}">${codes[p.oid] ? esc(fmtCode(codes[p.oid])) : '…'}</span></b><span>${(p.admins || []).length > 1 ? `${p.admins.length - 1} מנהלות` : 'עוד אין מנהלת'}</span></div></div>
-        <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div></section>
-      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי המספר</button>${p.nt ? `<button class="link" data-kalert="${p.oid}">${I.bell}התראות קב"ט</button>` : ''}<button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
+        <div class="rr"><span class="rk">${I.wa}</span><div><b>הדיווחים נשלחים אל: <span dir="ltr" data-ph="${p.oid}">${p.phone ? esc(telShow(p.phone)) : 'עוד אין מספר'}</span></b><span>כשמשנים, השינוי מגיע לכל הגננות והמנהלות לבד</span></div></div>
+        <div class="rr"><span class="rk">${I.phone}</span><div><b>מספר לשיחות חירום: <span dir="ltr" data-em="${p.oid}">${p.emergency ? esc(telShow(p.emergency)) : 'עוד אין מספר'}</span></b><span>מופיע בכפתור החירום אצל הגננות בטיול</span></div></div></section>
+      <div class="acts"><button class="link" data-send="${p.oid}">${I.wa}שליחת הקוד בוואטסאפ</button><button class="link" data-tel="${p.oid}">${I.wa}שינוי מספר דיווחים</button><button class="link" data-em-edit="${p.oid}">${I.phone}שינוי מספר חירום</button>${p.nt ? `<button class="link" data-kalert="${p.oid}">${I.bell}התראות קב"ט</button>` : ''}<button class="link danger" data-drop="${p.oid}">${I.refresh}קוד חדש והוצאת המנהלות</button></div>`;
   const placesHtml = () => {
     const q = pf.q.trim().toLowerCase(), list = (places || []).filter(p => !q || p.name.toLowerCase().includes(q) || (p.groups || []).some(g => String(g?.n).toLowerCase().includes(q)))
       .sort((a, b) => (b.owner === uid) - (a.owner === uid) || a.name.localeCompare(b.name, 'he'));
@@ -2207,6 +2462,13 @@ function kabatScreen() {
       if (v.trim() && !phoneOk(ph)) return toast('מספר הטלפון לא תקין');
       try { await fb.saveOrg(p.oid, { phone: ph }); p.phone = ph; draw(); toast('המספר עודכן אצל כולם'); } catch { toast('לא נשמר. לבדוק את החיבור'); }
     });
+    app.querySelectorAll('[data-em-edit]').forEach(b => b.onclick = async () => {
+      const p = places.find(q => q.oid === b.dataset.emEdit), v = await ask({ title: 'מספר לשיחות חירום', text: `של ${esc(p.name)}. מופיע בכפתור החירום אצל הגננות בטיול`, ok: 'שמירת המספר', input: { value: p.emergency ? telShow(p.emergency) : '', ph: '050-1234567', attrs: 'inputmode="tel" dir="ltr"' } });
+      if (v === null) return;
+      const em = v.trim() ? normPhone(v) : '';
+      if (v.trim() && !phoneOk(em)) return toast('מספר החירום לא תקין');
+      try { await fb.saveOrg(p.oid, { emergency: em }); p.emergency = em; draw(); toast('מספר החירום עודכן אצל כולם'); } catch { toast('לא נשמר. לבדוק את החיבור'); }
+    });
     app.querySelectorAll('[data-drop]').forEach(b => b.onclick = async () => {
       const p = places.find(q => q.oid === b.dataset.drop);
       if (!await ask({ title: 'להוציא את כל המנהלות?', text: `של ${esc(p.name)}. הקוד הישן יפסיק לעבוד, ונוצר קוד חדש לשלוח למנהלת`, ok: 'הוצאה וקוד חדש', danger: true })) return;
@@ -2230,6 +2492,7 @@ function kabatScreen() {
     for (const p of list) offs.push(fb.watchTrips(p.oid, Date.now() - KEEP_H * 3600000, l => { trips[p.oid] = l; err = false; draw(); }, () => { err = true; draw(); }));
     for (const p of list) offs.push(fb.watchLocs(p.oid, l => { locs[p.oid] = l; if (p.owner === uid && trips[p.oid]) sweep(p.oid, trips[p.oid], l); if (tab() === 'dash') draw(); }, () => {}));
     for (const p of list) offs.push(fb.watchPings(p.oid, l => { pings[p.oid] = l; if (tab() === 'dash') draw(); }, () => {}));
+    for (const p of list) if (p.owner === uid) offs.push(fb.watchAttendance(p.oid, today, l => { atts[p.oid] = l; if (tab() === 'dash') draw(); }, () => {}));
     rep.rows = null; rep.loading = null;
     draw();
   }, () => { err = true; draw(); });
@@ -2354,14 +2617,14 @@ takeLink();
 render();
 fbReady.then(async () => {
   await finishJoin();
-  watch(); fbFlush(); flushAlerts();
+  watch(); fbFlush(); attFlush(); flushAlerts();
   if (!['home', 'trip', 'welcome'].includes(screen) || route() !== screen) render();
 }, () => { if (['loading', 'joining'].includes(screen)) { joinErr = 'אין חיבור לאינטרנט. מנסים שוב כשהחיבור חוזר'; render(); } });
 // a link opened while the app is already open in this tab
 window.addEventListener('hashchange', () => { if (takeLink()) { render(); fbReady.then(finishJoin).then(() => render(), () => {}); } else if (joinErr) render(); });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
-    fbFlush(); flushAlerts();
+    fbFlush(); attFlush(); flushAlerts();
     if (geo.tid) {
       if (geo.native) {
         if (!nativeGeo()?.isTracking?.()) nativeStart(getTrip());
