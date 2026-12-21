@@ -116,6 +116,30 @@ let cfg = toCfg(org);
 const appLink = () => location.origin + location.pathname;
 const inviteLink = (key, who) => appLink() + '#' + ({ m: 'm', v: 'v' }[who] || 'j') + '=' + oid + '.' + key;
 const monthOf = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const dayKey = (ms = Date.now()) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const grpKey = (g = '') => { const s = cleanName(g); return s ? 'g_' + [...new TextEncoder().encode(s)].map(b => b.toString(16).padStart(2, '0')).join('') : 'g_default'; };
+const attId = (day, g = '') => `${day}_${grpKey(g)}`;
+const kidId = () => 'k' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+const attActor = () => role() === 'teacher' ? (me() || 'גננת') : 'מנהלת';
+function attStats(roster, att) {
+  const kids = Array.isArray(roster?.kids) ? roster.kids.filter(k => k && typeof k.id === 'string' && typeof k.n === 'string' && k.n) : [];
+  const raw = att?.marks && typeof att.marks === 'object' ? att.marks : {};
+  const marks = {};
+  let present = 0, absent = 0;
+  for (const k of kids) {
+    if (raw[k.id] === 'in') { marks[k.id] = 'in'; present++; }
+    else if (raw[k.id] === 'out') { marks[k.id] = 'out'; absent++; }
+  }
+  const total = kids.length, unmarked = Math.max(0, total - present - absent);
+  return { kids, marks, present, absent, unmarked, total, done: total > 0 && unmarked === 0, by: att?.by || '', at: att?.at || 0 };
+}
+async function saveAttDoc(grp, roster, marks) {
+  if (!fb?.user() || !oid) return null;
+  const day = dayKey(), st = attStats(roster, { marks });
+  const doc = { day, grp: cleanName(grp), marks: st.marks, present: st.present, absent: st.absent, total: st.total, done: st.done, by: attActor(), at: Date.now(), uid: fb.user().uid };
+  await fb.putAttendance(oid, attId(day, grp), doc);
+  return doc;
+}
 const newTripId = () => Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 function setOrg(o, r) {
   if (o !== oid) { oid = o; store.set('oid', o); org = LS.get('org:' + o); cfg = toCfg(org); }
@@ -493,7 +517,7 @@ const status = (tone, badge, body) => `<section class="status ${tone}" id="hero"
 const live = err => `<span class="live ${err ? 'off' : ''}"><i></i>${err ? 'אין חיבור' : 'מתעדכן לבד'}</span>`;
 const strip = (theme, icon, title, sub) => `<section class="strip ${theme}" role="status"><span class="si">${icon}</span><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div></section>`;
 // ---------- screens ----------
-let screen = null, mtab = 'dash', fresh = false;
+let screen = null, mtab = 'dash', fresh = false, attGrp = '';
 function route() {
   if (store.get('pendingJ') || joinErr) return 'joining';
   if (role() === 'manager') {
@@ -567,11 +591,11 @@ function render(force) {
   iosManifest();
   document.body.dataset.screen = screen;
   ({ loading: loadingScreen, joining: joiningScreen, welcome: welcomeScreen, login: loginScreen, orgs: orgsScreen, setup: setupScreen, hist: histScreen, dash: dashScreen,
-    pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, kabat: kabatScreen })[screen]();
+    att: attScreen, pick: pickScreen, home: homeScreen, trip: tripScreen, done: doneScreen, kabat: kabatScreen })[screen]();
   quiet();
   window.scrollTo(0, 0);
 }
-const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
+const tabs = on => `<nav class="tabs">${[['dash', I.radar, 'לוח'], ['att', I.check, 'נוכחות'], ['hist', I.hist, 'דוחות'], ['setup', I.gear, 'הגדרות']].map(([k, ic, t]) => `<button data-tab="${k}"${k === on ? ' class="on" aria-current="page"' : ''}>${ic}<span>${t}</span></button>`).join('')}</nav>`;
 const bindTabs = () => app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { mtab = b.dataset.tab; render(); });
 
 function loadingScreen() {
@@ -591,7 +615,7 @@ function welcomeScreen() {
         ${opt('id="asT"', I.users, 'אני גננת', 'מדווחת על יציאה וחזרה מטיול')}
       </div>
       ${installBtn() ? `<div class="center">${installBtn()}</div>` : ''}
-      <p class="priv">${I.lock}בלי שמות של ילדים: רק מספרים, יעד ושעות</p>
+      <p class="priv">${I.lock}שמות הילדים נשמרים רק במעון. במפה ובדיווחי הטיול: מספרים בלבד</p>
     </div></div>`;
   $('#asM').onclick = () => { setRole('manager'); render(); };
   $('#asV').onclick = () => { setRole('viewer'); render(); };
@@ -931,15 +955,19 @@ function pickScreen() {
 
 function homeScreen() {
   const last = LS.get('last') || {};
+  const today = dayKey();
   const h = new Date().getHours();
   const greet = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
   const gs = cfg?.g || [];
   const mine = gs.find(g => (g.t || []).includes(me()))?.n;
   let grp = gs.length === 1 ? gs[0].n : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : '');
+  let rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [];
+  let kidsEdited = false;
   app.innerHTML = `
     <div class="pg">${topbar(esc(cfg?.gan || ''), 'דיווח טיול', store.get('myCode') === me() ? `<span class="whoami">${avatar(me(), 'xs')}${esc(me())}</span>` : `<button type="button" class="whoami" id="switch" aria-label="החלפת גננת">${avatar(me(), 'xs')}${esc(me())}</button>`)}
     <div class="body">
       <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
+      <button type="button" class="att-card" id="openAtt"><span class="chi">${I.check}</span><span><b>נוכחות יומית</b><small>סימון מי הגיע היום</small></span>${I.chev}</button>
       <section class="card">
         ${gs.length ? `<div class="field"><span class="lbl" id="grpL">${GW.out}</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
         <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" maxlength="80" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
@@ -948,6 +976,7 @@ function homeScreen() {
           ${stepper('kids', last.kids || '', `<span class="tag p">${I.kid}</span>ילדים`)}
           ${stepper('staff', last.staff || '', `<span class="tag v">${I.users}</span>אנשי צוות`)}
         </div>
+        <p class="att-note" id="kidsHint" aria-live="polite" hidden></p>
         <div class="field"><label class="lbl" for="eta">חוזרים בעוד… <small>לא חובה</small></label>
           <div class="seg quick" id="etas">${[60, 120, 180].map(m => `<button type="button" data-in="${m}">${m === 60 ? 'שעה' : m === 120 ? 'שעתיים' : '3 שעות'}</button>`).join('')}</div>
           ${inp(I.clock, '<input id="eta" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off" placeholder="או שעה מדויקת, למשל 15:30">')}</div>
@@ -956,10 +985,54 @@ function homeScreen() {
     </div></div>
     <div class="dock"><button class="btn big go" id="go"><span class="bi">${I.bus}</span>יוצאים לטיול</button></div>`;
   bindSteppers();
+  const syncAtt = () => {
+    if (screen !== 'home') return;
+    const btn = $('#openAtt'), hint = $('#kidsHint'), kidsIn = $('#kids');
+    if (!btn || !kidsIn) return;
+    const target = gs.length ? grp : '';
+    const roster = rosters.find(r => r.id === grpKey(target));
+    const att = atts.find(a => a.id === attId(today, target));
+    const st = attStats(roster, att);
+    const hasGrp = !gs.length || !!grp;
+    let tone = '', title = 'נוכחות יומית', sub = 'בוחרים קבוצה ומסמנים מי הגיע היום';
+    if (hasGrp) {
+      const gPrefix = grp ? `${esc(grp)} · ` : '';
+      if (!st.total) { title = `${gPrefix}נוכחות יומית`; sub = 'מוסיפים רשימת ילדים ומסמנים מי הגיע היום'; }
+      else if (st.done) { tone = 'ok'; title = `${gPrefix}נוכחות היום הושלמה`; sub = `${st.present} נוכחים · ${st.absent} חסרים${st.at ? ` · עודכן ב-${hhmm(st.at)}` : ''}`; }
+      else if (st.present + st.absent > 0) { tone = 'warn'; title = `${gPrefix}נוכחות היום (${st.present + st.absent}/${st.total})`; sub = `${st.present} נוכחים · ${st.absent} חסרים · נותרו ${st.unmarked}`; }
+      else { tone = 'warn'; title = `${gPrefix}נוכחות היום טרם סומנה`; sub = `${st.total} ילדים ברשימה · לוחצים לסימון`; }
+    }
+    btn.className = 'att-card' + (tone ? ' ' + tone : '');
+    btn.innerHTML = `<span class="chi ${tone === 'ok' ? 'g' : tone === 'warn' ? 'o' : ''}">${I.check}</span><span><b>${title}</b><small>${sub}</small></span>${I.chev}`;
+    quiet(btn);
+    const hasToday = hasGrp && (st.present > 0 || (st.done && st.total > 0));
+    if (hasToday && !kidsEdited) kidsIn.value = String(st.present);
+    if (hasToday) {
+      const cur = count(kidsIn.value);
+      hint.textContent = cur === st.present ? `לפי נוכחות היום (${st.present} נוכחים) — אפשר לתקן אם מישהו נשאר בגן` : `נוכחות היום: ${st.present} נוכחים · עודכן ליציאה זו`;
+      hint.hidden = false;
+    } else {
+      hint.textContent = ''; hint.hidden = true;
+    }
+  };
+  syncAtt();
+  let alive = true, offs = [];
+  const startWatch = f => {
+    if (!alive || !f?.user() || !oid) return;
+    offs = [
+      f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + oid, l); syncAtt(); }, () => {}),
+      f.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + oid + ':' + today, l); syncAtt(); }, () => {}),
+    ];
+  };
+  if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
+  render.off = () => { alive = false; offs.forEach(x => x()); };
+  $('#openAtt').onclick = () => { attGrp = grp; render('att'); };
+  $('#kids').addEventListener('input', () => { kidsEdited = true; syncAtt(); });
+  app.querySelectorAll('[data-step="kids"]').forEach(b => b.addEventListener('click', () => { kidsEdited = true; syncAtt(); }));
   if ($('#switch')) $('#switch').onclick = () => { setMe(null); render(); };
   if ($('#alerts')) $('#alerts').onclick = () => alertSheet(me());
   const pick = (box, b) => { box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
-  app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; pick($('#grps'), b); });
+  app.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { grp = b.dataset.grp; store.set('grp', grp); kidsEdited = false; pick($('#grps'), b); syncAtt(); });
   app.querySelectorAll('[data-dest]').forEach(b => b.onclick = () => { $('#dest').value = b.dataset.dest; pick($('#dests'), b); });
   $('#dest').oninput = () => $('#dests') && pick($('#dests'), [...$('#dests').children].find(b => b.dataset.dest === $('#dest').value.trim()));
   app.querySelectorAll('[data-in]').forEach(b => b.onclick = () => {
@@ -1002,6 +1075,127 @@ function homeScreen() {
     scheduleAlerts(t);
     render();
   };
+}
+
+function attScreen() {
+  const isT = role() === 'teacher', today = dayKey(), gs = cfg?.g || [];
+  const mine = isT ? gs.find(g => (g.t || []).includes(me()))?.n : '';
+  let grp = gs.length ? (gs.some(g => g.n === attGrp) ? attGrp : mine || (gs.some(g => g.n === store.get('grp')) ? store.get('grp') : gs[0].n)) : '';
+  let rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [];
+  let editKids = false, saving = false, kidDraft = '';
+  const dateLabel = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+  const getRoster = g => rosters.find(r => r.id === grpKey(g)) || { id: grpKey(g), grp: g, kids: [] };
+  const getAtt = g => atts.find(a => a.id === attId(today, g)) || null;
+  const upsertLocal = (arr, item) => { const i = arr.findIndex(x => x.id === item.id); return i >= 0 ? arr.map((x, j) => j === i ? item : x) : [...arr, item]; };
+  const draw = () => {
+    if (screen !== 'att') return;
+    const y = scrollY, roster = getRoster(grp), att = getAtt(grp), st = attStats(roster, att);
+    const showEdit = editKids || !st.total;
+    const doneOf = g => attStats(getRoster(g), getAtt(g)).done;
+    redraw(() => app.innerHTML = `<div class="pg">${topbar('נוכחות יומית', esc(cfg?.gan || ''), isT ? who(me()) : '', isT ? backBtn('attBack') : '')}
+      <div class="body">
+        <p class="psub">${esc(dateLabel)}</p>
+        ${gs.length > 1 ? `<div class="seg quick att-grps" id="attGrps" role="group" aria-label="בחירת קבוצה">${gs.map(g => `<button type="button" data-ag="${esc(g.n)}" class="${g.n === grp ? 'on' : ''}" aria-pressed="${g.n === grp}">${doneOf(g.n) ? '<i class="adot" aria-hidden="true"></i>' : ''}${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div>` : ''}
+        <section class="card att-sum${st.done ? ' done' : ''}" id="attSum">
+          <div class="att-counts">
+            <div class="ac in"><b id="attPresent">${st.present}</b><span>נוכחים</span></div>
+            <div class="ac out"><b id="attAbsent">${st.absent}</b><span>חסרים</span></div>
+            <div class="ac left"><b id="attLeft">${st.unmarked}</b><span>טרם סומנו</span></div>
+          </div>
+          <p class="att-st">${st.done ? `${I.check}<span>נוכחות היום הושלמה${st.by ? ` · ${esc(st.by)} (${hhmm(st.at)})` : ''}</span>` : st.total ? '<span>מסמנים מי הגיע ומי חסר היום</span>' : '<span>מוסיפים את שמות הילדים בקבוצה כדי להתחיל לסמן נוכחות</span>'}</p>
+          ${st.total && st.present < st.total ? `<button type="button" class="btn soft att-all" id="markAllIn">${I.check}כולם הגיעו (${st.total})</button>` : ''}
+        </section>
+        ${st.total ? `<section class="rl att-list" id="attList">${st.kids.map(k => {
+          const m = st.marks[k.id] || '';
+          return `<div class="att-row${m ? ' m-' + m : ''}" data-krow="${esc(k.id)}">
+            ${avatar(k.n, 'xs')}<span class="att-name">${esc(k.n)}</span>
+            <div class="att-btns">
+              <button type="button" class="att-b in${m === 'in' ? ' on' : ''}" data-kid="${esc(k.id)}" data-val="in" aria-pressed="${m === 'in'}">${I.check}<span>הגיע</span></button>
+              <button type="button" class="att-b out${m === 'out' ? ' on' : ''}" data-kid="${esc(k.id)}" data-val="out" aria-pressed="${m === 'out'}">${I.x}<span>חסר</span></button>
+              ${showEdit ? `<button type="button" class="att-rm" data-rmkid="${esc(k.id)}" aria-label="הסרת ${esc(k.n)}">${I.x}</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}</section>` : ''}
+        ${showEdit ? `<section class="card" id="rosterBox">
+          ${head(I.kid, st.total ? 'הוספת ילד או ילדה לרשימה' : 'רשימת הילדים' + (grp ? ' · ' + esc(grp) : ''), 'מוסיפים פעם אחת. אפשר גם להדביק כמה שמות בשורות')}
+          <div class="addrow">${inp(I.plus, `<input id="kidName" maxlength="2000" placeholder="שם הילד/ה" value="${esc(kidDraft)}">`) }<button type="button" class="sq" id="kidAdd" aria-label="הוספת ילד">${I.plus}</button></div>
+        </section>` : ''}
+        ${st.total ? `<div class="foot"><button type="button" class="link" id="toggleEditKids">${editKids ? 'סיום עריכת רשימת הילדים' : 'עריכת רשימת הילדים'}</button></div>` : ''}
+      </div></div>
+      ${isT ? `<div class="dock"><button class="btn big ok" id="attDone">${I.check}חזרה לדיווח טיול${st.present > 0 ? ` (${st.present} נוכחים)` : ''}</button></div>` : tabs('att')}`);
+    if (!isT) bindTabs();
+    if ($('#attBack')) $('#attBack').onclick = () => { if (grp) store.set('grp', grp); attGrp = grp; render('home'); };
+    if ($('#attDone')) $('#attDone').onclick = () => { if (grp) store.set('grp', grp); attGrp = grp; render('home'); };
+    app.querySelectorAll('[data-ag]').forEach(b => b.onclick = () => { grp = b.dataset.ag; attGrp = grp; if (isT) store.set('grp', grp); draw(); });
+    if ($('#toggleEditKids')) $('#toggleEditKids').onclick = () => { editKids = !editKids; draw(); };
+    const commitMarks = async nextMarks => {
+      const r = getRoster(grp), st2 = attStats(r, { marks: nextMarks });
+      const optimistic = { id: attId(today, grp), day: today, grp: cleanName(grp), marks: st2.marks, present: st2.present, absent: st2.absent, total: st2.total, done: st2.done, by: attActor(), at: Date.now() };
+      atts = upsertLocal(atts, optimistic); LS.set('att:' + oid + ':' + today, atts);
+      draw();
+      try { await saveAttDoc(grp, r, st2.marks); } catch { toast('לא נשמר. לבדוק את החיבור'); }
+    };
+    app.querySelectorAll('[data-kid]').forEach(b => b.onclick = () => {
+      const r = getRoster(grp), cur = attStats(r, getAtt(grp)).marks;
+      commitMarks({ ...cur, [b.dataset.kid]: b.dataset.val });
+    });
+    if ($('#markAllIn')) $('#markAllIn').onclick = () => {
+      const r = getRoster(grp), all = {};
+      for (const k of r.kids || []) all[k.id] = 'in';
+      commitMarks(all);
+    };
+    const saveRoster = async nextKids => {
+      if (saving) return;
+      saving = true;
+      try {
+        const doc = { grp: cleanName(grp), kids: nextKids, at: Date.now(), by: attActor(), uid: fb.user().uid };
+        rosters = upsertLocal(rosters, { id: grpKey(grp), ...doc }); LS.set('rosters:' + oid, rosters);
+        await fb.putRoster(oid, grpKey(grp), doc);
+        const existingAtt = getAtt(grp);
+        if (existingAtt) await saveAttDoc(grp, doc, existingAtt.marks || {});
+        draw();
+      } catch { toast('לא נשמר. לבדוק את החיבור'); }
+      finally { saving = false; }
+    };
+    const addKids = (text = $('#kidName')?.value || '') => {
+      const names = text.split(/[\r\n,;]/).map(cleanName).filter(Boolean);
+      if (!names.length) return toast('כותבים שם של ילד או ילדה');
+      const r = getRoster(grp), next = [...(r.kids || [])];
+      let added = 0;
+      for (const n of names) {
+        if (next.length >= 100) break;
+        if (next.some(k => k.n === n)) continue;
+        next.push({ id: kidId(), n }); added++;
+      }
+      kidDraft = '';
+      if ($('#kidName')) $('#kidName').value = '';
+      if (!added) return toast('השם כבר נמצא ברשימה');
+      saveRoster(next);
+    };
+    if ($('#kidAdd')) $('#kidAdd').onclick = () => { addKids(); $('#kidName')?.focus(); };
+    if ($('#kidName')) {
+      $('#kidName').oninput = e => { kidDraft = e.target.value; };
+      $('#kidName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addKids(); } };
+      $('#kidName').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addKids(t); } });
+    }
+    app.querySelectorAll('[data-rmkid]').forEach(b => b.onclick = async () => {
+      const r = getRoster(grp), k = (r.kids || []).find(x => x.id === b.dataset.rmkid);
+      if (!k || !await ask({ title: `להסיר את ${esc(k.n)} מהרשימה?`, ok: 'הסרה', danger: true })) return;
+      saveRoster((r.kids || []).filter(x => x.id !== k.id));
+    });
+    scrollTo(0, y);
+  };
+  draw();
+  let alive = true, offs = [];
+  const startWatch = f => {
+    if (!alive || !f?.user() || !oid) return;
+    offs = [
+      f.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + oid, l); draw(); }, () => {}),
+      f.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + oid + ':' + today, l); draw(); }, () => {}),
+    ];
+  };
+  if (fb?.user()) startWatch(fb); else fbReady.then(startWatch).catch(() => {});
+  render.off = () => { alive = false; offs.forEach(x => x()); };
 }
 
 const dests = () => (LS.get('dests') || []).filter(d => typeof d === 'string' && d).slice(0, 4);
@@ -1169,7 +1363,7 @@ function redraw(fn) {
   const a = document.activeElement, id = a?.id, s = a?.selectionStart;
   fn();
   const b = id && document.getElementById(id);
-  if (b && ['q', 'fp', 'fa', 'pq', 'hq', 'hg', 'rp'].includes(id)) { b.focus(); if (s != null && b.setSelectionRange) b.setSelectionRange(s, s); }
+  if (b && ['q', 'fp', 'fa', 'pq', 'hq', 'hg', 'rp', 'kidName'].includes(id)) { b.focus(); if (s != null && b.setSelectionRange) b.setSelectionRange(s, s); }
 }
 function bindFilters(f, draw) {
   const set = p => { Object.assign(f, p); draw(); };
@@ -1280,8 +1474,27 @@ async function mapMount(items, many) {
   MAP.dense();
 }
 function dashScreen() {
-  let trips = null, err = false, locs = [];
+  const today = dayKey();
+  let trips = null, err = false, locs = [], rosters = LS.get('rosters:' + oid) || [], atts = LS.get('att:' + oid + ':' + today) || [];
   const f = dashScreen.f ||= { s: 'all', q: '', p: '', a: '' };
+  const attBoardHtml = () => {
+    const gs = (cfg?.g || []).length ? cfg.g : [{ n: '', a: '' }];
+    const rows = gs.map(g => {
+      const st = attStats(rosters.find(r => r.id === grpKey(g.n)), atts.find(a => a.id === attId(today, g.n)));
+      return { g, st };
+    });
+    const doneN = rows.filter(x => x.st.done).length, presN = rows.reduce((a, x) => a + x.st.present, 0), absN = rows.reduce((a, x) => a + x.st.absent, 0), totN = rows.reduce((a, x) => a + x.st.total, 0);
+    return `<h2 class="dh2">נוכחות היום <small>${totN ? `${doneN} מתוך ${rows.length} הושלמו · ${presN} נוכחים · ${absN} חסרים` : 'עוד לא הוגדרו רשימות ילדים'}</small></h2>
+      <section class="rl" id="attBoard">${rows.map(({ g, st }) => {
+        const nm = g.n ? grpLabel(g.n, g.a) : (cfg?.gan || 'כל הגן');
+        const sub = !st.total ? 'אין רשימת ילדים · לוחצים להוספה'
+          : st.done ? `הושלמה · ${st.present} נוכחים, ${st.absent} חסרים${st.by ? ` · ${esc(st.by)} (${hhmm(st.at)})` : ''}`
+          : st.present + st.absent > 0 ? `בתהליך · ${st.present} נוכחים, ${st.absent} חסרים, נותרו ${st.unmarked}`
+          : `טרם סומנה · ${st.total} ילדים ברשימה`;
+        const rkCls = st.done ? '' : st.present + st.absent > 0 ? 'away' : 'muted';
+        return `<button type="button" class="rr att-mgr" data-attg="${esc(g.n)}"><span class="rk ${rkCls}">${st.done ? I.check : st.total ? I.clock : I.users}</span><div><b>${esc(nm)}</b><span>${sub}</span></div>${st.total ? `<em class="att-pill${st.done ? ' ok' : ''}">${st.present}/${st.total}</em>` : I.chev}</button>`;
+      }).join('')}</section>`;
+  };
   const draw = () => {
     if (screen !== 'dash') return;
     const now = Date.now(), y = scrollY, ts = trips || [];
@@ -1299,6 +1512,7 @@ function dashScreen() {
       ${strip(theme, late.length || shortN ? I.alert : out.length ? I.bus : I.check, title, sub)}
       ${trips ? `${kpisHtml(us, ts, f, now)}
       ${mapHtml(sp, false)}
+      ${attBoardHtml()}
       ${us.length > 4 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
       ${many ? filterHtml(us, f) : ''}
       <div class="cols"><div>
@@ -1310,12 +1524,15 @@ function dashScreen() {
     </div>${tabs('dash')}`);
     bindTabs();
     bindFilters(f, draw);
+    app.querySelectorAll('[data-attg]').forEach(b => b.onclick = () => { attGrp = b.dataset.attg; mtab = 'att'; render(); });
     mapMount(sp.on, false);
     scrollTo(0, y);
   };
   draw();
   const offs = [fb.watchTrips(oid, Date.now() - KEEP_H * 3600000, list => { trips = list; err = false; draw(); sweep(oid, trips, locs); }, () => { err = true; draw(); }),
-    fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {})];
+    fb.watchLocs(oid, l => { locs = l; draw(); if (trips) sweep(oid, trips, locs); }, () => {}),
+    fb.watchRosters(oid, l => { rosters = l; LS.set('rosters:' + oid, l); draw(); }, () => {}),
+    fb.watchAttendance(oid, today, l => { atts = l; LS.set('att:' + oid + ':' + today, l); draw(); }, () => {})];
   render.off = () => offs.forEach(x => x());
   render.tick = setInterval(() => { if (!document.hidden) draw(); }, 60000);
   dashScreen.draw = draw;

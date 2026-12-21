@@ -30,6 +30,8 @@ async function list(path) {
     o.keys = (await list(`orgs/${o.id}/keys`))[0] || null;
     o.members = await list(`orgs/${o.id}/members`);
     o.trips = await list(`orgs/${o.id}/trips`);
+    o.rosters = await list(`orgs/${o.id}/rosters`);
+    o.attendance = await list(`orgs/${o.id}/attendance`);
   }
   process.stdout.write(JSON.stringify({ format: 'ganim-backup', version: 1, project: PROJECT, exportedAt: new Date().toISOString(), orgs }, null, 1));
   console.error(`${orgs.length} daycares, ${orgs.reduce((a, o) => a + o.trips.length, 0)} trips`);

@@ -19,7 +19,7 @@ const doc = (path, { id, ...data }) => ({ update: { name: `${DB}/documents/${pat
   if (b.format !== 'ganim-backup') throw new Error('not a ganim backup');
   const only = process.argv[3];
   const writes = [];
-  for (const { keys, members, trips, ...o } of b.orgs.filter(o => !only || o.id === only)) {
+  for (const { keys, members, trips, rosters = [], attendance = [], ...o } of b.orgs.filter(o => !only || o.id === only)) {
     writes.push(doc(`orgs/${o.id}`, o));
     if (keys) writes.push(doc(`orgs/${o.id}/keys/k`, keys));
     // the manager and teacher code lookups are rebuilt from the keys
@@ -28,6 +28,8 @@ const doc = (path, { id, ...data }) => ({ update: { name: `${DB}/documents/${pat
     for (const [c, n] of Object.entries(keys?.pc || {})) writes.push(doc(`tcodes/${c}`, { oid: o.id, n }));
     for (const m of members) writes.push(doc(`orgs/${o.id}/members/${m.id}`, m));
     for (const t of trips) writes.push(doc(`orgs/${o.id}/trips/${t.id}`, t));
+    for (const r of rosters) writes.push(doc(`orgs/${o.id}/rosters/${r.id}`, r));
+    for (const a of attendance) writes.push(doc(`orgs/${o.id}/attendance/${a.id}`, a));
   }
   for (let i = 0; i < writes.length; i += 400) {
     const r = await fetch(URL_, { method: 'POST', headers: H, body: JSON.stringify({ writes: writes.slice(i, i + 400) }) });
