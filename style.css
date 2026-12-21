@@ -120,6 +120,8 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .btn:disabled{opacity:.6}
 .btn.ok{background:var(--ok)}
 .btn.danger,.btn.ok.warnb{background:var(--bad)}
+.btn.emergency{display:flex;align-items:center;justify-content:center;gap:12px;margin:12px 0;background:var(--bad);color:#fff;text-decoration:none;box-shadow:0 5px 14px rgba(190,18,60,.22)}
+.btn.emergency svg{width:25px;height:25px}.btn.emergency span{display:flex;flex-direction:column;text-align:right}.btn.emergency b{font-size:17px}.btn.emergency small{font-size:12px;font-weight:500;opacity:.9}
 .btn.sec,.btn.soft{background:#fff;color:var(--ink);border:1.5px solid #d1d5db}
 .btn.soft svg,.btn.sec svg{color:var(--brand)}
 .btn.big{min-height:60px;font-size:19px;font-weight:700;margin:0}

@@ -63,7 +63,7 @@ export function reset(guided = false) {
   if (!guided) {
     // the place the presenter plays with: Dana manages it, Rina reports from it
     const groups = [{ n: 'בוגרים', a: '2–3' }, { n: 'פעוטון', a: '1–2' }, { n: 'תינוקייה', a: '0–1' }], teachers = ['רינה', 'מיכל', 'נועה'];
-    const p = place(MAIN, { name: 'מעון השקד', phone: KPHONE, mph: MPHONE, groups, teachers, admins: [USERS.m.uid] }, now);
+    const p = place(MAIN, { name: 'מעון השקד', phone: KPHONE, emergency: KPHONE, mph: MPHONE, groups, teachers, admins: [USERS.m.uid] }, now);
     for (const n of teachers) { const c = code(8); p.keys.pc[c] = n; db.tcodes[c] = { oid: MAIN, n }; if (n === 'רינה') p.members[USERS.t.uid] = { role: 'teacher', key: c, at: now, n }; }
     p.members[USERS.m.uid] = { role: 'manager', key: p.keys.mk, at: now };
     const put = history(p, groups, teachers, 0, now);
@@ -79,7 +79,7 @@ export function addCouncil(now = Date.now()) {
     const i = j + 1, oid = 'demoplace' + String(i).padStart(8, '0');
     if (db.orgs[oid]) return;
     const gs = CLS.slice(0, 3 + (i % 2)).map(([n, a]) => ({ n, a })), ts = gs.map((g, k) => TN[(i + k) % TN.length]);
-    const q = place(oid, { name: (i % 3 ? 'גן ' : 'מעון ') + nm, phone: KPHONE, mph: '9725' + String(20000000 + i * 1234567).slice(0, 8), groups: gs, teachers: ts }, now);
+    const q = place(oid, { name: (i % 3 ? 'גן ' : 'מעון ') + nm, phone: KPHONE, emergency: KPHONE, mph: '9725' + String(20000000 + i * 1234567).slice(0, 8), groups: gs, teachers: ts }, now);
     const put = history(q, gs, ts, i, now);
     gs.forEach((g, k) => {
       const r = (i * 7 + k * 3) % 10, base = { by: ts[k], grp: g.n, age: g.a, kids: 10 + ((i + k) % 12), staff: 2, dest: DESTS[(i + k) % DESTS.length] };
