@@ -3,10 +3,10 @@
   "env": "prod",
   "signedType": "release",
   "allowOnProd": true,
-  "versionName": "1.1.1",
-  "versionCode": 3,
-  "builtAt": "2026-12-21T18:40:00Z",
-  "sha256": "3d4bfe1dd431bb17f2787847a93c3434d839a73caf6a19140d940d82e0034326",
-  "url": "https://github.com/eilonosher/ganim/releases/download/android-1.1.1/ganim-release.apk",
+  "versionName": "1.1.2",
+  "versionCode": 4,
+  "builtAt": "2026-12-21T18:50:00Z",
+  "sha256": "992cf5227f4fab9295ca4c7751fc021555dad5d7f8d74259799e887ab7e60306",
+  "url": "https://github.com/eilonosher/ganim/releases/download/android-1.1.2/ganim-release.apk",
   "notes": "Production build (il.ganim.app), release-signed; points at ganim-app.web.app."
 }

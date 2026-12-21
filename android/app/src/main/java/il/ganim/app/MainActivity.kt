@@ -27,6 +27,13 @@ import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+private const val OFFLINE_PAGE = """<!doctype html><html dir="rtl" lang="he"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="font-family:sans-serif;text-align:center;padding:48px 24px;background:#fff8ec;color:#33302a">
+<div style="font-size:56px">📶</div><h2>אין חיבור לאינטרנט</h2>
+<p>בודקים שהאינטרנט או הנתונים הסלולריים פועלים, ואז לוחצים לנסות שוב.</p>
+<button onclick="location.href=RETRY_URL" style="font-size:20px;padding:14px 32px;border:0;border-radius:14px;background:#2f7d5b;color:#fff">לנסות שוב</button>
+<script>addEventListener('online',function(){location.href=RETRY_URL})</script></body></html>"""
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
@@ -100,6 +107,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 openExternal(uri)
                 return true
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                if (request?.isForMainFrame != true) return
+                val retry = org.json.JSONObject.quote(request.url?.toString()?.takeIf { OriginGuard.isTrustedAppUrl(it, BuildConfig.APP_URL) } ?: BuildConfig.APP_URL)
+                view?.loadDataWithBaseURL(null, OFFLINE_PAGE.replace("RETRY_URL", retry), "text/html", "utf-8", null)
             }
         }
 
