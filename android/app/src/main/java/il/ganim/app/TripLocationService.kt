@@ -222,7 +222,8 @@ class TripLocationService : Service() {
         if (!sameTrip && newSession.staleGpsArm != null) {
             val spec = newSession.staleGpsArm
             worker.execute {
-                deadman.rearmIfDue(spec, spec.refAtMs, System.currentTimeMillis(), force = true)
+                val now = System.currentTimeMillis()
+                deadman.rearmIfDue(spec, maxOf(spec.refAtMs, now), now, force = true)
             }
         }
 
