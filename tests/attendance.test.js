@@ -1,0 +1,252 @@
+// Daily named attendance: per-group rosters, teacher marking, manager live completion & counts,
+// trip departure pre-fill & manual override, no child names on GPS map, tenant isolation, and 320px fit.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium, devices } = require('playwright-core');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 6900 + Math.floor(Math.random() * 400);
+const BASE = `http://127.0.0.1:${PORT}/`;
+const CHROME = process.env.CHROME || ['/home/ubuntu/.local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
+const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+const plain = s => String(s).replace(/[\u2066-\u2069]/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uniq = Math.random().toString(36).slice(2, 8);
+let server, browser;
+const errors = [];
+
+before(async () => {
+  server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1', '--directory', ROOT], { stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE)).ok) break; } catch {} await sleep(100); }
+  browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+async function phone(url = BASE, opts = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce', ...opts });
+  await ctx.route(/ntfy\.sh/, r => r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }));
+  await ctx.route(/wa\.me|whatsapp/, r => r.fulfill({ body: 'whatsapp', contentType: 'text/html' }));
+  await ctx.route(/tile\.openstreetmap\.org/, r => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
+  const p = await ctx.newPage();
+  p.on('dialog', d => d.accept());
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(url);
+  return Object.assign(p, { ctx });
+}
+const toastIs = (p, text) => p.waitForFunction(t => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes(t), text, { timeout: 15000 });
+const screenIs = (p, s) => p.waitForFunction(s => document.body.dataset.screen === s, s, { timeout: 20000 });
+async function until(fn, what, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(150); } assert.fail('timed out: ' + what); }
+async function signUp(p, email, as = '#asM', pass = 'secret123') {
+  await screenIs(p, 'welcome'); await p.tap(as);
+  await screenIs(p, 'login'); await p.tap('#mode');
+  await p.fill('#em', email); await p.fill('#pw', pass); await p.tap('#go');
+}
+async function openDaycare(p, { name, groups = [], teachers }) {
+  await screenIs(p, 'orgs'); await p.tap('#new');
+  await screenIs(p, 'setup');
+  await p.fill('#gan', name);
+  for (const [g, a] of groups) { await p.fill('#gName', g); await p.fill('#gAge', a); await p.tap('#gAdd'); }
+  for (const t of teachers) { await p.fill('#teachers', t); await p.tap('#tAdd'); }
+  await p.tap('#save');
+  await toastIs(p, 'המעון נפתח');
+  await p.waitForSelector('#tcodes [data-tw]');
+}
+const denied = (p, fn, ...a) => p.evaluate(async ([src, a]) => { try { await eval(src)(...a); return 'allowed'; } catch (e) { return e.code || e.message; } }, [fn.toString(), a]);
+const watchDenied = (p, fn, ...a) => p.evaluate(([src, a]) => new Promise(res => {
+  const timer = setTimeout(() => res('timeout'), 8000);
+  const off = eval(src)(...a, () => {}, e => { clearTimeout(timer); off?.(); res(e.code || e.message); });
+}), [fn.toString(), a]);
+
+let M, T, M2, V, oid1, oid2, tCodeRina, tCodeDana, vLink;
+
+test('manager adds per-group child roster; teacher marks present/absent; manager sees live completion and counts', async () => {
+  M = await phone();
+  await signUp(M, `att-m1-${uniq}@example.com`);
+  await openDaycare(M, { name: 'מעון הארז', groups: [['חצב', '2–3'], ['רימון', '4–5']], teachers: ['רינה', 'דנה'] });
+  oid1 = await M.evaluate(() => oid);
+  // assign רינה to חצב
+  await M.locator('#chips select[data-tg="0"]').selectOption('חצב');
+  await M.tap('#save');
+  await toastIs(M, 'נשמר');
+  await M.waitForSelector('[data-tcode="רינה"]');
+  tCodeRina = (await M.textContent('[data-tcode="רינה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
+  tCodeDana = (await M.textContent('[data-tcode="דנה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
+  vLink = await M.evaluate(async () => { const k = await fb.getKeys(oid); return inviteLink(k.vk, 'v'); });
+
+  // manager opens attendance tab and adds 4 children to חצב
+  await M.tap('[data-tab="att"]');
+  await screenIs(M, 'att');
+  await M.locator('[data-ag="חצב"]').tap();
+  await M.fill('#kidName', 'נועם כהן, מאיה לוי, איתן שפירא, תמר גולן');
+  await M.tap('#kidAdd');
+  await until(async () => (await M.locator('.att-row').count()) === 4, '4 children added to חצב');
+
+  // teacher רינה joins with her personal code and opens daily attendance
+  T = await phone(BASE + `#j=${oid1}.${tCodeRina}`, { geolocation: { latitude: 32.0853, longitude: 34.7818 }, permissions: ['geolocation'] });
+  await screenIs(T, 'home');
+  await until(async () => plain(await T.textContent('#openAtt')).includes('נוכחות היום טרם סומנה'), 'teacher sees attendance not marked yet');
+  await T.tap('#openAtt');
+  await screenIs(T, 'att');
+  await until(async () => (await T.locator('.att-row').count()) === 4, 'teacher sees all 4 children');
+
+  // mark all present, then mark איתן שפירא absent -> 3 present, 1 absent, done
+  await T.tap('#markAllIn');
+  await until(async () => (await T.textContent('#attPresent')) === '4' && (await T.textContent('#attLeft')) === '0', 'mark all present works');
+  const eitanRow = T.locator('.att-row', { hasText: 'איתן שפירא' });
+  await eitanRow.locator('[data-val="out"]').tap();
+  await until(async () => (await T.textContent('#attPresent')) === '3' && (await T.textContent('#attAbsent')) === '1' && plain(await T.textContent('#attSum')).includes('נוכחות היום הושלמה'), '3 present, 1 absent, completed');
+
+  // teacher switches to רימון, adds 2 children and marks only 1 present (in-progress)
+  await T.locator('[data-ag="רימון"]').tap();
+  await M.waitForTimeout(100);
+  await T.fill('#kidName', 'אורי דן, שירה בר');
+  await T.tap('#kidAdd');
+  await until(async () => (await T.locator('.att-row').count()) === 2, '2 children added to רימון');
+  await T.locator('.att-row', { hasText: 'אורי דן' }).locator('[data-val="in"]').tap();
+  await until(async () => (await T.textContent('#attPresent')) === '1' && (await T.textContent('#attLeft')) === '1', '1 present, 1 unmarked in רימון');
+
+  // manager dashboard shows live completion & counts per group
+  await M.tap('[data-tab="dash"]');
+  await screenIs(M, 'dash');
+  await until(async () => {
+    const txt = plain(await M.textContent('.db'));
+    return txt.includes('1 מתוך 2 הושלמו · 4 נוכחים · 1 חסרים')
+      && txt.includes('הושלמה · 3 נוכחים, 1 חסרים · רינה')
+      && txt.includes('בתהליך · 1 נוכחים, 0 חסרים, נותרו 1');
+  }, 'manager dashboard shows live attendance completion and counts');
+
+  // clicking a group row in #attBoard opens that group on the attendance tab
+  await M.locator('#attBoard [data-attg="רימון"]').tap();
+  await screenIs(M, 'att');
+  await until(async () => (await T.locator('.att-row').count()) === 2 && plain(await M.textContent('#attList')).includes('אורי דן'), 'manager jumped to רימון attendance');
+});
+
+test('trip departure form pre-fills today present count per group, stays editable, and GPS map never shows child names', async () => {
+  // return teacher to home on חצב
+  await T.locator('[data-ag="חצב"]').tap();
+  await T.tap('#attDone');
+  await screenIs(T, 'home');
+  await until(async () => (await T.inputValue('#kids')) === '3', 'kids count pre-filled with 3 present from חצב');
+  assert.match(plain(await T.textContent('#kidsHint')), /לפי נוכחות היום \(3 נוכחים\)/);
+
+  // switching to רימון updates pre-filled count to 1
+  await T.locator('[data-grp="רימון"]').tap();
+  await until(async () => (await T.inputValue('#kids')) === '1', 'switching to רימון pre-fills 1');
+
+  // switching back to חצב pre-fills 3 again
+  await T.locator('[data-grp="חצב"]').tap();
+  await until(async () => (await T.inputValue('#kids')) === '3', 'switching back to חצב pre-fills 3');
+
+  // teacher edits count down to 2 (e.g. one child stayed at the daycare)
+  await T.locator('[data-step="kids"][data-d="-1"]').tap();
+  assert.equal(await T.inputValue('#kids'), '2', 'pre-filled count is editable');
+  assert.match(plain(await T.textContent('#kidsHint')), /עודכן ליציאה זו/);
+
+  // start trip with edited count (2) and check manager board + GPS map privacy
+  await T.fill('#dest', 'הגינה הציבורית');
+  await T.fill('#staff', '2');
+  await T.tap('#go');
+  await screenIs(T, 'trip');
+
+  await M.tap('[data-tab="dash"]');
+  await screenIs(M, 'dash');
+  await until(async () => plain(await M.textContent('#grpBoard')).includes('בטיול, 2 ילדים · הגינה הציבורית'), 'board reflects manually edited trip count of 2');
+  await until(async () => (await M.locator('.lmk').count()) >= 1, 'GPS marker appears on manager map');
+  await M.locator('.lmk').first().click();
+  const mapText = plain(await M.locator('.lmap').innerText());
+  for (const forbidden of ['נועם', 'מאיה', 'איתן', 'תמר', 'אורי', 'שירה', 'ילד']) {
+    assert.ok(!mapText.includes(forbidden), `GPS map must not show "${forbidden}": ${mapText}`);
+  }
+});
+
+test('tenant isolation and security rules: other org, viewer-only officer, bad counts, and revoked teacher are denied', async () => {
+  // 1. Manager of another daycare (oid2) cannot read or write oid1 rosters or attendance
+  M2 = await phone();
+  await signUp(M2, `att-m2-${uniq}@example.com`);
+  await openDaycare(M2, { name: 'מעון אחר', groups: [['אורן', '3–4']], teachers: ['גלית'] });
+  oid2 = await M2.evaluate(() => oid);
+
+  assert.equal(await watchDenied(M2, (o, cb, err) => fb.watchRosters(o, cb, err), oid1), 'permission-denied', 'other tenant cannot watch rosters');
+  assert.equal(await watchDenied(M2, (o, d, cb, err) => fb.watchAttendance(o, d, cb, err), oid1, await M.evaluate(() => dayKey())), 'permission-denied', 'other tenant cannot watch attendance');
+  assert.equal(await denied(M2, async o => {
+    await fb.putRoster(o, 'g_default', { grp: '', kids: [{ id: 'k1', n: 'חדירה' }], at: Date.now(), by: 'מנהלת', uid: fb.user().uid });
+  }, oid1), 'permission-denied', 'other tenant cannot write roster');
+  assert.equal(await denied(M2, async o => {
+    const d = dayKey();
+    await fb.putAttendance(o, `${d}_g_default`, { day: d, grp: '', marks: {}, present: 0, absent: 0, total: 0, done: false, by: 'מנהלת', at: Date.now(), uid: fb.user().uid });
+  }, oid1), 'permission-denied', 'other tenant cannot write attendance');
+
+  // 2. Viewer-only security officer (קב"ט) cannot read or write rosters/attendance
+  V = await phone(vLink);
+  await screenIs(V, 'login'); await V.tap('#mode');
+  await V.fill('#em', `att-v-${uniq}@example.com`); await V.fill('#pw', 'secret123'); await V.tap('#go');
+  await screenIs(V, 'kabat');
+  await until(async () => plain(await V.textContent('.db')).includes('מעון הארז'), 'viewer sees daycare on board');
+  const kabatText = plain(await V.textContent('.db'));
+  for (const child of ['נועם', 'מאיה', 'איתן', 'תמר', 'אורי', 'שירה']) {
+    assert.ok(!kabatText.includes(child), `viewer board must not show child name ${child}`);
+  }
+  assert.equal(await watchDenied(V, (o, cb, err) => fb.watchRosters(o, cb, err), oid1), 'permission-denied', 'viewer cannot watch rosters');
+  assert.equal(await watchDenied(V, (o, d, cb, err) => fb.watchAttendance(o, d, cb, err), oid1, await M.evaluate(() => dayKey())), 'permission-denied', 'viewer cannot watch attendance');
+
+  // 3. Teacher cannot spoof another teacher's name or write invalid counts (present + absent > total)
+  assert.equal(await denied(T, async o => {
+    const d = dayKey();
+    await fb.putAttendance(o, `${d}_g_default`, { day: d, grp: '', marks: {}, present: 0, absent: 0, total: 0, done: false, by: 'דנה', at: Date.now(), uid: fb.user().uid });
+  }, oid1), 'permission-denied', 'teacher with personal code cannot spoof by');
+  assert.equal(await denied(T, async o => {
+    const d = dayKey();
+    await fb.putAttendance(o, `${d}_g_default`, { day: d, grp: '', marks: {}, present: 5, absent: 2, total: 4, done: false, by: 'רינה', at: Date.now(), uid: fb.user().uid });
+  }, oid1), 'permission-denied', 'cannot write present + absent > total');
+
+  // 4. Revoked teacher loses access to rosters and attendance
+  const T2 = await phone(BASE + `#j=${oid1}.${tCodeDana}`);
+  await screenIs(T2, 'home');
+  await M.tap('[data-tab="setup"]');
+  await screenIs(M, 'setup');
+  await M.waitForSelector('[data-tcode="דנה"]');
+  await M.locator('.tcr', { hasText: 'דנה' }).locator('[data-tx]').tap();
+  await M.locator('.sheet #sheetOk').tap();
+  await toastIs(M, 'דנה הוצאה');
+  await until(async () => (await T2.evaluate(() => document.body.dataset.screen)) === 'joining', 'revoked teacher disconnected');
+  const cachedLeft = await T2.evaluate(o => Object.keys(localStorage).filter(k => k.includes('rosters:' + o) || k.includes('att:' + o + ':')), oid1);
+  assert.deepEqual(cachedLeft, [], 'revoked teacher local attendance cache is cleared');
+  assert.equal(await denied(T2, async o => {
+    await fb.putRoster(o, 'g_default', { grp: '', kids: [], at: Date.now(), by: 'דנה', uid: fb.user().uid });
+  }, oid1), 'permission-denied', 'revoked teacher cannot write roster');
+  assert.equal(await watchDenied(T2, (o, d, cb, err) => fb.watchAttendance(o, d, cb, err), oid1, await M.evaluate(() => dayKey())), 'permission-denied', 'revoked teacher cannot watch attendance');
+  await T2.ctx.close();
+});
+
+test('attendance and home screens fit cleanly on a 320px phone with no horizontal overflow', async () => {
+  // Close active trip first so teacher can inspect home & att at 320px
+  await T.tap('#back');
+  await screenIs(T, 'done');
+  await T.tap('#new');
+  await screenIs(T, 'home');
+
+  await T.setViewportSize({ width: 320, height: 568 });
+  const checkFit = async label => {
+    const over = await T.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(over <= 0, `${label}: no horizontal overflow (got ${over})`);
+    const off = await T.evaluate(() => [...document.querySelectorAll('button, input')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1); }).map(e => e.id || e.className));
+    assert.deepEqual(off, [], `${label}: every control inside 320px viewport`);
+  };
+  await checkFit('teacher home with attendance banner');
+  await T.tap('#openAtt');
+  await screenIs(T, 'att');
+  await checkFit('teacher attendance screen');
+  await T.tap('#toggleEditKids');
+  await checkFit('teacher attendance screen (edit roster mode)');
+});
+
+test('no page errors', async () => {
+  assert.deepEqual(errors, []);
+  await M?.ctx.close();
+  await T?.ctx.close();
+  await M2?.ctx.close();
+  await V?.ctx.close();
+});

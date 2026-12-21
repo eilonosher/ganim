@@ -116,6 +116,34 @@ export function watchLocs(oid, cb, err) {
   mine.add(off);
   return off;
 }
+const writes = o => o.data.admins?.includes(uid()) || o.members[uid()]?.role === 'teacher';
+export async function putRoster(oid, gid, r) { const p = org(oid); if (!writes(p)) throw fail('permission-denied'); (p.rosters ||= {})[gid] = S.own(r); S.emit('att:' + oid); }
+export function watchRosters(oid, cb, err) {
+  const off = S.listen({ oid: 'att:' + oid, fire() {
+    const o = D.orgs[oid]; if (!o || !writes(o)) return err?.(fail('permission-denied'));
+    cb(Object.entries(o.rosters || {}).map(([id, r]) => ({ id, ...structuredClone(r) })));
+  } });
+  mine.add(off);
+  return off;
+}
+export async function putAttendance(oid, aid, a) { const p = org(oid); if (!writes(p)) throw fail('permission-denied'); (p.attendance ||= {})[aid] = S.own(a); S.emit('att:' + oid); }
+export async function mergeAttendance(oid, aid, gid, fn) {
+  const p = org(oid); if (!writes(p)) throw fail('permission-denied');
+  const cur = p.attendance?.[aid] ? structuredClone(p.attendance[aid]) : null;
+  const ros = p.rosters?.[gid] ? structuredClone(p.rosters[gid]) : null;
+  const next = fn(cur, ros);
+  (p.attendance ||= {})[aid] = S.own(next);
+  S.emit('att:' + oid);
+  return next;
+}
+export function watchAttendance(oid, day, cb, err) {
+  const off = S.listen({ oid: 'att:' + oid, fire() {
+    const o = D.orgs[oid]; if (!o || !writes(o)) return err?.(fail('permission-denied'));
+    cb(Object.entries(o.attendance || {}).filter(([, a]) => a.day === day).map(([id, a]) => ({ id, ...structuredClone(a) })));
+  } });
+  mine.add(off);
+  return off;
+}
 export async function monthTrips(oid, month) {
   await pause();
   const o = org(oid); if (!reads(o)) throw fail('permission-denied');
