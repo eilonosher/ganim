@@ -266,7 +266,7 @@ test('an officer with 30 places and 105 classes: numbers, squares, filters, phon
   assert.equal(seeded, 30);
   const t0 = Date.now(); await K.reload(); await screenIs(K, 'kabat');
   const kpi = k => K.evaluate(k => document.querySelector(`.kpi[data-kf="${k}"] b`)?.textContent, k);
-  await until(async () => await kpi('out') === '20' && await K.locator('.tile[data-u]').count() === 105, 'board with every place');
+  await until(async () => await kpi('out') === '20' && await kpi('bad') === '8' && await K.locator('.tile[data-u]').count() === 105, 'board with every place');
   const loadMs = Date.now() - t0;
   console.log(`# board with 30 places ready in ${loadMs} ms`);
   assert.ok(loadMs < 15000);

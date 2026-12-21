@@ -150,7 +150,7 @@ test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and dis
     await ctx.route(/\/apk\/dev-apk\.json/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifest) }));
     const page = await ctx.newPage();
     await page.goto(`${baseUrl}/install.html`);
-    await page.waitForFunction(() => document.getElementById('downloadBtn').textContent.includes('עדיין לא פורסם'));
+    await page.waitForFunction(() => document.getElementById('downloadBtn')?.textContent.includes('עדיין לא פורסם'));
     assert.equal(await page.getAttribute('#downloadBtn', 'href'), null);
 
     assert.ok((await page.textContent('#devicePill')).includes('Android'));
@@ -161,7 +161,7 @@ test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and dis
 
     manifest = real;
     await page.reload();
-    await page.waitForFunction(() => !document.getElementById('downloadBtn').hasAttribute('aria-disabled'));
+    await page.waitForFunction(() => document.getElementById('downloadBtn')?.hasAttribute('aria-disabled') === false);
     assert.equal(real.signedType, 'release');
     assert.equal(await page.getAttribute('#downloadBtn', 'href'), real.url);
     assert.match(real.url, /^https:\/\/github\.com\/eilonosher\/ganim\/releases\/download\//);
