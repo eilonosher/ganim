@@ -145,11 +145,13 @@ class NtfyDeadmanClient(
     }
 
     fun rearm(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long): Boolean {
+        val futurePosts = spec.posts.filter { locAtMs + it.offsetMs > nowMs }
+        if (futurePosts.isEmpty()) return false
         for (del in spec.dels) {
             send("DELETE", deleteUrl(spec, del), null)
         }
         var allOk = true
-        for (post in spec.posts) {
+        for (post in futurePosts) {
             val payload = buildPostPayload(spec, post, locAtMs, nowMs)
             val code = send("POST", postUrl(spec), payload)
             if (code !in 200..299) allOk = false
@@ -200,27 +202,35 @@ class StaleGpsRearmer(
     var lastRearmAtMs: Long = 0L
         private set
 
+    @Volatile
+    var lastArmedLocAtMs: Long = 0L
+        private set
+
     fun reset() {
         lastRearmAtMs = 0L
+        lastArmedLocAtMs = 0L
     }
 
-    fun shouldRearm(spec: StaleGpsArmSpec, nowMs: Long, force: Boolean = false): Boolean {
+    fun shouldRearm(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long, force: Boolean = false): Boolean {
         if (spec.posts.isEmpty()) return false
+        if (!force && lastArmedLocAtMs > 0L && locAtMs <= lastArmedLocAtMs) return false
         if (force || lastRearmAtMs <= 0L) return true
         return (nowMs - lastRearmAtMs) >= spec.throttleMs
     }
 
     fun rearmIfDue(spec: StaleGpsArmSpec, locAtMs: Long, nowMs: Long, force: Boolean = false): Boolean {
-        if (!shouldRearm(spec, nowMs, force)) return false
+        if (!shouldRearm(spec, locAtMs, nowMs, force)) return false
         val ok = client.rearm(spec, locAtMs, nowMs)
         if (ok) {
             lastRearmAtMs = nowMs
+            lastArmedLocAtMs = locAtMs
         }
         return ok
     }
 
     fun cancel(spec: StaleGpsArmSpec): Boolean {
         lastRearmAtMs = 0L
+        lastArmedLocAtMs = 0L
         return client.cancel(spec)
     }
 }

@@ -191,6 +191,12 @@ class StaleGpsDeadmanTest {
             assertEquals(((loc2 + 750_000L) / 1000L).toString(), shifted0.getString("delay"))
             assertEquals(((loc2 + 1_050_000L) / 1000L).toString(), shifted1.getString("delay"))
 
+            // 3b) Stuck fix (GPS lost, heartbeat keeps writing same loc2 even after throttle & past due) -> must NOT re-arm or spam
+            recorded.clear()
+            assertFalse(rearmer.rearmIfDue(spec, locAtMs = loc2, nowMs = loc2 + 300_000L))
+            assertFalse(rearmer.rearmIfDue(spec, locAtMs = loc2, nowMs = loc2 + 1_200_000L))
+            assertEquals(0, recorded.size)
+
             // 4) Return/cancel -> ONLY DELETEs, zero POSTs
             recorded.clear()
             assertTrue(rearmer.cancel(spec))
