@@ -81,8 +81,13 @@ async function orgForTopic(cands, ctx, env) {
   return null;
 }
 
-// isolate Durable Object state per Firebase project so DEV and PROD never share subscriptions or scheduled jobs
-const hub = (env, project) => env.HUB.get(env.HUB.idFromName(project ? `hub:${project}` : 'hub'));
+// keep the legacy 'hub' DO for the first configured project so existing subs/alarms are not stranded on cutover,
+// while isolating every additional project (e.g. PROD vs DEV) in its own Durable Object
+const hub = (env, project) => {
+  const legacy = list(env.ALLOWED_PROJECTS)[0];
+  const name = !project || project === legacy ? 'hub' : `hub:${project}`;
+  return env.HUB.get(env.HUB.idFromName(name));
+};
 
 export default {
   async fetch(request, env) {
