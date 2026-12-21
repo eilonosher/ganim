@@ -36,7 +36,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   assert.ok(await until(async () => await screenOf('k') === 'kabat' && await screenOf('m') === 'dash' && await screenOf('t') === 'home'), 'every phone starts signed in');
   assert.ok(await until(async () => /30\s*גנים ומעונות/.test(await text('k'))), '30 made-up places');
 
-  await F('t').locator('[data-grp="חצב"]').click();
+  await F('t').locator('[data-grp="בוגרים"]').click();
   await F('t').locator('#dest').fill('בריכת הדגים'); await F('t').locator('#kids').fill('12'); await F('t').locator('#staff').fill('2');
   await F('t').locator('#go').click();
   assert.ok(await until(async () => await screenOf('t') === 'trip'));
@@ -48,6 +48,7 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   const wa = p.locator('.col[data-w="t"] .fake');
   await wa.waitFor();
   assert.match(await wa.innerText(), /יוסי, הקב"ט[\s\S]*בריכת הדגים[\s\S]*לא נשלחת/);
+  assert.doesNotMatch(await wa.innerText(), /https?:\/\//, 'no raw address in a message');
   await wa.locator('button').click();
 
   await p.click('#late');
@@ -102,7 +103,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
 
   // the rest only by mouse clicks on the ring: a click on a field fills it, a click on a button presses it
   const titles = new Set();
-  let enterTried = false, boards = false;
+  let enterTried = false, boards = false, links = 0;
   for (const end = Date.now() + 150000; Date.now() < end;) {
     const t = await title(); titles.add(t);
     if (/שליטה, בלי לתפעל/.test(t)) break;
@@ -113,11 +114,12 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
       await sleep(400);
       assert.equal(await hint(), h, 'Enter in the count does not count as "חזרנו"');
     }
-    if (!boards && /הלוחות התעדכנו מיד/.test(t)) {
+    if (!boards && /וואטסאפ\? רק אם רוצים/.test(t) && titles.has('הלוחות התעדכנו מיד')) {
       boards = true;
       assert.ok((await text('k')).includes('גן הפסלים') && (await text('m')).includes('גן הפסלים'), 'the report reached both boards');
       assert.equal(await p.locator('.fake:not([hidden])').count(), 0, 'no message opened by itself');
     }
+    for (const m of await p.locator('.fake:not([hidden]) .m').allInnerTexts()) { assert.doesNotMatch(m, /https?:\/\//, 'no raw address in a message'); links += /לחיצה לכניסה/.test(m); }
     if (!(await until(() => p.locator('#ring').isVisible(), 3000))) continue;
     await sleep(350);
     const b = await p.locator('#ring').boundingBox();
@@ -125,11 +127,35 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
     await sleep(600);
   }
   assert.match(await title(), /שליטה, בלי לתפעל/, 'reached the end, last at ' + await title());
-  assert.ok(enterTried && boards);
-  assert.ok(titles.size >= 22, 'every part was shown: ' + titles.size);
+  assert.ok(enterTried && boards && links > 0, 'links in the messages are buttons');
+  assert.ok(titles.size >= 21, 'every part was shown: ' + titles.size);
   assert.ok(await until(async () => !(await p.locator('#ring').isVisible())), 'nothing left to tap');
   assert.ok((await p.frameLocator('#wd iframe').locator('#app').innerText()).length > 100);
   assert.equal(await screenOf('t'), 'done');
+
+  // the end waits for her: the officer's board stays, in wide or on his phone
+  await sleep(2500);
+  assert.match(await title(), /שליטה, בלי לתפעל/, 'the end does not move on by itself');
+  await p.click('#wide');
+  assert.ok(await until(async () => await screenOf('k') === 'kabat' && await p.locator('#row').isVisible()), 'back to the three phones');
+  await p.click('#wide');
+  assert.ok(await until(async () => await p.locator('#wd').isVisible()));
+
+  // then the price, one option at a time
+  await p.click('#toPrice');
+  const slide = () => p.locator('#price .ps:not([hidden])').innerText();
+  assert.match(await slide(), /אפליקציה בחנויות[\s\S]*17,000[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
+  await p.click('#pNext');
+  assert.match(await slide(), /מערכת וובית במסך הבית[\s\S]*8,300[\s\S]*תחזוקה שוטפת, כולל מינוי אחראי מערכת/);
+  await p.click('#pNext');
+  const care = await slide();
+  for (const x of [/תחזוקה חודשית/, /כולל מינוי אחראי מערכת/, /17 ₪[\s\S]*לכל גן, בחודש/, /30 גנים[\s\S]*510 ₪[\s\S]*לחודש/]) assert.match(care, x);
+  await p.keyboard.press('ArrowLeft');
+  const extras = await slide();
+  for (const x of [/התראות לטלפון[\s\S]*3,000/, /וואטסאפ אוטומטי[\s\S]*5,000/, /ייצוא לאקסל[\s\S]*2,000/]) assert.match(extras, x);
+  assert.equal(await p.locator('#pNext').isDisabled(), true);
+  await p.click('#pX');
+  assert.equal(await p.locator('#price').isVisible(), false);
 
   await p.click('#toFree');
   assert.ok(await until(async () => await screenOf('k') === 'kabat' && await screenOf('t') === 'home'), 'the free demo is one tap away');

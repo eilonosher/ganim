@@ -31,6 +31,8 @@ const mem = {};
 // the live demo (demo.html): three phones on one page, each with its own storage, and a made-up database
 const DEMO = (() => { try { const d = new URLSearchParams(location.search).get('demo'); return /^[kmt]$/.test(d) && window.top !== window && top.ganimDemo ? d : ''; } catch { return ''; } })();
 const NS = DEMO ? 'demo-' + DEMO + ':' : '';
+// the demo shows a daycare's groups, a real place may call them gans
+const GW = DEMO ? {sec: 'המעון והקבוצות', many: 'הקבוצות במעון', sub: 'לא חובה. שם הקבוצה והגיל', name: 'שם הקבוצה, למשל: בוגרים', add: 'הוספת קבוצה', pick: 'ליד כל גננת בוחרים את הקבוצה שלה', of: 'הקבוצה של', which: 'איזו קבוצה?', ask: 'מה שם הקבוצה?', out: 'איזו קבוצה יוצאת?'} : {sec: 'המעון והגנים', many: 'הגנים במעון', sub: 'לא חובה. שם הגן והגיל', name: 'שם הגן, למשל: גן חצב', add: 'הוספת גן', pick: 'ליד כל גננת בוחרים את הגן שלה', of: 'הגן של', which: 'איזה גן?', ask: 'מה שם הגן?', out: 'איזה גן יוצא?'};
 const store = {
   get(k) { try { const v = localStorage.getItem(NS + k); if (v != null) return v; } catch { /* blocked */ } return k in mem ? mem[k] : null; },
   set(k, v) { mem[k] = v; try { localStorage.setItem(NS + k, v); } catch { /* blocked or full */ } },
@@ -639,20 +641,20 @@ function setupScreen() {
     <p class="psub">${isNew ? 'ממלאים פעם אחת. כל שינוי אחר כך מגיע לגננות לבד' : 'כל שינוי מגיע לגננות לבד, בלי קישור חדש'}</p>
     <div class="body">
       ${isNew ? '' : '<h2 class="sec-t">שיתוף</h2><div id="invite"></div>'}
-      <h2 class="sec-t">המעון והגנים</h2>
+      <h2 class="sec-t">${GW.sec}</h2>
       <section class="card">
         ${head(I.home, 'שם הגן או המעון')}
         ${inp(I.bus, `<input id="gan" maxlength="60" value="${esc(c.name)}" placeholder="למשל: גן החצב, או מעון השקד">`)}
       </section>
       <section class="card">
-        ${head(I.kid, 'הגנים במעון', 'לא חובה. שם הגן והגיל')}
+        ${head(I.kid, GW.many, GW.sub)}
         <div class="chips" id="gChips"></div>
-        <div class="addrow">${inp(I.home, '<input id="gName" maxlength="40" placeholder="שם הגן, למשל: גן חצב">')}<button type="button" class="sq" id="gAdd" aria-label="הוספת גן">${I.plus}</button></div>
+        <div class="addrow">${inp(I.home, `<input id="gName" maxlength="40" placeholder="${GW.name}">`)}<button type="button" class="sq" id="gAdd" aria-label="${GW.add}">${I.plus}</button></div>
         ${inp(I.kid, '<input id="gAge" maxlength="20" placeholder="גיל, לא חובה. למשל: 2–3">')}
       </section>
       <h2 class="sec-t">גננות ודיווחים</h2>
       <section class="card">
-        ${head(I.users, 'הגננות', groups.length ? 'ליד כל גננת בוחרים את הגן שלה' : 'גננת חדשה יכולה גם להוסיף את עצמה')}
+        ${head(I.users, 'הגננות', groups.length ? GW.pick : 'גננת חדשה יכולה גם להוסיף את עצמה')}
         <div class="chips" id="chips"></div>
         <div class="addrow">${inp(I.plus, '<input id="teachers" placeholder="שם של גננת">')}<button type="button" class="sq" id="tAdd" aria-label="הוספה">${I.plus}</button></div>
       </section>
@@ -682,7 +684,7 @@ function setupScreen() {
     ${isNew ? '' : tabs('setup')}`;
   bindTabs();
   const drawChips = () => {
-    $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}${groups.length ? `<select data-tg="${i}" aria-label="הגן של ${esc(n)}"><option value="">איזה גן?</option>${groups.map(g => `<option value="${esc(g.n)}"${tg[n] === g.n ? ' selected' : ''}>${esc(g.n)}</option>`).join('')}</select>` : ''}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
+    $('#chips').innerHTML = list.length ? list.map((n, i) => `<span class="chipx" style="--c:${color(n)}">${avatar(n, 'xs')}${esc(n)}${groups.length ? `<select data-tg="${i}" aria-label="${GW.of} ${esc(n)}"><option value="">${GW.which}</option>${groups.map(g => `<option value="${esc(g.n)}"${tg[n] === g.n ? ' selected' : ''}>${esc(g.n)}</option>`).join('')}</select>` : ''}<button type="button" data-rm="${i}" aria-label="הסרת ${esc(n)}">${I.x}</button></span>`).join('') : '<span class="empty">עוד לא נוספו גננות</span>';
     app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { list.splice(+b.dataset.rm, 1); drawChips(); });
     app.querySelectorAll('[data-tg]').forEach(s => s.onchange = () => { if (s.value) tg[list[+s.dataset.tg]] = s.value; else delete tg[list[+s.dataset.tg]]; });
   };
@@ -709,8 +711,8 @@ function setupScreen() {
   drawChips(); drawGroups(); drawSeg();
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { remind = +b.dataset.r; drawSeg(); });
   app.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { ch = b.dataset.ch; drawSeg(); });
-  $('#gAdd').onclick = () => { if (!addGroup()) toast('מה שם הגן?'); $('#gName').focus(); };
-  ['#gName', '#gAge'].forEach(id => $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!addGroup()) toast('מה שם הגן?'); $('#gName').focus(); } });
+  $('#gAdd').onclick = () => { if (!addGroup()) toast(GW.ask); $('#gName').focus(); };
+  ['#gName', '#gAge'].forEach(id => $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!addGroup()) toast(GW.ask); $('#gName').focus(); } });
   $('#tAdd').onclick = () => { addNames(); $('#teachers').focus(); };
   $('#teachers').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNames(); } };
   $('#teachers').addEventListener('paste', e => { const t = e.clipboardData?.getData('text') || ''; if (/[\r\n]/.test(t)) { e.preventDefault(); addNames(t); } });
@@ -847,7 +849,7 @@ function homeScreen() {
     <div class="body">
       <p class="hello">${greet},</p><h1 class="pt">${esc(me())}</h1>
       <section class="card">
-        ${gs.length ? `<div class="field"><span class="lbl" id="grpL">איזה גן יוצא?</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
+        ${gs.length ? `<div class="field"><span class="lbl" id="grpL">${GW.out}</span><div class="seg quick" id="grps" role="group" aria-labelledby="grpL">${gs.map(g => `<button type="button" data-grp="${esc(g.n)}" aria-pressed="${g.n === grp}"${g.n === grp ? ' class="on"' : ''}>${esc(grpLabel(g.n, g.a))}</button>`).join('')}</div></div>` : ''}
         <div class="field"><label class="lbl" for="dest">לאן יוצאים?</label>${inp(I.pin, `<input id="dest" maxlength="80" placeholder="למשל: הגינה הציבורית" value="${esc(last.dest || '')}">`)}
           ${dests().length ? `<div class="seg quick" id="dests">${dests().map(d => `<button type="button" data-dest="${esc(d)}"${d === last.dest ? ' class="on"' : ''}>${esc(d)}</button>`).join('')}</div>` : ''}</div>
         <div class="grid2">
@@ -881,7 +883,7 @@ function homeScreen() {
   $('#go').onclick = async () => {
     if (getTrip()) return render();
     const kids = count($('#kids').value), staff = count($('#staff').value), dest = $('#dest').value.replace(/\s+/g, ' ').trim().slice(0, 80), etaV = $('#eta').value;
-    if (gs.length && !grp) return toast('איזה גן יוצא?');
+    if (gs.length && !grp) return toast(GW.out);
     if (!dest) return toast('לאן יוצאים?');
     if (!(kids > 0)) return toast(kids === 0 ? 'כמה ילדים יוצאים?' : 'מספר הילדים צריך להיות מספר שלם');
     if (kids > MAX_COUNT) return toast('מספר הילדים גדול מדי');
@@ -1114,7 +1116,7 @@ function dashScreen() {
       ${us.length > 4 ? `<h2 class="dh2">כל הכיתות במבט אחד</h2>${tilesHtml(us, f, false)}` : ''}
       ${many ? filterHtml(us, f) : ''}
       <div class="cols"><div>
-      <h2 class="dh2">${(cfg?.g || []).length ? 'הגנים במעון' : 'מצב'}</h2>${shown.length ? `<section class="rl" id="grpBoard">${shown.map(([u, i]) => unitRow(u, i)).join('')}</section>` : '<p class="hint" id="grpBoard">אין כיתות שמתאימות לסינון</p>'}
+      <h2 class="dh2">${(cfg?.g || []).length ? GW.many : 'מצב'}</h2>${shown.length ? `<section class="rl" id="grpBoard">${shown.map(([u, i]) => unitRow(u, i)).join('')}</section>` : '<p class="hint" id="grpBoard">אין כיתות שמתאימות לסינון</p>'}
       </div><div>
       ${shownOut.length ? `<h2 class="dh2">בטיול עכשיו</h2>${shownOut.sort((a, b) => isLate(b, now) - isLate(a, now)).map(t => tripCard(t, now)).join('')}` : ''}
       ${back.length ? `<h2 class="dh2">חזרו היום</h2><section class="rl">${back.map(backRow).join('')}</section>` : ''}

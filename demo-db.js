@@ -46,12 +46,12 @@ export function reset(guided = false) {
   const now = Date.now();
   if (!guided) {
     // the place the presenter plays with: Dana manages it, Rina reports from it
-    const groups = [{ n: 'חצב', a: '2–3' }, { n: 'רימון', a: '4–5' }, { n: 'תאנה', a: '5–6' }], teachers = ['רינה', 'מיכל', 'נועה'];
+    const groups = [{ n: 'בוגרים', a: '2–3' }, { n: 'פעוטון', a: '1–2' }, { n: 'תינוקייה', a: '0–1' }], teachers = ['רינה', 'מיכל', 'נועה'];
     const p = place(MAIN, { name: 'מעון השקד', phone: KPHONE, mph: MPHONE, groups, teachers, admins: [USERS.m.uid] }, now);
     for (const n of teachers) { const c = code(8); p.keys.pc[c] = n; db.tcodes[c] = { oid: MAIN, n }; if (n === 'רינה') p.members[USERS.t.uid] = { role: 'teacher', key: c, at: now, n }; }
     p.members[USERS.m.uid] = { role: 'manager', key: p.keys.mk, at: now };
     const put = history(p, groups, teachers, 0, now);
-    put({ by: 'נועה', grp: 'תאנה', age: '5–6', dest: 'חוות החיות', kids: 18, staff: 3, start: now - 40 * 60000, r: now + 80 * 60000, status: 'out', at: now - 40 * 60000 });
+    put({ by: 'נועה', grp: 'תינוקייה', age: '0–1', dest: 'חוות החיות', kids: 18, staff: 3, start: now - 40 * 60000, r: now + 80 * 60000, status: 'out', at: now - 40 * 60000 });
     addCouncil(now);
   }
   return db;
@@ -78,7 +78,7 @@ export function makeLate(oid = MAIN) {
   const p = db.orgs[oid], now = Date.now();
   if (!p) return {};
   let [id, t] = Object.entries(p.trips).filter(([, t]) => t.status === 'out').sort((a, b) => b[1].start - a[1].start)[0] || [];
-  if (!t) { id = tripId(); t = p.trips[id] = { by: 'מיכל', grp: 'רימון', age: '4–5', dest: 'פארק השכונה', kids: 16, staff: 2, eta: null, uid: 'demo-x', back: null, status: 'out', month: monthOf(now) }; }
+  if (!t) { id = tripId(); t = p.trips[id] = { by: 'מיכל', grp: 'פעוטון', age: '1–2', dest: 'פארק השכונה', kids: 16, staff: 2, eta: null, uid: 'demo-x', back: null, status: 'out', month: monthOf(now) }; }
   Object.assign(t, { start: now - 135 * 60000, eta: null, r: now - 15 * 60000, at: now - 135 * 60000 });
   return { id, t: structuredClone(t) };
 }
