@@ -40,4 +40,11 @@ cd android
 ## חתימה והפצה לייצור (Release Signing & Distribution)
 - **APK מסוג `debug` חתום במפתח Debug מקומי בלבד:** מיועד לבדיקה והתקנה מקומית. לפני הפצה לגננות יש ליצור Release Keystore קבוע (שנשמר מאובטח מחוץ ל-git) ולבנות `assembleRelease`.
 - **התקנה חיצונית (Sideloading):** התקנה מחוץ ל-Google Play תציג בפעם הראשונה התראת "התקנה ממקור לא מוכר" ולעיתים בדיקת Play Protect — מומלץ לחתום עם מפתח Release קבוע ולשלוח לגננות הוראת התקנה קצרה.
+- **בניית גרסת הפצה חתומה:** מפתח החתימה וסיסמתו לא נשמרים בקוד; הם מועברים דרך משתני סביבה:
+  ```bash
+  GANIM_KEYSTORE=/path/ganim-release.jks GANIM_KEYSTORE_PASSWORD=... ./gradlew assembleRelease
+  apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+  ```
+  חובה לשמור את קובץ המפתח והסיסמה בגיבוי מאובטח: בלי אותו מפתח בדיוק אי אפשר להתקין עדכון מעל האפליקציה הקיימת.
+- **גרסת DEV:** `./gradlew assembleRelease -PappEnv=dev` בונה אפליקציה נפרדת (`il.ganim.app.dev`, "טיולים במעון DEV") שמצביעה ל-`https://ganim-app-dev.web.app`, ואפשר להתקין אותה לצד גרסת האמת.
 - **עדכוני UI אוטומטיים:** מכיוון שהממשק נטען מ-`https://ganim-app.web.app`, עדכוני ממשק ופיצ'רים מגיעים מיד ללא צורך בהתקנת APK חדש; APK חדש נדרש רק כשמשנים קוד אנדרואיד מקורי.
