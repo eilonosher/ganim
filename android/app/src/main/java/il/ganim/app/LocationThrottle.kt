@@ -45,6 +45,7 @@ object LocationThrottle {
         minMoveIntervalMs: Long = DEFAULT_MIN_MOVE_INTERVAL_MS,
     ): Boolean {
         if (force || lastSent == null || lastSentAtMs <= 0L) return true
+        if (fix.timeMs <= lastSent.timeMs) return false
         val elapsed = nowMs - lastSentAtMs
         if (elapsed >= intervalMs) return true
         val moved = metresBetween(lastSent, fix) > movedMetres && elapsed > minMoveIntervalMs

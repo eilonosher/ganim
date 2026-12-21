@@ -3,7 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val appUrl: String = (project.findProperty("appUrl") as String?) ?: "https://ganim-app.web.app"
+val appEnv: String = (project.findProperty("appEnv") as String?) ?: "prod"
+require(appEnv == "prod" || appEnv == "dev") { "appEnv must be prod or dev" }
+val appUrl: String = (project.findProperty("appUrl") as String?)
+    ?: if (appEnv == "dev") "https://ganim-app-dev.web.app" else "https://ganim-app.web.app"
+// release signing comes from the environment only (never from the repo)
+val keystorePath: String? = System.getenv("GANIM_KEYSTORE")
+val keystorePassword: String? = System.getenv("GANIM_KEYSTORE_PASSWORD")
 
 android {
     namespace = "il.ganim.app"
@@ -17,6 +23,22 @@ android {
         versionName = "1.0.0"
 
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
+        if (appEnv == "dev") {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "טיולים במעון DEV")
+        }
+    }
+
+    signingConfigs {
+        if (keystorePath != null && keystorePassword != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = System.getenv("GANIM_KEY_ALIAS") ?: "ganim"
+                keyPassword = System.getenv("GANIM_KEY_PASSWORD") ?: keystorePassword
+            }
+        }
     }
 
     buildTypes {
@@ -24,6 +46,7 @@ android {
             isMinifyEnabled = false
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
