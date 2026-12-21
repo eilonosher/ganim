@@ -183,7 +183,14 @@ const geo = { tid: null, off: null, pingOff: null, pingSeen: 0, hb: null, last: 
 const nativeGeo = () => !DEMO && window.GanimAndroid && typeof window.GanimAndroid.startTrip === 'function' ? window.GanimAndroid : null;
 window.__ganimAndroidGeo = st => {
   if (!geo.native || !geo.tid) return;
-  if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) { geo.st = st; geoPaint(); }
+  if (['wait', 'on', 'weak', 'off', 'none'].includes(st)) {
+    geo.st = st;
+    geoPaint();
+    if (st === 'off' || st === 'none') {
+      const t = getTrip();
+      if (t && t.id === geo.tid) rearmStaleGps(t, t.start || Date.now(), Date.now(), true);
+    }
+  }
 };
 const metres = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
 // the live demo walks the group away from its place instead of asking the phone
@@ -507,7 +514,7 @@ function scheduleAlerts(t, now = Date.now()) {
 const cancelAlerts = t => {
   const dels = POL.cancelTripLateAlerts(orgForPolicies(), t, cfg?.alerts);
   if (dels.length) queueAlerts(dels);
-  if (nativeGeo() && geo.native) {
+  if (nativeGeo() && geo.native && nativeGeo().isTracking?.()) {
     const o = orgForPolicies();
     if (o.oid && t) {
       const staleDels = POL.cancelStaleGpsDeadman(o, t, o.alerts);
