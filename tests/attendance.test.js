@@ -73,10 +73,18 @@ test('manager adds per-group child roster; teacher marks present/absent; manager
   await M.tap('#save');
   await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="רינה"]');
-  await M.locator('[data-tcode="רינה"] + [data-trev]').tap();
-  await M.locator('[data-tcode="דנה"] + [data-trev]').tap();
-  tCodeRina = (await M.textContent('[data-tcode="רינה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
-  tCodeDana = (await M.textContent('[data-tcode="דנה"]')).replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const revealCode = async n => {
+    let code = '';
+    await until(async () => {
+      const txt = (await M.textContent(`[data-tcode="${n}"]`) || '').trim();
+      if (/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(txt)) { code = txt.replace(/[^a-z0-9]/gi, '').toLowerCase(); return true; }
+      await M.locator(`[data-tcode="${n}"] + [data-trev]`).click().catch(() => {});
+      return false;
+    }, `reveal ${n} code`);
+    return code;
+  };
+  tCodeRina = await revealCode('רינה');
+  tCodeDana = await revealCode('דנה');
   vLink = await M.evaluate(async () => { const k = await fb.getKeys(oid); return inviteLink(k.vk, 'v'); });
 
   // manager opens attendance tab and adds 4 children to חצב
@@ -254,8 +262,13 @@ test('revoked teacher clears active trip, stops web & native GPS, clears oid que
   await M.fill('#teachers', 'מיכל'); await M.tap('#tAdd');
   await M.tap('#save'); await toastIs(M, 'נשמר');
   await M.waitForSelector('[data-tcode="מיכל"]');
-  await M.locator('[data-tcode="מיכל"] + [data-trev]').tap();
-  const tCodeMichal = (await M.textContent('[data-tcode="מיכל"]')).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  let tCodeMichal = '';
+  await until(async () => {
+    const txt = (await M.textContent('[data-tcode="מיכל"]') || '').trim();
+    if (/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(txt)) { tCodeMichal = txt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase(); return true; }
+    await M.locator('[data-tcode="מיכל"] + [data-trev]').click().catch(() => {});
+    return false;
+  }, 'reveal מיכל code');
   const inv2 = await M2.evaluate(() => fb.getKeys(oid).then(k => inviteLink(k.tk, 't')));
 
   const T3 = await phone(BASE + `#j=${oid1}.${tCodeMichal}`);
