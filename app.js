@@ -640,7 +640,7 @@ async function finishJoin() {
         if (open) {
           LS.set('trip', { id: open.id, oid: o, start: open.start, dest: open.dest, kids: open.kids, staff: open.staff, eta: open.eta || null, by: open.by, ...(open.grp ? { grp: open.grp, age: open.age || '' } : {}) });
           if (!me() && open.by) setMe(open.by);
-        } else if (open === null && curTrip && DEV_SLOT) {
+        } else if (open === null && curTrip && DEV_SLOT && !(LS.get('fbq') || []).some(x => x.op === 'put' && x.oid === o && x.tid === curTrip.id)) {
           LS.set('trip', null);
         }
       }
