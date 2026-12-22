@@ -9,7 +9,7 @@ Only the private key (kept apart from the repository, as the Devin secret `GANIM
 ## Restore
 
 ```bash
-gh run download <run id> -R eilonosher/ganim          # backup.json.enc, key.enc
+gh run download <run id> -R <owner>/ganim          # backup.json.enc, key.enc
 openssl pkeyutl -decrypt -inkey private.pem -pkeyopt rsa_padding_mode:oaep -in key.enc -out k.bin
 openssl enc -d -aes-256-cbc -pbkdf2 -in backup.json.enc -out backup.json -pass file:k.bin
 GOOGLE_TOKEN=$(gcloud auth print-access-token) node backup/restore.js backup.json [daycare id]
