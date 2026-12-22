@@ -37,6 +37,7 @@ jobs:
       - name: Install dependencies and Playwright browser
         run: |
           npm ci
+          npm ci --prefix worker
           npx playwright-core install chromium
           npm install -g firebase-tools
       - name: Run automated test suite (DEV emulators)

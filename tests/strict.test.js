@@ -318,6 +318,10 @@ test('every screen fits a 320px phone, and the sheet fits too', async () => {
   await screenIs(t, 'pick'); await fits(t, 'teacher pick');
   await t.locator('.name', { hasText: 'שירה' }).first().tap(); await screenIs(t, 'home'); await fits(t, 'teacher home');
   await t.evaluate(() => { sendWhatsApp = () => {}; });
+  for (const block of ['start', 'end']) {
+    const hit = await t.evaluate(block => { const b = document.querySelector('[data-grp]'); b.scrollIntoView({ block }); const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; }, block);
+    assert.ok(hit, `a class button scrolled to the ${block} is not hidden under the top bar or the bottom dock`);
+  }
   await fillOut(t, { grp: 'חצב', dest: 'הגן הבוטני הגדול של העיר ליד המוזיאון', kids: '12' }); await screenIs(t, 'trip'); await fits(t, 'teacher trip');
   await t.fill('#kidsBack', '3'); await t.tap('#back'); await sheetOpen(t); await fits(t, 'short-return sheet');
   const r = await t.evaluate(() => { const b = document.querySelector('#sheetNo').getBoundingClientRect(); return b.bottom <= innerHeight + 1; });
