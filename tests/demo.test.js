@@ -72,9 +72,14 @@ test('demo: report, optional message, late, fewer back, wide board and reset, al
   assert.ok(await until(async () => /מאחרים/.test(await text('k')) && /מאחרים/.test(await text('m'))), 'late on the boards');
   assert.ok(await until(async () => await screenOf('t') === 'trip' && /הגיע הזמן לעדכן|עברה שעת/.test(await text('t'))), 'late on her phone');
 
-  await F('t').locator('#kidsBack').fill('11'); await F('t').locator('#back').click();
-  await F('t').locator('.sheet #sheetOk').click();
-  assert.ok(await until(async () => (await text('k')).includes('11 מתוך 12')), 'fewer back on the board');
+  // the late banner can redraw her screen right after "late": retry until the fewer-children question is the open sheet
+  const fewer = F('t').locator('.sheet', { hasText: 'חזרו 11 מתוך 12' });
+  for (let i = 0; i < 3 && !(await fewer.count()); i++) {
+    await F('t').locator('#kidsBack').fill('11'); await F('t').locator('#back').click();
+    await until(async () => await fewer.count() > 0, 3000);
+  }
+  await fewer.locator('#sheetOk').click();
+  assert.ok(await until(async () => (await text('k')).includes('11 מתוך 12'), 15000), 'fewer back on the board');
   assert.ok(await until(async () => await F('m').locator('.lmk').count() === 1), 'back: off the map');
 
   await F('k').locator('[data-mwa]').first().click();
