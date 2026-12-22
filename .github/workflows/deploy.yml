@@ -62,8 +62,9 @@ jobs:
       - name: Authenticate to DEV Firebase project (eilontomerrest)
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.DEV_WIF_PROVIDER }}
-          service_account: ${{ vars.DEV_DEPLOY_SA }}
+          # not secrets: the provider only trusts eilonosher/ganim on refs/heads/main (attribute condition in GCP)
+          workload_identity_provider: ${{ vars.DEV_WIF_PROVIDER || 'projects/877725793399/locations/global/workloadIdentityPools/github/providers/ganim' }}
+          service_account: ${{ vars.DEV_DEPLOY_SA || 'ganim-dev-deploy@eilontomerrest.iam.gserviceaccount.com' }}
       - name: Move OIDC credentials file outside Hosting public directory
         run: |
           if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then
