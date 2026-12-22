@@ -646,3 +646,5 @@ main{position:relative;z-index:1;padding-top:58px!important}
 /* emergency stays unmistakably red, no pastel washing */
 .bad,.al-bar.bad,.chip-warn{background:#ffe1e1!important;border-color:#ff3b30!important;color:#8f1008!important}
 .btn.danger,.btn.bad{background:linear-gradient(180deg,#ff5a4e,#d81f12)!important;color:#fff!important;border-color:#fff!important}
+/* narrow phone: title wraps instead of truncating, sky decorations fit */
+@media (max-width:480px){body::before{font-size:30px;letter-spacing:14px;top:4px}main{padding-top:44px!important}.pt{font-size:27px!important;line-height:1.15;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:break-word}.hello{font-size:24px!important}.topbar{border-radius:0 0 22px 22px}}
