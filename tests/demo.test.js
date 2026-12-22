@@ -141,6 +141,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
     for (const m of await p.locator('.fake:not([hidden]) .m').allInnerTexts()) { assert.doesNotMatch(m, /https?:\/\//, 'no raw address in a message'); links += /לחיצה לכניסה/.test(m); }
     const key = t + '|' + await hint();
     stuck = key === lastKey ? stuck + 1 : 0; lastKey = key;
+    if (stuck === 6) console.log('# guided demo stuck:', key, '| officer screen:', await screenOf('k'), '| sheet open:', await F('k').locator('.sheet').count(), '| do-it button:', await p.locator('#gDo').isVisible().catch(() => false));
     if (stuck >= 6 && await p.locator('#gDo').isVisible().catch(() => false)) {
       // ring click is not landing (offscreen/covered target on slow CI): use the presenter's own do-it button
       await p.locator('#gDo').click(); stuck = 0; await sleep(800); continue;

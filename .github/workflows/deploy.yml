@@ -1,11 +1,13 @@
 # Deploy pipeline:
-# 1. Every push to main runs all automated checks and deploys to DEV (eilontomerrest) only.
+# 1. Every PR to main runs the checks; every push to main runs them and deploys to DEV (eilontomerrest) only.
 # 2. Production (gan-tiyulim-db) is NEVER deployed automatically: it requires manual workflow_dispatch
 #    with target=promote-prod AND explicit approval on the GitHub "production" environment.
 name: deploy
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -45,6 +47,7 @@ jobs:
 
   deploy-dev:
     needs: checks
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: dev
