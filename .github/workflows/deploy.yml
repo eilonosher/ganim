@@ -22,7 +22,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   checks:
@@ -48,6 +47,9 @@ jobs:
   deploy-dev:
     needs: checks
     if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: dev
@@ -81,6 +83,9 @@ jobs:
   deploy-prod:
     needs: deploy-dev
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'promote-prod'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: production
