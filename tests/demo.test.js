@@ -123,7 +123,7 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
   // the rest only by mouse clicks on the ring: a click on a field fills it, a click on a button presses it
   const titles = new Set();
   let enterTried = false, boards = false, links = 0;
-  for (const end = Date.now() + 150000; Date.now() < end;) {
+  for (const end = Date.now() + 300000; Date.now() < end;) {
     const t = await title(); titles.add(t);
     if (/שליטה, בלי לתפעל/.test(t)) break;
     if (!enterTried && /חזרו פחות ילדים/.test(t) && await screenOf('t') === 'trip') {

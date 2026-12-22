@@ -611,8 +611,7 @@ body.is-dev .topbar{top:26px}
 
 
 /* MUCH more childish theme v2: sky, sun, clouds, rainbow hills, bubbly everything. No per-class icons. Emergency stays red. */
-@import url('https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800;900&display=swap');
-:root{--bg:#bfeaff;--r:34px;--rs:24px;--ink:#17324f;--muted:#4a6b84;--shadow:0 10px 0 rgba(23,50,79,.08),0 18px 34px rgba(23,50,79,.14)}
+:root{--bg:#bfeaff;--r:34px;--rs:24px;--ink:#17324f;--muted:#33566e;--shadow:0 10px 0 rgba(23,50,79,.08),0 18px 34px rgba(23,50,79,.14)}
 *{font-family:Rubik,system-ui,sans-serif!important}
 body{background:linear-gradient(180deg,#7fd8ff 0,#bfeaff 34%,#e8fbff 62%,#fff3c4 100%) fixed!important;color:var(--ink)}
 body::before{content:"☀️ ☁️ ☁️ 🎈 ☁️ 🌈";position:fixed;top:6px;inset-inline:0;text-align:center;font-size:44px;letter-spacing:38px;pointer-events:none;z-index:0;opacity:.95;filter:drop-shadow(0 6px 0 rgba(255,255,255,.7))}
