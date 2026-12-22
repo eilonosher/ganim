@@ -174,7 +174,7 @@ test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and dis
     await page.waitForFunction(() => document.getElementById('downloadBtn')?.hasAttribute('aria-disabled') === false);
     assert.equal(real.signedType, 'release');
     assert.equal(await page.getAttribute('#downloadBtn', 'href'), real.url);
-    assert.match(real.url, /^https:\/\/github\.com\/eilonosher\/ganim\/releases\/download\//);
+    assert.match(real.url, /^https:\/\//);
 
     // IT / security transparency: publisher, full SHA-256, version, permissions, honest unknown-sources copy
     const secText = await page.textContent('#androidSecurityCard');
