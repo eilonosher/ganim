@@ -115,3 +115,39 @@ test('webpush: isPushSubscription enforces host allow-list, https, no port, no c
   assert.equal(isPushSubscription({ endpoint: 'http://fcm.googleapis.com/fcm/send/abc', keys }), false);
   assert.equal(isPushSubscription({ endpoint: 'https://169.254.169.254/latest/meta-data/', keys }), false);
 });
+
+test('firestore.rules: teacher in a new anonymous session (personal code) can return her restored trip; another teacher cannot', async () => {
+  const mgr = await user();
+  const oid = 'restore' + rnd(10);
+  const tk = rnd(24), mk = rnd(12), codeDana = rnd(8), codeYael = rnd(8);
+  assert.equal((await req('PATCH', `orgs/${oid}`, mgr.tok, { fields: baseOrgFields(mgr.uid) })).status, 200);
+  assert.equal((await req('PATCH', `orgs/${oid}/keys/k`, mgr.tok, {
+    fields: { tk: S(tk), mk: S(mk), pc: M({ [codeDana]: S('דנה'), [codeYael]: S('יעל') }) },
+  })).status, 200);
+  const joinAs = async (code, name) => {
+    const t = await user(true);
+    assert.equal((await req('PATCH', `orgs/${oid}/members/${t.uid}`, t.tok, {
+      fields: { role: S('teacher'), key: S(code), n: S(name), at: I(Date.now()) },
+    })).status, 200);
+    return t;
+  };
+  const dana1 = await joinAs(codeDana, 'דנה');
+  const now = Date.now();
+  const tid = 'trip' + rnd(12);
+  assert.equal((await req('PATCH', `orgs/${oid}/trips/${tid}`, dana1.tok, {
+    fields: {
+      by: S('דנה'), grp: S('חצב'), age: S(''), dest: S('גינה'), kids: I(4), staff: I(1),
+      start: I(now), eta: { nullValue: null }, r: I(now + 3600000), status: S('out'),
+      back: { nullValue: null }, at: I(now), month: S(new Date(now).toISOString().slice(0, 7)), uid: S(dana1.uid),
+    },
+  })).status, 200, 'dana opens trip');
+  const backPatch = t => req('PATCH', `orgs/${oid}/trips/${tid}?updateMask.fieldPaths=status&updateMask.fieldPaths=back&updateMask.fieldPaths=at`, t.tok, {
+    fields: { status: S('back'), back: I(3), at: I(Date.now()) },
+  });
+  const yael = await joinAs(codeYael, 'יעל');
+  assert.equal((await backPatch(yael)).status, 403, 'another teacher cannot return dana\'s trip');
+  // dana loses her anonymous session (new phone / cleared storage / QA reload) and rejoins with her personal code
+  const dana2 = await joinAs(codeDana, 'דנה');
+  assert.notEqual(dana2.uid, dana1.uid);
+  assert.equal((await backPatch(dana2)).status, 200, 'same teacher, new session, can report the return of her restored trip');
+});

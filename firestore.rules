@@ -196,7 +196,11 @@ service cloud.firestore {
           && request.resource.data.month == resource.data.month && request.resource.data.by == resource.data.by
           && okMove(oid, resource.data, request.resource.data)
           && (admin(oid)
-            || (writer(oid) && resource.data.uid == request.auth.uid
+            || (writer(oid) && (resource.data.uid == request.auth.uid
+                // a teacher who lost her anonymous session (new phone / cleared storage) rejoins
+                // with her personal code and restores her open trip by name; she must still be
+                // able to report its return, so her personal code matching the trip's teacher counts
+                || keys(oid).get('pc', {}).get(mem(oid).get('key', ''), '') == resource.data.by)
               && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedBy', 'closedAt', 'closedRole', 'ackBy', 'ackAt', 'ackRole']))
             || (officer(oid) && (
               (resource.data.status == 'out' && request.resource.data.status in ['back', 'cancel']
@@ -212,7 +216,8 @@ service cloud.firestore {
         allow read: if admin(oid) || (member(oid) && mem(oid).role == 'viewer');
         allow create, update: if writer(oid) && okLoc(request.resource.data)
           && exists(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid))
-          && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.uid == request.auth.uid
+          && (get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.uid == request.auth.uid
+            || keys(oid).get('pc', {}).get(mem(oid).get('key', ''), '') == get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.by)
           && get(/databases/$(db)/documents/orgs/$(oid)/trips/$(tid)).data.status == 'out';
         allow delete: if signed() && (resource.data.uid == request.auth.uid || boardMgr(oid));
       }
