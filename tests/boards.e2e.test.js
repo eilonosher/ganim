@@ -180,10 +180,10 @@ test('Officer & Manager boards: single source of truth counts match, no duplicat
   // 5) No-GPS row in .mapno has >=44px emergency actions (alert teacher, alert manager, call, WhatsApp, close) and works without a map pin
   const noLocRow = K.locator('.mapno-row[data-noloc="tnoloc0001"]');
   assert.equal(await noLocRow.count(), 1, 'no-location trip rendered in mapno');
-  for (const btn of await noLocRow.locator('.u-btn').all()) {
-    const b = await btn.boundingBox();
-    assert.ok(b && b.height >= 44, `no-loc button >=44px (got ${b?.height})`);
-  }
+  // read the heights in one pass: the board re-renders on every live update, so a held button handle can go stale
+  let heights = [];
+  await until(async () => { heights = await noLocRow.locator('.u-btn').evaluateAll(bs => bs.map(b => b.getBoundingClientRect().height)); return heights.length > 0; }, 'no-loc buttons rendered');
+  for (const h of heights) assert.ok(h >= 44, `no-loc button >=44px (got ${h})`);
   await noLocRow.locator('[data-ping="teacher"]').click();
   await until(() => K.locator('#toast').innerText().then(t => t.includes('התראה נשלחה לגננת')).catch(() => false), 'no-GPS alert sent by officer');
 
@@ -254,7 +254,7 @@ test('Honest live status, offline banner + auto-reconnect, offline report error 
   await K.goto(`${BASE}#open=board&oid=${oid1}&tid=tlate00001`);
   await until(() => K.locator('[data-ktab="dash"].on').count(), 'landed on board tab');
   await until(() => K.locator('#notifBadge').count(), 'red notification badge shown');
-  assert.equal(await K.locator('.uc[data-utid="tlate00001"].flash').count(), 1, 'target urgent card highlighted');
+  await until(() => K.locator('.uc[data-utid="tlate00001"].flash').count().then(c => c === 1), 'target urgent card highlighted');
 
   await ctx.close();
 });
@@ -289,8 +289,9 @@ test('Event acknowledgement + Orphan trip close/cancel with audit + Firestore ru
 
   // 3) Manager cancels remaining active trip tnoloc0001 with audit
   const { ctx: mCtx, page: M } = await openAs(managerEmail, 'manager', oid1);
-  await until(() => M.locator('.gc [data-uclose="cancel"]').count(), 'manager sees cancel button on active trip');
-  await M.locator('.gc [data-uclose="cancel"]').first().click();
+  const cancelNoLoc = M.locator('.gc [data-uclose="cancel"][data-tid="tnoloc0001"]');
+  await until(() => cancelNoLoc.count(), 'manager sees cancel button on active trip');
+  await cancelNoLoc.first().click();
   await M.waitForSelector('#sheetOk', { timeout: 5000 });
   await M.locator('#sheetOk').click();
   await until(() => M.locator('.kpi[data-kf="out"] b').innerText().then(t => t === '0'), 'active trips drop to 0 after manager cancels orphan trip');

@@ -141,13 +141,29 @@ test('guided demo: the presenter signs in as the officer and walks the whole sto
     for (const m of await p.locator('.fake:not([hidden]) .m').allInnerTexts()) { assert.doesNotMatch(m, /https?:\/\//, 'no raw address in a message'); links += /לחיצה לכניסה/.test(m); }
     const key = t + '|' + await hint();
     stuck = key === lastKey ? stuck + 1 : 0; lastKey = key;
+    if (stuck === 6) {
+      // a click that landed mid-scroll can open a neighbour's sheet over the marked button: close it, as the presenter would
+      for (const w of ['k', 'm', 't']) {
+        const sh = F(w).locator('.sheet');
+        if (!(await sh.count())) continue;
+        console.log('# guided demo stuck:', key, '| closing a stray sheet on', w + ':', (await sh.locator('h2').first().textContent().catch(() => '')) || '');
+        await sh.first().evaluate(x => x.close());
+      }
+    }
     if (stuck >= 6 && await p.locator('#gDo').isVisible().catch(() => false)) {
       // ring click is not landing (offscreen/covered target on slow CI): use the presenter's own do-it button
       await p.locator('#gDo').click(); stuck = 0; await sleep(800); continue;
     }
     if (!(await until(() => p.locator('#ring').isVisible(), 3000))) continue;
-    await sleep(350);
-    const b = await p.locator('#ring').boundingBox();
+    // click only once the ring has stopped moving (the phone scrolls smoothly to the marked control)
+    let b = await p.locator('#ring').boundingBox();
+    for (let i = 0; i < 15; i++) {
+      await sleep(150);
+      const n = await p.locator('#ring').boundingBox();
+      const still = b && n && Math.abs(n.x - b.x) < 1 && Math.abs(n.y - b.y) < 1;
+      b = n;
+      if (still) break;
+    }
     if (b) await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     await sleep(600);
   }
