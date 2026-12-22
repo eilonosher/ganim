@@ -608,3 +608,16 @@ body.is-dev .topbar{top:26px}
 .al-det summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--muted);padding:8px 0;min-height:44px;display:flex;align-items:center}
 .acts .link[data-kalert]{min-height:44px;display:inline-flex;align-items:center}
 .acts .link.on{color:var(--ok)}
+
+/* childish-but-professional theme: pastel sky, bubbly cards, sun/cloud/wave decorations, no per-class icons */
+:root{--bg:#fff7ea;--r:28px;--rs:18px;--shadow:0 6px 18px rgba(180,120,60,.10),0 2px 4px rgba(180,120,60,.05)}
+body{background:linear-gradient(180deg,#e8f7ff 0,#fff7ea 220px,#fff7ea 100%) fixed}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(circle at 88% 4%,rgba(251,191,36,.35) 0 42px,rgba(251,191,36,.12) 43px 70px,transparent 71px),radial-gradient(ellipse 90px 34px at 12% 7%,rgba(255,255,255,.9),transparent 70%),radial-gradient(ellipse 70px 28px at 78% 12%,rgba(255,255,255,.8),transparent 70%)}
+main{position:relative;z-index:1}
+.card,.opts{border-width:2px;border-radius:28px}
+.btn{border-radius:999px;font-weight:800;box-shadow:0 4px 0 rgba(0,0,0,.08)}
+.btn:active{transform:translateY(2px);box-shadow:0 2px 0 rgba(0,0,0,.08)}
+.pt{font-size:28px;font-weight:900}
+.topbar{background-color:rgba(255,253,249,.92);backdrop-filter:blur(6px)}
+.chi{border-radius:18px}
+.seg button,.chipx{border-radius:999px}
