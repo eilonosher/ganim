@@ -78,3 +78,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+// Icon PNGs are generated from assets/icon-pngs.json (text source) before builds.
+val generateIcons = tasks.register<Exec>("generateIcons") {
+    workingDir = rootProject.projectDir.parentFile
+    commandLine("node", "scripts/generate-icons.js")
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(generateIcons) }

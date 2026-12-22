@@ -81,6 +81,7 @@ try {
     });
     if (!dryRun) verifyDevWebConfigReady();
     if (!skipChecks) run('npm', ['test']);
+    run('node', ['scripts/generate-icons.js']);
     run('firebase', ['deploy', '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'dev']);
     console.log('\nDEV deploy succeeded: https://ganim-app-dev.web.app');
   } else {
@@ -100,6 +101,7 @@ try {
     };
     if (!dryRun) fs.writeFileSync(prodConfigPath, JSON.stringify(fbCfg, null, 2));
     try {
+      run('node', ['scripts/generate-icons.js']);
       run('firebase', ['deploy', '--config', prodConfigPath, '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'prod']);
     } finally {
       if (!dryRun && fs.existsSync(prodConfigPath)) fs.unlinkSync(prodConfigPath);
