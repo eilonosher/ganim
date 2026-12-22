@@ -3,10 +3,10 @@
   "env": "dev",
   "signedType": "release",
   "allowOnProd": false,
-  "versionName": "1.1.2-dev",
-  "versionCode": 4,
-  "builtAt": "2026-12-21T18:50:00Z",
-  "sha256": "af5fe869ce768068adeff207db6dffd4fad02fb785d9b6e6fd86baeab50e79e2",
-  "url": "https://github.com/eilonosher/ganim/releases/download/android-dev-1.1.2/ganim-dev-release.apk",
-  "notes": "DEV build (il.ganim.app.dev), release-signed; points at ganim-app-dev.web.app. Installs alongside the production app. Hosted on GitHub Releases (Firebase Hosting on the free plan refuses APK files)."
+  "versionName": "1.1.3-dev",
+  "versionCode": 5,
+  "builtAt": "2026-12-22T05:16:22Z",
+  "sha256": "7da555edadb1672ce6e94c9b37ba92558858c785cb5c6e3b11dac10c589bfd5b",
+  "url": "https://muse.ai/files/1431700956703896/1169857619230936/34zp29pkbmqk6vmlmkpkxf64/ganim-dev-release.apk",
+  "notes": "DEV build (il.ganim.app.dev), release-signed; points at ganim-app-dev.web.app. Installs alongside the production app. Hosted on GitHub Releases (Firebase Hosting on the free plan refuses APK files). 1.1.3 new child+teacher icon. New signing key: uninstall old app first if update fails."
 }
