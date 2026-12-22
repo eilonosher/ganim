@@ -178,7 +178,7 @@ test('install.html detects Android, shows DEV banner & Hebrew OEM steps, and dis
 
     // IT / security transparency: publisher, full SHA-256, version, permissions, honest unknown-sources copy
     const secText = await page.textContent('#androidSecurityCard');
-    assert.ok(secText.includes('אילון אושר'), 'publisher named');
+    assert.ok(secText.includes('טליה אושר'), 'publisher named');
     assert.ok(secText.includes(real.sha256), 'full 64-char SHA-256 displayed');
     assert.ok(secText.includes(real.versionName), 'version displayed');
     assert.ok(secText.includes('ACCESS_FINE_LOCATION') && secText.includes('FOREGROUND_SERVICE_LOCATION') && secText.includes('POST_NOTIFICATIONS'), 'permissions explained');
