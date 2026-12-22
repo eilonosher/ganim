@@ -37,7 +37,7 @@ npm run bootstrap:dev                     # הרצה בפועל
 
 ופעם אחת ב-GitHub Repo Settings:
 - **Environments:** ליצור `dev` (ללא אישור ידני) ו-`production` (עם **Required reviewers** — אישור ידני חובה לפני ייצור).
-- **Variables:** להגדיר `DEV_WIF_PROVIDER`, `DEV_DEPLOY_SA`, `PROD_WIF_PROVIDER`, `PROD_DEPLOY_SA` (באמצעות GitHub OIDC Workload Identity, ללא מפתחות שמורים).
+- **Variables:** ל־DEV יש ברירת מחדל בקוד (pool `github`, provider `ganim`, חשבון `ganim-dev-deploy`, מאושר רק ל־`eilonosher/ganim` על `main`); אפשר לעקוף עם `DEV_WIF_PROVIDER`, `DEV_DEPLOY_SA`. ל־PROD צריך להגדיר, `PROD_WIF_PROVIDER`, `PROD_DEPLOY_SA` (באמצעות GitHub OIDC Workload Identity, ללא מפתחות שמורים).
 
 ---
 
