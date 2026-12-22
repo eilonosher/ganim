@@ -55,9 +55,9 @@ test('warm child-friendly theme: palette contrast, urgency colors, rounded cards
     return Object.fromEntries(keys.map(k => [k, cs.getPropertyValue(k).trim()]));
   });
 
-  // Warm cream background (red > green > blue)
+  // Childish sky background (blue dominant, light)
   const bgRgb = hexToRgb(vars['--bg']);
-  assert.ok(bgRgb[0] > bgRgb[2] && bgRgb[0] >= 245, `background should be warm cream, got ${vars['--bg']}`);
+  assert.ok(bgRgb[2] > bgRgb[0] && bgRgb[2] >= 200, `background should be childish sky blue, got ${vars['--bg']}`);
   // Rounded cards
   assert.ok(parseInt(vars['--r'], 10) >= 18, `card radius should be friendly (>=18px), got ${vars['--r']}`);
 
