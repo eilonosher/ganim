@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { PROD_PROJECT_ID, DEV_PROJECT_ID, assertNotProduction } = require('./env-guard');
 
@@ -62,6 +63,23 @@ function verifyDevWebConfigReady() {
   }
 }
 
+// APKs are hosted permanently on Firebase Hosting itself. The Spark plan
+// refuses .apk files, so the APK is stored base64 in apk/*.apk.b64 and
+// materialized here as apk/*.bin; firebase.json serves it with APK
+// Content-Type and an attachment filename ending in .apk.
+function materializeApk() {
+  const name = target === 'prod' ? 'ganim-release' : 'ganim-dev-release';
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'apk', `${target}-apk.json`), 'utf8'));
+  const b64 = fs.readFileSync(path.join(ROOT, 'apk', `${name}.apk.b64`), 'utf8');
+  const buf = Buffer.from(b64.replace(/\s+/g, ''), 'base64');
+  const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  if (manifest.sha256 && sha !== manifest.sha256) {
+    throw new Error(`SAFETY BLOCK: ${name} APK sha256 ${sha} does not match manifest ${manifest.sha256}.`);
+  }
+  if (!dryRun) fs.writeFileSync(path.join(ROOT, 'apk', `${name}.bin`), buf);
+  console.log(`Materialized apk/${name}.bin (${buf.length} bytes, sha256 verified)`);
+}
+
 function run(cmd, cmdArgs) {
   const pretty = `${cmd} ${cmdArgs.join(' ')}`;
   if (dryRun) {
@@ -82,6 +100,7 @@ try {
     if (!dryRun) verifyDevWebConfigReady();
     if (!skipChecks) run('npm', ['test']);
     run('node', ['scripts/generate-icons.js']);
+    materializeApk();
     run('firebase', ['deploy', '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'dev']);
     console.log('\nDEV deploy succeeded: https://ganim-app-dev.web.app');
   } else {
@@ -102,6 +121,7 @@ try {
     if (!dryRun) fs.writeFileSync(prodConfigPath, JSON.stringify(fbCfg, null, 2));
     try {
       run('node', ['scripts/generate-icons.js']);
+      materializeApk();
       run('firebase', ['deploy', '--config', prodConfigPath, '--only', 'hosting,firestore:rules,firestore:indexes', '-P', 'prod']);
     } finally {
       if (!dryRun && fs.existsSync(prodConfigPath)) fs.unlinkSync(prodConfigPath);
