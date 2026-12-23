@@ -11,3 +11,4 @@ android/local.properties
 .firebase-prod-deploy-*.tmp.json
 acceptance-android-*.png
 apk/*.apk
+apk/*.bin
